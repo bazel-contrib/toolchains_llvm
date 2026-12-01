@@ -216,6 +216,16 @@ _compiler_configuration_attrs = {
                "`stdc++` but links `libstdc++.so` instead of `libstdc++.a`, and `none` which uses " +
                "`-nostdlib` with the compiler."),
     ),
+    "target_system_name": attr.string_dict(
+        mandatory = False,
+        doc = ("Target triple, for each target OS and arch pair you want to support ({}). ".format(_target_pairs) +
+               "Passed to the compiler as `--target` and used to find the target's libc++. " +
+               "The triple names an architecture, so set it per pair. If unset, the pair's " +
+               "default triple is used, for example `x86_64-unknown-linux-gnu`. " +
+               "A Linux triple for `musl` also sets the toolchain's `target_libc` to `musl`, " +
+               "use it with a musl sysroot and `target_toolchain_roots` that provide " +
+               "runtimes built for that triple."),
+    ),
     "cxx_standard": attr.string_dict(
         mandatory = False,
         doc = ("C++ standard, for each target OS and arch pair you want to support " +
