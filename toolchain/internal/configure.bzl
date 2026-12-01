@@ -162,6 +162,7 @@ def llvm_config_impl(rctx):
     _check_os_arch_keys(rctx.attr.stdlib)
     _check_os_arch_keys(rctx.attr.linker)
     _check_os_arch_keys(rctx.attr.linker_versions)
+    _check_os_arch_keys(rctx.attr.target_system_name)
 
     os = _os(rctx)
     if not _platform_is_supported(rctx):
@@ -197,6 +198,13 @@ def llvm_config_impl(rctx):
     for target_toolchain_root in target_toolchain_roots.values():
         if _is_absolute(toolchain_root) != _is_absolute(target_toolchain_root):
             fail("Host and target toolchain roots must both be absolute or not")
+
+    # Ensure invalid target_system_name values are not present.
+    for pair, triple in rctx.attr.target_system_name.items():
+        if not pair:
+            fail("target_system_name has an empty key, expected target pair.")
+        if not triple:
+            fail("target_system_name for {} is empty, expected triple".format(pair))
 
     # Compute the repo paths for each of the target toolchains.
     target_llvm_repo_paths = {}
@@ -332,6 +340,7 @@ def llvm_config_impl(rctx):
         target_settings_dict = rctx.attr.target_settings,
         additional_include_dirs_dict = rctx.attr.cxx_builtin_include_directories,
         stdlib_dict = rctx.attr.stdlib,
+        target_system_name_dict = rctx.attr.target_system_name,
         cxx_standard_dict = rctx.attr.cxx_standard,
         compile_flags_dict = rctx.attr.compile_flags,
         conly_flags_dict = rctx.attr.conly_flags,
@@ -673,6 +682,9 @@ def _cc_toolchain_str(
         "wasip1-wasm32": "wasm32-wasip1",
         "wasip1-wasm64": "wasm64-wasip1",
     }[target_pair]
+
+    # Set the value from the configured options if they are present.
+    target_system_name = _dict_value(toolchain_info.target_system_name_dict, target_pair, target_system_name)
 
     target_toolchain_root = toolchain_info.toolchain_root
     if target_pair in toolchain_info.target_toolchain_roots_dict:
