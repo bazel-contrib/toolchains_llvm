@@ -671,6 +671,44 @@ target-arch build of libc++ or compiler-rt), specify it separately through the
 per-target counterpart of `toolchain_roots` / `toolchain_root`, and falls back
 to the exec toolchain root when unset.
 
+#### Target triple
+
+Each target OS/arch pair compiles for a fixed target triple, for example
+`x86_64-unknown-linux-gnu` for `linux-x86_64`. Override it with the
+`target_system_name` attribute, keyed by target OS/arch pair. The triple is
+passed to clang as `--target`, names the target's libc++ directories
+(`include/<triple>/c++/v1` and `lib/<triple>`), and is the toolchain's
+`target_gnu_system_name`.
+
+A Linux triple whose last component starts with `musl`, such as
+`x86_64-unknown-linux-musl`, also sets the toolchain's `target_libc` to `musl`.
+LLVM's releases have no runtimes built for musl, so a musl toolchain needs a
+musl sysroot and a `target_toolchain_root` with libc++, libc++abi, libunwind
+and compiler-rt built for that triple, laid out like an LLVM release:
+
+```starlark
+llvm.toolchain(
+    name = "llvm_toolchain_musl",
+    llvm_version = "22.1.8",
+    target_system_name = {"linux-x86_64": "x86_64-unknown-linux-musl"},
+)
+llvm.target_toolchain_root(
+    name = "llvm_toolchain_musl",
+    label = "@llvm_runtimes_musl//:BUILD.bazel",
+)
+llvm.sysroot(
+    name = "llvm_toolchain_musl",
+    label = "@musl_sysroot//:sysroot",
+    targets = ["linux-x86_64"],
+)
+```
+
+The musl toolchain matches the same platforms as a glibc one for the same pair,
+so if you register both, tell them apart with a constraint of your own through
+`extra_target_compatible_with`. Sysroot paths still use the pair's default
+`multiarch` (for example `x86_64-linux-gnu`); set `multiarch` if a libstdc++
+sysroot uses another tuple.
+
 #### libstdc++ and Yocto sysroot layouts
 
 When linking against libstdc++ from a sysroot, three attributes (each keyed by
