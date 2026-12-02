@@ -257,6 +257,10 @@ def cc_toolchain_config(
         ),
     }[target_os_arch_key]
 
+    if target_os == "linux" and target_system_name.split("-")[-1].startswith("musl"):
+        target_libc = "musl"
+        abi_libc_version = "musl_unknown"
+
     # Unfiltered compiler flags; these are placed at the end of the command
     # line, so take precendence over any user supplied flags through --copts or
     # such.
