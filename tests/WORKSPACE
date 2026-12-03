@@ -45,9 +45,9 @@ http_archive(
 
 http_archive(
     name = "tar.bzl",
-    sha256 = "8a3b78120510962fc74b577aaaf52412537cfbc25c88a596a375bd409e66b98a",
-    strip_prefix = "tar.bzl-0.10.9",
-    url = "https://github.com/bazel-contrib/tar.bzl/releases/download/v0.10.9/tar.bzl-v0.10.9.tar.gz",
+    sha256 = "db6ee1e839134f3db4df6f4c0b35b3141c7335df3b797b6e78559083fcc2f1c2",
+    strip_prefix = "tar.bzl-0.10.10",
+    url = "https://github.com/bazel-contrib/tar.bzl/releases/download/v0.10.10/tar.bzl-v0.10.10.tar.gz",
 )
 
 http_archive(
