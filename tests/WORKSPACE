@@ -27,9 +27,9 @@ load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
 http_archive(
     name = "bazel_features",
-    sha256 = "0788cf12ae161091e328a9b2920b96d20b0116749ceb7e2ba2dd983be7a6c90a",
-    strip_prefix = "bazel_features-1.56.0",
-    url = "https://github.com/bazel-contrib/bazel_features/releases/download/v1.56.0/bazel_features-v1.56.0.tar.gz",
+    sha256 = "6791dbf85c0a8edf5be06d74bdf5161470dc91a802f4734cbf84d7d335cb3d9e",
+    strip_prefix = "bazel_features-1.57.0",
+    url = "https://github.com/bazel-contrib/bazel_features/releases/download/v1.57.0/bazel_features-v1.57.0.tar.gz",
 )
 
 load("@bazel_features//:deps.bzl", "bazel_features_deps")
@@ -38,9 +38,9 @@ bazel_features_deps()
 
 http_archive(
     name = "aspect_bazel_lib",
-    sha256 = "10599b11061eb630c81c7c3f4662f98bc70504cf9e0b4b97c948dea092919135",
-    strip_prefix = "bazel-lib-3.8.1",
-    url = "https://github.com/aspect-build/bazel-lib/releases/download/v3.8.1/bazel-lib-v3.8.1.tar.gz",
+    sha256 = "c7a13f6c76d0615aa743610227cdca3575eeaaa1949a03cf54b40fbaf18cd8a3",
+    strip_prefix = "bazel-lib-3.9.0",
+    url = "https://github.com/aspect-build/bazel-lib/releases/download/v3.9.0/bazel-lib-v3.9.0.tar.gz",
 )
 
 http_archive(
@@ -430,9 +430,9 @@ maybe(
 
 http_archive(
     name = "rules_python",
-    sha256 = "693759df31e7cd2efa44378207a7d487c40145d32a54878005af47dee27bef72",
-    strip_prefix = "rules_python-2.5.1",
-    url = "https://github.com/bazelbuild/rules_python/releases/download/2.5.1/rules_python-2.5.1.tar.gz",
+    sha256 = "44e988b012873b47c710f53bfcd561e023f90417eb2991da61cf9205e2f16f6a",
+    strip_prefix = "rules_python-2.5.2",
+    url = "https://github.com/bazelbuild/rules_python/releases/download/2.5.2/rules_python-2.5.2.tar.gz",
 )
 
 load("@rules_python//python:repositories.bzl", "py_repositories")
@@ -462,8 +462,8 @@ protobuf_deps()
 
 http_archive(
     name = "rules_java",
-    sha256 = "0ad9898f81f8a3caf143fdbcf6229dbbff5da398b04c44c1c99c24888469a176",
-    urls = ["https://github.com/bazelbuild/rules_java/releases/download/9.9.0/rules_java-9.9.0.tar.gz"],
+    sha256 = "56715b8d2f95edb4299d6821bf9059e4a2796733ce8d4e6e8c40c704bd5437e2",
+    urls = ["https://github.com/bazelbuild/rules_java/releases/download/10.0.0/rules_java-10.0.0.tar.gz"],
 )
 
 load("@rules_java//java:rules_java_deps.bzl", "rules_java_dependencies")
