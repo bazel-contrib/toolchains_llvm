@@ -7,6 +7,57 @@ exhaustive list of fixes, dependency updates, or newly catalogued LLVM archives.
 See the [GitHub releases](https://github.com/bazel-contrib/toolchains_llvm/releases)
 for release artifacts and the [README](README.md) for configuration and requirements.
 
+## 1.14.0
+
+### Sysroots and toolchain selection
+
+- Add per-target `libstdcxx_include_dirs`, `gcc_lib_dirs` and `gcc_crt_dirs`
+  path templates for sysroot layouts such as Buildroot. Templates support
+  `{version}`, `{multiarch}` and `{triple}`; the existing `debian` and `yocto`
+  presets keep their paths. Unknown `cxx_include_layout` values now fail instead
+  of silently using the Debian layout.
+- Feature overrides that explicitly select an LLVM distribution now drop
+  inherited `toolchain_roots` and `target_toolchain_roots`. Explicit replacement
+  roots belong to the selected variant; linker/flag-only overrides retain the
+  inherited roots. Sysroots remain independently configured.
+- Respect `supported_platforms` exclusions before configuring or downloading
+  LLVM, allowing other toolchains to serve excluded execution hosts. Document
+  and test exact OS/architecture matching and host-compiler fallback.
+
+### Build fixes and efficiency
+
+- Reduce remote-execution inputs by staging only the LLVM tool binaries needed
+  by each action, while preserving shared-library inputs. Darwin archive
+  actions include the `llvm-libtool-darwin` binary they execute.
+- Pass Darwin SDK paths through `-isysroot` for compilation and linking, so
+  Clang reads `SDKSettings.json` and records the actual SDK version rather than
+  the deployment target in Mach-O binaries.
+- Resolve module-map paths from the execroot to prevent path growth across
+  deep dependency graphs from breaking `layering_check`.
+
+### Archive updates and selection
+
+- Add checksum-pinned LLVM 23.1.6 and 23.1.7 archives for Linux ARM64/x86_64
+  and Windows ARM64/x86_64, retaining both xz and zstd metadata. These updates
+  do not add macOS archives; existing versions remain available.
+- Prefer zstd archives on Bazel 9.3.0 and newer stable releases, and Bazel 10
+  rolling releases from `10.0.0-pre.20261001.2`, which support LLVM's large zstd
+  window. Older Bazel versions retain xz/gzip selection. Explicit archive
+  selections are unchanged.
+
+### Updated dependencies and publishing
+
+- Replace the Bzlmod dependency on `aspect_bazel_lib` 2.x with `bazel_lib`
+  3.8.0, retaining the apparent repository name `aspect_bazel_lib`, and raise
+  `tar.bzl` to 0.10.9. This avoids eagerly downloading bats-core in builds that
+  do not use it.
+- WORKSPACE dependencies: `rules_cc` 0.2.29, `apple_support` 2.13.0 and
+  `bazel_features` 1.57.0.
+- Update test dependencies, including `rules_python` 2.5.2, WORKSPACE
+  `bazel-lib` 3.9.0 and `rules_java` 10.0.0, `rules_shell` 0.10.0, and
+  mold 2.42.1.
+- Update the BCR publishing workflow to `publish-to-bcr` 1.7.0.
+
 ## 1.13.0
 
 ### Migration required for prerelease selectors
