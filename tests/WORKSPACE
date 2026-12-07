@@ -79,6 +79,8 @@ llvm_toolchain(
     name = "llvm_toolchain",
     # The empty key applies to every target; see conly_flags_test.
     conly_flags = {"": ["-DTOOLCHAINS_LLVM_CONLY_FLAG"]},
+    # See c_standard_test.
+    c_standard = {"": "c11"},
     cxx_standard = {"": "c++17"},
     extra_compiler_files = "//extra_files:all_files",
     extra_linker_files = "//extra_files:all_files",

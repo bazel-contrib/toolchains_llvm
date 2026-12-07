@@ -49,6 +49,14 @@ cc_test(
     tags = ["manual"],
 )
 
+# c_standard sets -std for C compiles only. Like conly_flags, only
+# @llvm_toolchain sets it, so c_standard_test is `manual`.
+cc_test(
+    name = "c_standard_test",
+    srcs = ["c_standard_test.c"],
+    tags = ["manual"],
+)
+
 cc_test(
     name = "conly_flags_cxx_test",
     srcs = ["conly_flags_cxx_test.cc"],

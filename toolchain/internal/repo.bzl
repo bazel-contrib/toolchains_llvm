@@ -245,6 +245,14 @@ _compiler_configuration_attrs = {
                "passed as `-std` flag to the compiler. An empty key can be used to specify a " +
                "value for all target pairs. Default value is c++17."),
     ),
+    "c_standard": attr.string_dict(
+        mandatory = False,
+        doc = ("C standard, for each target OS and arch pair you want to support " +
+               "({}), ".format(_target_pairs) +
+               "passed as `-std` flag to the compiler for C (not C++) files. An empty key can be " +
+               "used to specify a value for all target pairs. If unset, no `-std` flag is passed " +
+               "and the compiler's default C standard is used."),
+    ),
     # For default values of all the below flags overrides, consult
     # cc_toolchain_config.bzl in this directory.
     "compile_flags": attr.string_list_dict(
