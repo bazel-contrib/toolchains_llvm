@@ -81,7 +81,11 @@ llvm_toolchain(
     # default (gnu17), so the other C code built here is unaffected.
     c_standard = {"": "gnu11"},
     # The empty key applies to every target; see conly_flags_test.
-    conly_flags = {"": ["-DTOOLCHAINS_LLVM_CONLY_FLAG"]},
+    conly_flags = {"": [
+        "-DTOOLCHAINS_LLVM_CONLY_FLAG",
+        # The value c_standard gives __STDC_VERSION__; see c_standard_test.
+        "-DTOOLCHAINS_LLVM_EXPECTED_STDC_VERSION=201112L",
+    ]},
     cxx_standard = {"": "c++17"},
     extra_compiler_files = "//extra_files:all_files",
     extra_linker_files = "//extra_files:all_files",

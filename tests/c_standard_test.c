@@ -12,10 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The test toolchain sets c_standard = gnu11 with an empty key; without it the
-// compiler's default (gnu17) would be used.
-#if !defined(__STDC_VERSION__) || __STDC_VERSION__ != 201112L
-#error "c_standard did not reach this C compile"
+// @llvm_toolchain sets c_standard = gnu11 and, through conly_flags, the
+// __STDC_VERSION__ that gnu11 gives. Toolchains that set neither keep the
+// compiler's default, so the test passes there.
+#ifndef TOOLCHAINS_LLVM_EXPECTED_STDC_VERSION
+#define TOOLCHAINS_LLVM_EXPECTED_STDC_VERSION __STDC_VERSION__
 #endif
 
-int main(void) { return 0; }
+int main(void) {
+  return __STDC_VERSION__ == TOOLCHAINS_LLVM_EXPECTED_STDC_VERSION ? 0 : 1;
+}
