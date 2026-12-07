@@ -680,7 +680,7 @@ passed to clang as `--target`, names the target's libc++ directories
 (`include/<triple>/c++/v1` and `lib/<triple>`), and is the toolchain's
 `target_gnu_system_name`.
 
-A Linux triple whose last component starts with `musl`, such as
+A Linux triple containing `musl`, such as
 `x86_64-unknown-linux-musl`, also sets the toolchain's `target_libc` to `musl`.
 LLVM's releases have no runtimes built for musl, so a musl toolchain needs a
 musl sysroot and a `target_toolchain_root` with libc++, libc++abi, libunwind

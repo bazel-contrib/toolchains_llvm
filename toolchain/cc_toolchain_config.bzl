@@ -226,7 +226,8 @@ def cc_toolchain_config(
         ),
     }[target_os_arch_key]
 
-    if target_os == "linux" and target_system_name.split("-")[-1].startswith("musl"):
+    # Handle both x86_64-unknown-linux-musl-elf and x86_64-unknown-linux-musl
+    if target_os == "linux" and "-musl" in target_system_name:
         target_libc = "musl"
         abi_libc_version = "musl_unknown"
 
