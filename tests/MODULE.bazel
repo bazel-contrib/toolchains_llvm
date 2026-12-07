@@ -106,10 +106,11 @@ register_toolchains("@llvm_toolchain_buildroot//:all")
 
 llvm.toolchain(
     name = "llvm_toolchain",
+    # See c_standard_test. gnu11 keeps the GNU extensions of the compiler's
+    # default (gnu17), so the other C code built here is unaffected.
+    c_standard = {"": "gnu11"},
     # The empty key applies to every target; see conly_flags_test.
     conly_flags = {"": ["-DTOOLCHAINS_LLVM_CONLY_FLAG"]},
-    # See c_standard_test.
-    c_standard = {"": "c11"},
     cxx_standard = {"": "c++17"},
     llvm_versions = LLVM_VERSIONS,
 )

@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The test toolchain sets c_standard = c11 with an empty key.
+// The test toolchain sets c_standard = gnu11 with an empty key; without it the
+// compiler's default (gnu17) would be used.
 #if !defined(__STDC_VERSION__) || __STDC_VERSION__ != 201112L
 #error "c_standard did not reach this C compile"
 #endif

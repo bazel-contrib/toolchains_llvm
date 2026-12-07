@@ -437,6 +437,7 @@ def cc_toolchain_config(
     c_standard = compiler_configuration["c_standard"]
     if c_standard:
         conly_flags = ["-std=" + c_standard] + conly_flags
+
     sysroot_path = compiler_configuration["sysroot_path"]
 
     # Follow the same convention as the `*_path_prefix` arguments: a non-empty
