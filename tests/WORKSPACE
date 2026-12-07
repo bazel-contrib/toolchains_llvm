@@ -27,9 +27,9 @@ load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
 http_archive(
     name = "bazel_features",
-    sha256 = "0788cf12ae161091e328a9b2920b96d20b0116749ceb7e2ba2dd983be7a6c90a",
-    strip_prefix = "bazel_features-1.56.0",
-    url = "https://github.com/bazel-contrib/bazel_features/releases/download/v1.56.0/bazel_features-v1.56.0.tar.gz",
+    sha256 = "6791dbf85c0a8edf5be06d74bdf5161470dc91a802f4734cbf84d7d335cb3d9e",
+    strip_prefix = "bazel_features-1.57.0",
+    url = "https://github.com/bazel-contrib/bazel_features/releases/download/v1.57.0/bazel_features-v1.57.0.tar.gz",
 )
 
 load("@bazel_features//:deps.bzl", "bazel_features_deps")
@@ -38,16 +38,16 @@ bazel_features_deps()
 
 http_archive(
     name = "aspect_bazel_lib",
-    sha256 = "10599b11061eb630c81c7c3f4662f98bc70504cf9e0b4b97c948dea092919135",
-    strip_prefix = "bazel-lib-3.8.1",
-    url = "https://github.com/aspect-build/bazel-lib/releases/download/v3.8.1/bazel-lib-v3.8.1.tar.gz",
+    sha256 = "c7a13f6c76d0615aa743610227cdca3575eeaaa1949a03cf54b40fbaf18cd8a3",
+    strip_prefix = "bazel-lib-3.9.0",
+    url = "https://github.com/aspect-build/bazel-lib/releases/download/v3.9.0/bazel-lib-v3.9.0.tar.gz",
 )
 
 http_archive(
     name = "tar.bzl",
-    sha256 = "8a3b78120510962fc74b577aaaf52412537cfbc25c88a596a375bd409e66b98a",
-    strip_prefix = "tar.bzl-0.10.9",
-    url = "https://github.com/bazel-contrib/tar.bzl/releases/download/v0.10.9/tar.bzl-v0.10.9.tar.gz",
+    sha256 = "db6ee1e839134f3db4df6f4c0b35b3141c7335df3b797b6e78559083fcc2f1c2",
+    strip_prefix = "tar.bzl-0.10.10",
+    url = "https://github.com/bazel-contrib/tar.bzl/releases/download/v0.10.10/tar.bzl-v0.10.10.tar.gz",
 )
 
 http_archive(
@@ -175,6 +175,31 @@ llvm_toolchain(
     name = "llvm_toolchain_13_0_0",
     llvm_version = "13.0.0",
 )
+
+# A Buildroot sysroot, described with layout templates and checked by
+# sysroot_layout_test.  Registered first but limited to
+# //buildroot_sysroot:platform (for every target), so it is never picked otherwise.
+llvm_toolchain(
+    name = "llvm_toolchain_buildroot",
+    extra_target_compatible_with = {
+        "": ["@//buildroot_sysroot:buildroot"],
+    },
+    gcc_lib_dirs = {"linux-aarch64": ["usr/lib/gcc/{triple}/{version}"]},
+    libstdcxx_include_dirs = {"linux-aarch64": [
+        "usr/include/c++/{version}",
+        "usr/include/c++/{version}/{multiarch}",
+        "usr/include/c++/{version}/backward",
+    ]},
+    llvm_versions = LLVM_VERSIONS,
+    multiarch = {"linux-aarch64": "aarch64-buildroot-linux-gnu"},
+    stdlib = {"linux-aarch64": "stdc++-14"},
+    sysroot = {"linux-aarch64": "@//buildroot_sysroot:sysroot"},
+    toolchain_roots = {"": "@llvm_toolchain_llvm//"},
+)
+
+load("@llvm_toolchain_buildroot//:toolchains.bzl", llvm_register_toolchains_buildroot = "llvm_register_toolchains")
+
+llvm_register_toolchains_buildroot()
 
 load("@llvm_toolchain//:toolchains.bzl", "llvm_register_toolchains")
 
@@ -415,9 +440,9 @@ maybe(
 
 http_archive(
     name = "rules_python",
-    sha256 = "693759df31e7cd2efa44378207a7d487c40145d32a54878005af47dee27bef72",
-    strip_prefix = "rules_python-2.5.1",
-    url = "https://github.com/bazelbuild/rules_python/releases/download/2.5.1/rules_python-2.5.1.tar.gz",
+    sha256 = "44e988b012873b47c710f53bfcd561e023f90417eb2991da61cf9205e2f16f6a",
+    strip_prefix = "rules_python-2.5.2",
+    url = "https://github.com/bazelbuild/rules_python/releases/download/2.5.2/rules_python-2.5.2.tar.gz",
 )
 
 load("@rules_python//python:repositories.bzl", "py_repositories")
@@ -447,8 +472,8 @@ protobuf_deps()
 
 http_archive(
     name = "rules_java",
-    sha256 = "0ad9898f81f8a3caf143fdbcf6229dbbff5da398b04c44c1c99c24888469a176",
-    urls = ["https://github.com/bazelbuild/rules_java/releases/download/9.9.0/rules_java-9.9.0.tar.gz"],
+    sha256 = "56715b8d2f95edb4299d6821bf9059e4a2796733ce8d4e6e8c40c704bd5437e2",
+    urls = ["https://github.com/bazelbuild/rules_java/releases/download/10.0.0/rules_java-10.0.0.tar.gz"],
 )
 
 load("@rules_java//java:rules_java_deps.bzl", "rules_java_dependencies")
