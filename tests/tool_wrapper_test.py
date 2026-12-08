@@ -50,7 +50,7 @@ class ToolWrapperTest(unittest.TestCase):
         executable.write_text(
             "#!" + sys.executable + "\n"
             "import json, os, pathlib, sys\n"
-            "response_files = {a[1:]: pathlib.Path(a[1:]).read_text()\n"
+            "response_files = {a[1:]: pathlib.Path(a[1:]).read_bytes().decode()\n"
             "                  for a in sys.argv[1:] if a.startswith('@')}\n"
             "print(json.dumps({'tool': pathlib.Path(sys.argv[0]).name,\n"
             "                  'args': sys.argv[1:], 'response_files': response_files}))\n"
@@ -116,25 +116,42 @@ class ToolWrapperTest(unittest.TestCase):
 
     def test_clang_keeps_last_response_file_line_without_trailing_newline(self):
         # LLVM accepts a response file whose last argument has no newline, and
-        # tools such as CMake/Ninja write them that way.
+        # tools such as CMake/Ninja write them that way. Each line is copied
+        # as is and newline-terminated; only the newline may be missing.
         cases = {
-            "no-newline": ("-c\nsource.cc\n-o\nout.o", ["-c", "source.cc", "-o", "out.o"]),
-            "single-argument": ("-c", ["-c"]),
-            "blank-line-then-argument": ("-c\n\n-O2", ["-c", "", "-O2"]),
-            "trailing-newline": ("-c\n-O2\n", ["-c", "-O2"]),
-            "trailing-blank-line": ("-c\n\n", ["-c", ""]),
-            "empty": ("", []),
+            "no-newline": ("-c\nsource.cc\n-o\nout.o", "-c\nsource.cc\n-o\nout.o\n"),
+            "single-argument": ("-c", "-c\n"),
+            "blank-line-then-argument": ("-c\n\n-O2", "-c\n\n-O2\n"),
+            "trailing-spaces": ("-c\n-DX=1  ", "-c\n-DX=1  \n"),
+            "whitespace-only-last-line": ("-c\n  ", "-c\n  \n"),
+            "quoted-argument": ('-c\n"-DNAME=a b"', '-c\n"-DNAME=a b"\n'),
+            "nested-response-file": ("-c\n@other.rsp", "-c\n@other.rsp\n"),
+            "crlf": ("-c\r\n-O2", "-c\r\n-O2\n"),
+            "trailing-newline": ("-c\n-O2\n", "-c\n-O2\n"),
+            "trailing-crlf": ("-c\r\n-O2\r\n", "-c\r\n-O2\r\n"),
+            "trailing-blank-line": ("-c\n\n", "-c\n\n"),
+            "only-newline": ("\n", "\n"),
+            "empty": ("", ""),
         }
         for template in TEMPLATES:
             for name, (content, expected) in cases.items():
                 with self.subTest(template=template, case=name):
                     cwd, wrapper = self.write_wrapper(template, "execroot", "clang", "cc_wrapper.sh")
-                    (cwd / "compile.rsp").write_text(content)
+                    (cwd / "compile.rsp").write_bytes(content.encode())
                     result = self.invoke(cwd, wrapper, ["@compile.rsp"])
                     self.assertEqual(result.returncode, 0, result.stderr)
                     record = json.loads(result.stdout)
                     (sanitized,) = record["response_files"].values()
-                    self.assertEqual(sanitized.splitlines(), expected)
+                    self.assertEqual(sanitized, expected)
+
+    def test_clang_sees_output_on_last_response_file_line_without_trailing_newline(self):
+        for template in TEMPLATES:
+            with self.subTest(template=template):
+                cwd, wrapper = self.write_wrapper(template, "execroot", "clang", "cc_wrapper.sh")
+                (cwd / "compile.rsp").write_bytes(b"-c\nsource.cc\n-o\nheader.h.processed")
+                result = self.invoke(cwd, wrapper, ["@compile.rsp"])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((cwd / "header.h.processed").is_file())
 
 
 if __name__ == "__main__":
