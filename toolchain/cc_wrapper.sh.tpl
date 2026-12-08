@@ -137,7 +137,7 @@ for ((i = 0; i <= $#; i++)); do
     # Create a new, sanitized file.
     tmpfile=$(mktemp)
     CLEANUP_FILES+=("${tmpfile}")
-    while IFS= read -r opt; do
+    while IFS= read -r opt || [[ -n "${opt}" ]]; do
       opt="$(
         set -e
         sanitize_option "${opt}"
