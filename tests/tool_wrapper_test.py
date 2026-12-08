@@ -20,6 +20,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 
@@ -152,6 +153,39 @@ class ToolWrapperTest(unittest.TestCase):
                 result = self.invoke(cwd, wrapper, ["@compile.rsp"])
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue((cwd / "header.h.processed").is_file())
+
+    def test_clang_reads_response_file_from_pipe_and_removes_its_copies(self):
+        # The wrapper looks at the last byte before it reads the lines, so it
+        # reads from a copy: a pipe can be read only once.
+        for template in TEMPLATES:
+            with self.subTest(template=template):
+                cwd, wrapper = self.write_wrapper(template, "execroot", "clang", "cc_wrapper.sh")
+                fifo = cwd / "compile.rsp"
+                os.mkfifo(fifo)
+                writer = threading.Thread(
+                    target=fifo.write_bytes, args=(b"-c\nsource.cc\n-O2",), daemon=True)
+                writer.start()
+                tmpdir = self.root / template / "tmp"
+                tmpdir.mkdir()
+                try:
+                    result = subprocess.run(
+                        ["bash", str(wrapper.relative_to(cwd)), "@compile.rsp"],
+                        cwd=cwd,
+                        env={**os.environ, "TMPDIR": str(tmpdir)},
+                        text=True,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        timeout=20,
+                    )
+                finally:
+                    # Unblocks the writer if the wrapper never opened the pipe.
+                    os.close(os.open(fifo, os.O_RDONLY | os.O_NONBLOCK))
+                    writer.join(timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                record = json.loads(result.stdout)
+                (sanitized,) = record["response_files"].values()
+                self.assertEqual(sanitized, "-c\nsource.cc\n-O2\n")
+                self.assertEqual(list(tmpdir.iterdir()), [])
 
 
 if __name__ == "__main__":
