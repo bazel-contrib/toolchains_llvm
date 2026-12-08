@@ -194,7 +194,7 @@ for ((i = 0; i <= $#; i++)); do
   if [[ ${!i} == @* && -r "${!i:1}" ]]; then
     tmpfile=$(mktemp)
     CLEANUP_FILES+=("${tmpfile}")
-    while IFS= read -r opt; do
+    while IFS= read -r opt || [[ -n "${opt}" ]]; do
       opt="$(
         set -e
         sanitize_option "${opt}"

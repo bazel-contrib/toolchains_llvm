@@ -114,6 +114,28 @@ class ToolWrapperTest(unittest.TestCase):
                 self.assertFalse(Path(record["args"][0][1:]).exists())
                 self.assertTrue((cwd / "header.h.processed").is_file())
 
+    def test_clang_keeps_last_response_file_line_without_trailing_newline(self):
+        # LLVM accepts a response file whose last argument has no newline, and
+        # tools such as CMake/Ninja write them that way.
+        cases = {
+            "no-newline": ("-c\nsource.cc\n-o\nout.o", ["-c", "source.cc", "-o", "out.o"]),
+            "single-argument": ("-c", ["-c"]),
+            "blank-line-then-argument": ("-c\n\n-O2", ["-c", "", "-O2"]),
+            "trailing-newline": ("-c\n-O2\n", ["-c", "-O2"]),
+            "trailing-blank-line": ("-c\n\n", ["-c", ""]),
+            "empty": ("", []),
+        }
+        for template in TEMPLATES:
+            for name, (content, expected) in cases.items():
+                with self.subTest(template=template, case=name):
+                    cwd, wrapper = self.write_wrapper(template, "execroot", "clang", "cc_wrapper.sh")
+                    (cwd / "compile.rsp").write_text(content)
+                    result = self.invoke(cwd, wrapper, ["@compile.rsp"])
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    record = json.loads(result.stdout)
+                    (sanitized,) = record["response_files"].values()
+                    self.assertEqual(sanitized.splitlines(), expected)
+
 
 if __name__ == "__main__":
     unittest.main()
