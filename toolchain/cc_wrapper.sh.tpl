@@ -137,6 +137,16 @@ for ((i = 0; i <= $#; i++)); do
     # Create a new, sanitized file.
     tmpfile=$(mktemp)
     CLEANUP_FILES+=("${tmpfile}")
+    # `read` fails on a last line that has no trailing newline, so that line (the last argument) was dropped
+    # (#971). Read from a copy and append the missing newline. Copying first keeps response files that can be
+    # read only once (a pipe) working.
+    rspfile=$(mktemp)
+    CLEANUP_FILES+=("${rspfile}")
+    cat <"${!i:1}" >"${rspfile}"
+    last_byte="$(tail -c 1 "${rspfile}")"
+    if [[ -n "${last_byte}" ]]; then
+      echo >>"${rspfile}"
+    fi
     while IFS= read -r opt; do
       opt="$(
         set -e
@@ -144,7 +154,7 @@ for ((i = 0; i <= $#; i++)); do
       )"
       parse_option "${opt}"
       echo "${opt}" >>"${tmpfile}"
-    done <"${!i:1}"
+    done <"${rspfile}"
     cmd+=("@${tmpfile}")
   else
     opt="$(

@@ -20,6 +20,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 
@@ -50,7 +51,7 @@ class ToolWrapperTest(unittest.TestCase):
         executable.write_text(
             "#!" + sys.executable + "\n"
             "import json, os, pathlib, sys\n"
-            "response_files = {a[1:]: pathlib.Path(a[1:]).read_text()\n"
+            "response_files = {a[1:]: pathlib.Path(a[1:]).read_bytes().decode()\n"
             "                  for a in sys.argv[1:] if a.startswith('@')}\n"
             "print(json.dumps({'tool': pathlib.Path(sys.argv[0]).name,\n"
             "                  'args': sys.argv[1:], 'response_files': response_files}))\n"
@@ -65,6 +66,7 @@ class ToolWrapperTest(unittest.TestCase):
             ["bash", str(path), *args],
             cwd=cwd,
             env={**os.environ, "FAKE_TOOL_EXIT": str(exit_code)},
+            stdin=subprocess.DEVNULL,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -113,6 +115,95 @@ class ToolWrapperTest(unittest.TestCase):
                 self.assertNotEqual(record["args"], ["@compile.rsp"])
                 self.assertFalse(Path(record["args"][0][1:]).exists())
                 self.assertTrue((cwd / "header.h.processed").is_file())
+
+    def test_clang_keeps_last_response_file_line_without_trailing_newline(self):
+        # LLVM accepts a response file whose last argument has no newline, and
+        # tools such as CMake/Ninja write them that way. Each line is copied
+        # as is and newline-terminated; only the newline may be missing.
+        cases = {
+            "no-newline": ("-c\nsource.cc\n-o\nout.o", "-c\nsource.cc\n-o\nout.o\n"),
+            "single-argument": ("-c", "-c\n"),
+            "blank-line-then-argument": ("-c\n\n-O2", "-c\n\n-O2\n"),
+            "trailing-spaces": ("-c\n-DX=1  ", "-c\n-DX=1  \n"),
+            "whitespace-only-last-line": ("-c\n  ", "-c\n  \n"),
+            "quoted-argument": ('-c\n"-DNAME=a b"', '-c\n"-DNAME=a b"\n'),
+            "nested-response-file": ("-c\n@other.rsp", "-c\n@other.rsp\n"),
+            "crlf": ("-c\r\n-O2", "-c\r\n-O2\n"),
+            "trailing-newline": ("-c\n-O2\n", "-c\n-O2\n"),
+            "trailing-crlf": ("-c\r\n-O2\r\n", "-c\r\n-O2\r\n"),
+            "trailing-blank-line": ("-c\n\n", "-c\n\n"),
+            "only-newline": ("\n", "\n"),
+            "empty": ("", ""),
+        }
+        for template in TEMPLATES:
+            for name, (content, expected) in cases.items():
+                with self.subTest(template=template, case=name):
+                    cwd, wrapper = self.write_wrapper(template, "execroot", "clang", "cc_wrapper.sh")
+                    (cwd / "compile.rsp").write_bytes(content.encode())
+                    result = self.invoke(cwd, wrapper, ["@compile.rsp"])
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    record = json.loads(result.stdout)
+                    (sanitized,) = record["response_files"].values()
+                    self.assertEqual(sanitized, expected)
+
+    def test_clang_reads_response_files_named_like_options_or_stdin(self):
+        # A filename after @ is a path, even if cat would treat it as an option
+        # or as stdin. Keep stdin at EOF so an accidental `cat -` cannot hang.
+        for template in TEMPLATES:
+            for filename in ("-compile.rsp", "--help", "-"):
+                for ending in (b"", b"\n"):
+                    with self.subTest(template=template, filename=filename, ending=ending):
+                        cwd, wrapper = self.write_wrapper(template, "execroot", "clang", "cc_wrapper.sh")
+                        response = cwd / filename
+                        content = b"-c\nsource.cc\n-O2" + ending
+                        response.write_bytes(content)
+                        result = self.invoke(cwd, wrapper, ["@" + filename])
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        record = json.loads(result.stdout)
+                        self.assertEqual(list(record["response_files"].values()), ["-c\nsource.cc\n-O2\n"])
+                        self.assertEqual(response.read_bytes(), content)
+
+    def test_clang_sees_output_on_last_response_file_line_without_trailing_newline(self):
+        for template in TEMPLATES:
+            with self.subTest(template=template):
+                cwd, wrapper = self.write_wrapper(template, "execroot", "clang", "cc_wrapper.sh")
+                (cwd / "compile.rsp").write_bytes(b"-c\nsource.cc\n-o\nheader.h.processed")
+                result = self.invoke(cwd, wrapper, ["@compile.rsp"])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((cwd / "header.h.processed").is_file())
+
+    def test_clang_reads_response_file_from_pipe_and_removes_its_copies(self):
+        # The wrapper looks at the last byte before it reads the lines, so it
+        # reads from a copy: a pipe can be read only once.
+        for template in TEMPLATES:
+            with self.subTest(template=template):
+                cwd, wrapper = self.write_wrapper(template, "execroot", "clang", "cc_wrapper.sh")
+                fifo = cwd / "compile.rsp"
+                os.mkfifo(fifo)
+                writer = threading.Thread(
+                    target=fifo.write_bytes, args=(b"-c\nsource.cc\n-O2",), daemon=True)
+                writer.start()
+                tmpdir = self.root / template / "tmp"
+                tmpdir.mkdir()
+                try:
+                    result = subprocess.run(
+                        ["bash", str(wrapper.relative_to(cwd)), "@compile.rsp"],
+                        cwd=cwd,
+                        env={**os.environ, "TMPDIR": str(tmpdir)},
+                        text=True,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        timeout=20,
+                    )
+                finally:
+                    # Unblocks the writer if the wrapper never opened the pipe.
+                    os.close(os.open(fifo, os.O_RDONLY | os.O_NONBLOCK))
+                    writer.join(timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                record = json.loads(result.stdout)
+                (sanitized,) = record["response_files"].values()
+                self.assertEqual(sanitized, "-c\nsource.cc\n-O2\n")
+                self.assertEqual(list(tmpdir.iterdir()), [])
 
 
 if __name__ == "__main__":
