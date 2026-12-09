@@ -1,7 +1,10 @@
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load(":modules.bzl", "musl_module_test")
 
 exports_files(["repositories.bzl"])
+
+musl_module_test()
 
 cc_library(
     name = "c_library",

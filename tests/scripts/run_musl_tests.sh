@@ -114,6 +114,22 @@ binary="$("${bazel}" --bazelrc=/dev/null cquery "${gnu_args[@]}" --output=files 
 readelf -l "${execution_root}/${binary}" | grep -F '/lib64/ld-linux-x86-64.so.2'
 "${execution_root}/${binary}"
 
+# Bazel 9's named-module pipeline copies compiler inputs while scanning deps.
+# Exercise that path too, not just ordinary compile and layering actions.
+if [[ ${USE_BZLMOD:-true} == true ]]; then
+  module_args=(
+    "${common_args[@]}"
+    --platforms=@toolchains_llvm//platforms:linux-x86_64
+    --experimental_cpp_modules
+    --features=cpp_modules
+    --features=fully_static_link
+    --cxxopt=-std=c++23
+  )
+  "${bazel}" --bazelrc=/dev/null build "${module_args[@]}" //:module_smoke
+  binary="$("${bazel}" --bazelrc=/dev/null cquery "${module_args[@]}" --output=files //:module_smoke)"
+  "${execution_root}/${binary}"
+fi
+
 # These are action checks only: the fixture does not contain libstdc++ 14.
 # {triple} keeps its documented built-in GNU tuple despite the musl --target;
 # {multiarch} and {version} describe a caller's custom sysroot layout.

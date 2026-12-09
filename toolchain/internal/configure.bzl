@@ -938,6 +938,7 @@ system_module_map(
     name = "module-{suffix}",
     cxx_builtin_include_files = ":cxx_builtin_include_files-{suffix}",
     cxx_builtin_include_directories = {cxx_builtin_include_directories},
+    extra_cxx_builtin_include_files = {extra_cxx_builtin_include_files},
     sysroot_files = ":sysroot-components-{suffix}",
     sysroot_path = "{sysroot_path}",
 )
@@ -1034,6 +1035,7 @@ filegroup(
         exec_arch = exec_arch,
         target_system_name = repr(target_system_name),
         has_target_runtime = target_pair in toolchain_info.explicit_target_toolchain_roots or "" in toolchain_info.explicit_target_toolchain_roots,
+        extra_cxx_builtin_include_files = repr(target_toolchain_root + ":extra_config_site") if not use_absolute_paths_llvm else "None",
         llvm_dist_label_prefix = toolchain_info.llvm_dist_label_prefix,
         llvm_dist_path_prefix = toolchain_info.llvm_dist_path_prefix,
         toolchain_root = toolchain_info.toolchain_root,
