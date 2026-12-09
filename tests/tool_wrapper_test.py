@@ -66,6 +66,7 @@ class ToolWrapperTest(unittest.TestCase):
             ["bash", str(path), *args],
             cwd=cwd,
             env={**os.environ, "FAKE_TOOL_EXIT": str(exit_code)},
+            stdin=subprocess.DEVNULL,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -144,6 +145,23 @@ class ToolWrapperTest(unittest.TestCase):
                     record = json.loads(result.stdout)
                     (sanitized,) = record["response_files"].values()
                     self.assertEqual(sanitized, expected)
+
+    def test_clang_reads_response_files_named_like_options_or_stdin(self):
+        # A filename after @ is a path, even if cat would treat it as an option
+        # or as stdin. Keep stdin at EOF so an accidental `cat -` cannot hang.
+        for template in TEMPLATES:
+            for filename in ("-compile.rsp", "--help", "-"):
+                for ending in (b"", b"\n"):
+                    with self.subTest(template=template, filename=filename, ending=ending):
+                        cwd, wrapper = self.write_wrapper(template, "execroot", "clang", "cc_wrapper.sh")
+                        response = cwd / filename
+                        content = b"-c\nsource.cc\n-O2" + ending
+                        response.write_bytes(content)
+                        result = self.invoke(cwd, wrapper, ["@" + filename])
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        record = json.loads(result.stdout)
+                        self.assertEqual(list(record["response_files"].values()), ["-c\nsource.cc\n-O2\n"])
+                        self.assertEqual(response.read_bytes(), content)
 
     def test_clang_sees_output_on_last_response_file_line_without_trailing_newline(self):
         for template in TEMPLATES:

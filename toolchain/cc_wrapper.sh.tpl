@@ -142,7 +142,7 @@ for ((i = 0; i <= $#; i++)); do
     # read only once (a pipe) working.
     rspfile=$(mktemp)
     CLEANUP_FILES+=("${rspfile}")
-    cat "${!i:1}" >"${rspfile}"
+    cat <"${!i:1}" >"${rspfile}"
     last_byte="$(tail -c 1 "${rspfile}")"
     if [[ -n "${last_byte}" ]]; then
       echo >>"${rspfile}"
