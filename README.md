@@ -725,11 +725,12 @@ target-specific headers in `include/<triple>/c++/v1`, and libraries in
 precedence over generic paths. Clang's resource headers and target compiler-rt
 libraries must be available under `lib/clang/<resource-version>` as well.
 
-An explicit target runtime root keeps the default `builtin-libc++` selection
-when cross-compiling; it does not silently switch to libstdc++. Without an
-explicit target runtime root, the existing cross-compilation fallback to
-libstdc++ remains. For a cross-target build, add matching triple, runtime-root,
-and sysroot entries for that target pair. The [musl integration test](tests/musl)
+A separate target runtime root keeps the default `builtin-libc++` selection
+when cross-compiling; it does not silently switch to libstdc++. Without a
+separate root, including when `target_toolchain_roots` repeats the execution
+root, the existing cross-compilation fallback to libstdc++ remains. For a
+cross-target build, add matching triple, runtime-root, and sysroot entries for
+that target pair. The [musl integration test](tests/musl)
 demonstrates separate x86_64 and aarch64 runtimes, including C++ exceptions.
 
 The musl toolchain matches the same platforms as a glibc one for the same pair,

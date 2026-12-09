@@ -57,6 +57,11 @@ llvm_toolchain(
 llvm_toolchain(
     name = "llvm_gnu",
     llvm_version = "20.1.8",
+    sysroot = {"linux-aarch64": "//analysis_sysroot:files"},
+    target_toolchain_roots = {
+        "linux-x86_64": "@llvm_musl_llvm//",
+        "linux-aarch64": "@llvm_musl_llvm//",
+    },
     toolchain_roots = {"": "@llvm_musl_llvm//"},
 )
 

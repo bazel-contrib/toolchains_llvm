@@ -1,0 +1,6 @@
+# An explicit, nonempty sysroot path enables generation of the shared-root GNU
+# cross toolchain. Its actions are inspected, never compiled or linked.
+filegroup(
+    name = "files",
+    visibility = ["//visibility:public"],
+)

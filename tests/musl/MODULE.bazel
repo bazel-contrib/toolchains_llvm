@@ -68,6 +68,21 @@ llvm.toolchain_root(
     name = "llvm_gnu",
     label = "@llvm_musl_llvm//:BUILD.bazel",
 )
+
+# Repeating the exec archive is not a separately supplied target runtime.
+llvm.target_toolchain_root(
+    name = "llvm_gnu",
+    label = "@llvm_musl_llvm//:BUILD.bazel",
+    targets = [
+        "linux-x86_64",
+        "linux-aarch64",
+    ],
+)
+llvm.sysroot(
+    name = "llvm_gnu",
+    label = "//analysis_sysroot:files",
+    targets = ["linux-aarch64"],
+)
 use_repo(llvm, "llvm_gnu")
 
 # Metadata-only libstdc++ probe: combine a musl compiler target with all three

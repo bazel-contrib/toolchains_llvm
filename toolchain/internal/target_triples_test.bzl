@@ -90,9 +90,10 @@ def _stdlib_test_impl(ctx):
         ("linux", "x86_64", "linux", "armv7"),
     ]:
         asserts.equals(env, "stdc++", select_target_stdlib("builtin-libc++", exec_os, exec_arch, target_os, target_arch))
-        asserts.equals(env, "builtin-libc++", select_target_stdlib("builtin-libc++", exec_os, exec_arch, target_os, target_arch, True))
+        asserts.equals(env, "builtin-libc++", select_target_stdlib("builtin-libc++", exec_os, exec_arch, target_os, target_arch, "exec/", "target/"))
+        asserts.equals(env, "stdc++", select_target_stdlib("builtin-libc++", exec_os, exec_arch, target_os, target_arch, "shared/", "shared/"))
         for stdlib in ["libc++", "stdc++", "stdc++-14", "dynamic-stdc++", "libc", "none"]:
-            asserts.equals(env, stdlib, select_target_stdlib(stdlib, exec_os, exec_arch, target_os, target_arch, True))
+            asserts.equals(env, stdlib, select_target_stdlib(stdlib, exec_os, exec_arch, target_os, target_arch, "exec/", "target/"))
     asserts.equals(env, "builtin-libc++", select_target_stdlib("builtin-libc++", "linux", "x86_64", "linux", "x86_64"))
     asserts.equals(env, "builtin-libc++", select_target_stdlib("builtin-libc++", "darwin", "aarch64", "darwin", "x86_64"))
     return unittest.end(env)

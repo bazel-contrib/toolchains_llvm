@@ -496,16 +496,18 @@ def cc_toolchain_config(
         print("WARNING: Using libc++ for host architecture while cross compiling, this is " +
               "probably not what you want. Explicitly set standard_libraries to libc++ to silence.")
 
-    # The exec archive normally has only its own architecture's runtimes. An
-    # explicit target root instead supplies the matching target libc++, even
-    # for cross-compilation. Without one, retain the existing GNU fallback.
+    # The exec archive normally has only its own architecture's runtimes. A
+    # separate target root instead supplies the matching target libc++, even
+    # for cross-compilation. Naming the exec root again does not provide target
+    # runtimes; retain the existing GNU fallback for that case too.
     stdlib = select_target_stdlib(
         stdlib,
         exec_os,
         exec_arch,
         target_os,
         target_arch,
-        compiler_configuration.get("has_target_runtime", False),
+        toolchain_path_prefix,
+        target_toolchain_path_prefix,
     )
 
     # "dynamic-stdc++"[-<ver>] is libstdc++ linked dynamically rather than

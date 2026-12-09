@@ -107,10 +107,11 @@ def target_sysroot_tuple(triple):
         return "{}-linux-{}".format(parts[0], parts[3])
     return triple
 
-def select_target_stdlib(stdlib, exec_os, exec_arch, target_os, target_arch, has_target_runtime = False):
-    """Keep supplied target libc++; retain the legacy fallback without one."""
+def select_target_stdlib(stdlib, exec_os, exec_arch, target_os, target_arch, exec_root = "", target_root = ""):
+    """Keep separate target libc++; sharing the exec root retains the fallback."""
     is_cross = exec_os != target_os or exec_arch != target_arch
     is_darwin = exec_os == "darwin" and target_os == "darwin"
+    has_target_runtime = target_root and target_root != exec_root
     if stdlib == "builtin-libc++" and is_cross and not is_darwin and not has_target_runtime:
         return "stdc++"
     return stdlib

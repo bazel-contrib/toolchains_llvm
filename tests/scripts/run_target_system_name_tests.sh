@@ -58,6 +58,24 @@ for mnemonic in CppCompile CppLink; do
   fi
 done
 
+# A target-root entry pointing back to the exec archive must not opt a cross
+# build into that archive's host-only libc++. The real GNU cross-build CI also
+# exercises this configuration; this focused check requires no GNU sysroot.
+shared_root_compile="$("${bazel}" --bazelrc=/dev/null aquery \
+  'mnemonic("CppCompile", //:smoke)' "${common_test_args[@]}" \
+  --platforms=@toolchains_llvm//platforms:linux-aarch64 \
+  --extra_toolchains=@llvm_gnu//:cc-toolchain-aarch64-linux --output=text)"
+grep -Fq -- '-stdlib=libstdc++' <<<"${shared_root_compile}"
+shared_root_link="$("${bazel}" --bazelrc=/dev/null aquery \
+  'mnemonic("CppLink", //:smoke)' "${common_test_args[@]}" \
+  --platforms=@toolchains_llvm//platforms:linux-aarch64 \
+  --extra_toolchains=@llvm_gnu//:cc-toolchain-aarch64-linux --output=text)"
+grep -Fq -- '-l:libstdc++.a' <<<"${shared_root_link}"
+if grep -Fq -- '-l:libc++.a' <<<"${shared_root_link}"; then
+  echo >&2 "A shared exec/target root incorrectly enabled cross-target libc++"
+  exit 1
+fi
+
 # The musl toolchain reports musl's libc and declares musl's libc++ include directory.
 musl_toolchain_info="$("${bazel}" --bazelrc=/dev/null cquery \
   '@bazel_tools//tools/cpp:current_cc_toolchain' \

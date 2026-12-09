@@ -358,7 +358,6 @@ def llvm_config_impl(rctx):
         coverage_link_flags_dict = rctx.attr.coverage_link_flags,
         target_toolchain_path_prefixes_dict = target_llvm_repo_paths,
         target_toolchain_roots_dict = target_toolchain_roots,
-        explicit_target_toolchain_roots = rctx.attr.target_toolchain_roots,
         toolchain_path_prefix = toolchain_path_prefix,
         toolchain_root = toolchain_root,
         unfiltered_compile_flags_dict = rctx.attr.unfiltered_compile_flags,
@@ -791,7 +790,6 @@ cc_toolchain_config(
     tools_path_prefix = "{tools_path_prefix}",
     wrapper_bin_prefix = "{wrapper_bin_prefix}",
     compiler_configuration = {{
-      "has_target_runtime": {has_target_runtime},
       "sysroot_path": "{sysroot_path}",
       "stdlib": "{stdlib}",
       "multiarch": "{multiarch_override}",
@@ -1034,7 +1032,6 @@ filegroup(
         exec_os = exec_os,
         exec_arch = exec_arch,
         target_system_name = repr(target_system_name),
-        has_target_runtime = target_pair in toolchain_info.explicit_target_toolchain_roots or "" in toolchain_info.explicit_target_toolchain_roots,
         extra_cxx_builtin_include_files = repr(target_toolchain_root + ":extra_config_site") if not use_absolute_paths_llvm else "None",
         llvm_dist_label_prefix = toolchain_info.llvm_dist_label_prefix,
         llvm_dist_path_prefix = toolchain_info.llvm_dist_path_prefix,
