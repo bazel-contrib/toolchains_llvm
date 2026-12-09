@@ -1,0 +1,96 @@
+module(name = "musl_integration_tests")
+
+bazel_dep(name = "toolchains_llvm", version = "0.0.0")
+local_path_override(
+    module_name = "toolchains_llvm",
+    path = "../..",
+)
+
+bazel_dep(name = "rules_cc", version = "0.2.29")
+
+musl_test_runtime = use_repo_rule("//:repositories.bzl", "musl_test_runtime")
+
+musl_test_runtime(
+    name = "musl_x86_64",
+    arch = "x86_64",
+)
+
+musl_test_runtime(
+    name = "musl_aarch64",
+    arch = "aarch64",
+)
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+llvm.toolchain(
+    name = "llvm_musl",
+    extra_compile_flags = {"": ["-DTOOLCHAINS_LLVM_EXPECT_MUSL_CONFIG=1"]},
+    llvm_version = "20.1.8",
+    target_system_name = {
+        "linux-x86_64": "x86_64-unknown-linux-musl",
+        "linux-aarch64": "aarch64-unknown-linux-musl",
+    },
+)
+llvm.feature_override(
+    name = "llvm_musl",
+    features = ["musl_system_linker"],
+    linker = {"linux-x86_64": "auto"},
+    targets = ["linux-x86_64"],
+)
+llvm.target_toolchain_root(
+    name = "llvm_musl",
+    label = "@musl_x86_64//:BUILD.bazel",
+    targets = ["linux-x86_64"],
+)
+llvm.target_toolchain_root(
+    name = "llvm_musl",
+    label = "@musl_aarch64//:BUILD.bazel",
+    targets = ["linux-aarch64"],
+)
+llvm.sysroot(
+    name = "llvm_musl",
+    label = "@musl_x86_64//packages:sysroot",
+    targets = ["linux-x86_64"],
+)
+llvm.sysroot(
+    name = "llvm_musl",
+    label = "@musl_aarch64//packages:sysroot",
+    targets = ["linux-aarch64"],
+)
+use_repo(llvm, "llvm_musl", "llvm_musl_llvm")
+
+# Ordinary GNU defaults must continue to compile and run the same C/C++ code.
+llvm.toolchain(
+    name = "llvm_gnu",
+    llvm_version = "20.1.8",
+)
+llvm.toolchain_root(
+    name = "llvm_gnu",
+    label = "@llvm_musl_llvm//:BUILD.bazel",
+)
+use_repo(llvm, "llvm_gnu")
+
+# Metadata-only libstdc++ probe: combine a musl compiler target with all three
+# sysroot template settings. The existing {triple} meaning must not change.
+llvm.toolchain(
+    name = "llvm_musl_templates",
+    cxx_include_layout = {"linux-aarch64": "yocto"},
+    gcc_crt_dirs = {"linux-aarch64": ["usr/lib/{multiarch}/{version}"]},
+    gcc_lib_dirs = {"linux-aarch64": ["usr/lib/gcc/{triple}/{version}"]},
+    libstdcxx_include_dirs = {"linux-aarch64": ["usr/include/c++/{version}/{multiarch}"]},
+    llvm_version = "20.1.8",
+    multiarch = {"linux-aarch64": "aarch64-custom-linux-musl"},
+    stdlib = {"linux-aarch64": "stdc++-14"},
+    target_system_name = {"linux-aarch64": "aarch64-unknown-linux-musl"},
+)
+llvm.toolchain_root(
+    name = "llvm_musl_templates",
+    label = "@llvm_musl_llvm//:BUILD.bazel",
+)
+llvm.sysroot(
+    name = "llvm_musl_templates",
+    label = "@musl_aarch64//packages:sysroot",
+    targets = ["linux-aarch64"],
+)
+use_repo(llvm, "llvm_musl_templates")
+
+register_toolchains("@llvm_musl//:all")

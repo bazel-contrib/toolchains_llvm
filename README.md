@@ -680,34 +680,72 @@ passed to clang as `--target`, names the target's libc++ directories
 (`include/<triple>/c++/v1` and `lib/<triple>`), and is the toolchain's
 `target_gnu_system_name`.
 
-A Linux triple containing `musl`, such as
-`x86_64-unknown-linux-musl`, also sets the toolchain's `target_libc` to `musl`.
-LLVM's releases have no runtimes built for musl, so a musl toolchain needs a
-musl sysroot and a `target_toolchain_root` with libc++, libc++abi, libunwind
-and compiler-rt built for that triple, laid out like an LLVM release:
+Linux overrides use `arch-vendor-linux-environment[-elf]`; include the vendor
+(`unknown` is fine), even when a shorter spelling would be accepted by Clang.
+The architecture must match the configured target pair. The environment must
+be a [recognized GNU or musl ABI](toolchain/internal/target_triples.bzl), such as `gnu`, `gnueabihf`, `musl`,
+`musleabi`, or `musleabihf`; arbitrary suffixes are rejected. The environment,
+not the vendor or optional `elf` suffix, determines whether `target_libc`
+reports `glibc` or `musl`. These triples do not specify a minimum libc version;
+that compatibility depends on the supplied sysroot and linked libraries.
+
+Changing the triple does not select a different LLVM archive, download a
+sysroot, or build any runtimes. The execution compiler must still run on the
+execution platform. For the default `builtin-libc++` configuration targeting
+musl, supply a musl sysroot and a separate `target_toolchain_root` with
+compatible libc++, libc++abi, libunwind and compiler-rt. The usual GNU/Linux
+LLVM archives do not provide this musl stack.
+For example, after defining `@llvm_runtimes_musl` and `@musl_sysroot`:
 
 ```starlark
 llvm.toolchain(
     name = "llvm_toolchain_musl",
-    llvm_version = "22.1.8",
+    llvm_version = "20.1.8",
     target_system_name = {"linux-x86_64": "x86_64-unknown-linux-musl"},
 )
 llvm.target_toolchain_root(
     name = "llvm_toolchain_musl",
     label = "@llvm_runtimes_musl//:BUILD.bazel",
+    targets = ["linux-x86_64"],
 )
 llvm.sysroot(
     name = "llvm_toolchain_musl",
     label = "@musl_sysroot//:sysroot",
     targets = ["linux-x86_64"],
 )
+use_repo(llvm, "llvm_toolchain_musl")
+register_toolchains("@llvm_toolchain_musl//:all")
 ```
+
+The target runtime repository must expose the same header/library filegroups
+as an LLVM distribution (see [the BUILD template](toolchain/BUILD.llvm_repo.tpl)),
+including `extra_config_site`. Common libc++ headers live in `include/c++/v1`,
+target-specific headers in `include/<triple>/c++/v1`, and libraries in
+`lib/<triple>` or `lib`. Target-specific include and library paths take
+precedence over generic paths. Clang's resource headers and target compiler-rt
+libraries must be available under `lib/clang/<resource-version>` as well.
+
+An explicit target runtime root keeps the default `builtin-libc++` selection
+when cross-compiling; it does not silently switch to libstdc++. Without an
+explicit target runtime root, the existing cross-compilation fallback to
+libstdc++ remains. For a cross-target build, add matching triple, runtime-root,
+and sysroot entries for that target pair. The [musl integration test](tests/musl)
+demonstrates separate x86_64 and aarch64 runtimes, including C++ exceptions.
 
 The musl toolchain matches the same platforms as a glibc one for the same pair,
 so if you register both, tell them apart with a constraint of your own through
 `extra_target_compatible_with`. Sysroot paths still use the pair's default
 `multiarch` (for example `x86_64-linux-gnu`); set `multiarch` if a libstdc++
-sysroot uses another tuple.
+sysroot uses another tuple. The [sysroot path templates](#libstdc-and-yocto-sysroot-layouts)
+continue to work: `{multiarch}` uses that override, while `{triple}` keeps its
+documented built-in tuple, not the full `target_system_name`.
+For libstdc++, supply its musl-built GCC/C++ runtime in the sysroot and select
+the corresponding `stdlib` and layout settings below.
+
+This is support for consuming supplied distributions and sysroots, not for
+building the target runtime stack from source as hermetic-llvm does. Its
+hermeticity remains dependent on the supplied artifacts and configuration;
+setting a musl triple alone does not make the build fully hermetic.
 
 #### libstdc++ and Yocto sysroot layouts
 

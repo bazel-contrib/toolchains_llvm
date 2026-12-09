@@ -112,12 +112,15 @@ filegroup(
         ["lib/clang/{LLVM_VERSION}/share"],
         allow_empty = True,
     ) + glob(
-        # msan-instrumented libc++ headers, present only when the distribution
-        # was configured with the `libcxx_url` attribute. Matched as source
+        # Target-specific libc++ headers and, when `libcxx_url` is configured,
+        # msan-instrumented libc++ headers. Matched as source
         # directories (exclude_directories = 0) so they are emitted as umbrella
         # submodules in the system module map and are available as compiler
         # inputs, matching the `include/c++` entry above.
         [
+            # Target-specific libc++ configuration headers must also be part
+            # of the module map and directory-based compiler sandbox inputs.
+            "include/*/c++",
             "libcxx-msan/include/c++",
             "libcxx-msan/include/*/c++",
         ],

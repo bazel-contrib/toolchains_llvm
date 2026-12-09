@@ -1,0 +1,79 @@
+workspace(name = "musl_integration_tests")
+
+local_repository(
+    name = "toolchains_llvm",
+    path = "../..",
+)
+
+load("@toolchains_llvm//toolchain:deps.bzl", "bazel_toolchain_dependencies")
+
+bazel_toolchain_dependencies()
+
+load("@bazel_features//:deps.bzl", "bazel_features_deps")
+
+bazel_features_deps()
+
+load("@rules_cc//cc:extensions.bzl", "compatibility_proxy_repo")
+
+compatibility_proxy_repo()
+
+load("//:repositories.bzl", "musl_test_runtime")
+
+musl_test_runtime(
+    name = "musl_x86_64",
+    arch = "x86_64",
+)
+
+musl_test_runtime(
+    name = "musl_aarch64",
+    arch = "aarch64",
+)
+
+load("@toolchains_llvm//toolchain:rules.bzl", "llvm_feature_override", "llvm_toolchain")
+
+llvm_toolchain(
+    name = "llvm_musl",
+    extra_compile_flags = {"": ["-DTOOLCHAINS_LLVM_EXPECT_MUSL_CONFIG=1"]},
+    feature_overrides = [llvm_feature_override(
+        features = ["musl_system_linker"],
+        linker = {"linux-x86_64": "auto"},
+        targets = ["linux-x86_64"],
+    )],
+    llvm_version = "20.1.8",
+    sysroot = {
+        "linux-x86_64": "@musl_x86_64//packages:sysroot",
+        "linux-aarch64": "@musl_aarch64//packages:sysroot",
+    },
+    target_system_name = {
+        "linux-x86_64": "x86_64-unknown-linux-musl",
+        "linux-aarch64": "aarch64-unknown-linux-musl",
+    },
+    target_toolchain_roots = {
+        "linux-x86_64": "@musl_x86_64//",
+        "linux-aarch64": "@musl_aarch64//",
+    },
+)
+
+llvm_toolchain(
+    name = "llvm_gnu",
+    llvm_version = "20.1.8",
+    toolchain_roots = {"": "@llvm_musl_llvm//"},
+)
+
+llvm_toolchain(
+    name = "llvm_musl_templates",
+    cxx_include_layout = {"linux-aarch64": "yocto"},
+    gcc_crt_dirs = {"linux-aarch64": ["usr/lib/{multiarch}/{version}"]},
+    gcc_lib_dirs = {"linux-aarch64": ["usr/lib/gcc/{triple}/{version}"]},
+    libstdcxx_include_dirs = {"linux-aarch64": ["usr/include/c++/{version}/{multiarch}"]},
+    llvm_version = "20.1.8",
+    multiarch = {"linux-aarch64": "aarch64-custom-linux-musl"},
+    stdlib = {"linux-aarch64": "stdc++-14"},
+    sysroot = {"linux-aarch64": "@musl_aarch64//packages:sysroot"},
+    target_system_name = {"linux-aarch64": "aarch64-unknown-linux-musl"},
+    toolchain_roots = {"": "@llvm_musl_llvm//"},
+)
+
+load("@llvm_musl//:toolchains.bzl", "llvm_register_toolchains")
+
+llvm_register_toolchains()

@@ -334,21 +334,6 @@ llvm.sysroot(
 )
 use_repo(llvm, "llvm_toolchain_with_sysroot_stdcpp")
 
-# A toolchain with a musl target for run_target_system_name_tests.sh.
-# LLVM's releases have no runtimes built for musl and it has no musl sysroot.
-# As a result we don't register the toolchain and rely on the tests that
-# validate the commands it generates.
-llvm.toolchain(
-    name = "llvm_toolchain_musl",
-    llvm_versions = LLVM_VERSIONS,
-    target_system_name = {"linux-x86_64": "x86_64-unknown-linux-musl"},
-)
-llvm.toolchain_root(
-    name = "llvm_toolchain_musl",
-    label = "@llvm_toolchain_llvm//:BUILD",
-)
-use_repo(llvm, "llvm_toolchain_musl")
-
 llvm.toolchain(
     name = "llvm_toolchain_linux_exec",
     exec_arch = "amd64",

@@ -244,9 +244,11 @@ _compiler_configuration_attrs = {
                "Passed to the compiler as `--target` and used to find the target's libc++. " +
                "The triple names an architecture, so set it per pair. If unset, the pair's " +
                "default triple is used, for example `x86_64-unknown-linux-gnu`. " +
-               "A Linux triple for `musl` also sets the toolchain's `target_libc` to `musl`, " +
-               "use it with a musl sysroot and `target_toolchain_roots` that provide " +
-               "runtimes built for that triple."),
+               "Linux overrides must use arch-vendor-linux-environment[-elf] with a " +
+               "recognized GNU or musl ABI environment. This does not download a sysroot " +
+               "or build runtimes. A musl environment also sets `target_libc` to `musl`; " +
+               "supply a compatible musl sysroot and `target_toolchain_roots`. " +
+               "Neither the triple nor the libc metadata specifies a minimum libc version."),
     ),
     "cxx_standard": attr.string_dict(
         mandatory = False,

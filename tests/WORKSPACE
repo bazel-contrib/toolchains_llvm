@@ -227,16 +227,6 @@ llvm_toolchain(
     },
 )
 
-## Toolchain example with musl; tested in GitHub CI.
-llvm_toolchain(
-    name = "llvm_toolchain_musl",
-    llvm_versions = LLVM_VERSIONS,
-    target_system_name = {"linux-x86_64": "x86_64-unknown-linux-musl"},
-    toolchain_roots = {
-        "": "@llvm_toolchain_llvm//",
-    },
-)
-
 ## Toolchain example with system LLVM; tested in GitHub CI.
 # The llvm_version must match the version specified in .github/workflows/tests.yml: sys_paths_test
 llvm_toolchain(

@@ -22,42 +22,48 @@ set -euo pipefail
 scripts_dir="$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=tests/scripts/bazel.sh
 source "${scripts_dir}/bazel.sh"
-cd "${scripts_dir}/.."
+cd "${scripts_dir}/../musl"
+common_test_args+=(--repositories_without_autoloads=cc_compatibility_proxy)
 
-# The musl toolchain compiles, links and finds libc++ for the musl triple.
-musl_actions="$("${bazel}" --bazelrc=/dev/null aquery \
-  'mnemonic("Cpp(Compile|Link)", //:stdlib_test)' \
-  "${common_test_args[@]}" \
-  --platforms=@toolchains_llvm//platforms:linux-x86_64 \
-  --extra_toolchains=@llvm_toolchain_musl//:cc-toolchain-x86_64-linux \
-  --output=text)"
-grep -Eq -- '--target=x86_64-unknown-linux-musl' <<<"${musl_actions}"
-grep -Eq -- '-L[^ ]*/lib/x86_64-unknown-linux-musl' <<<"${musl_actions}"
-grep -Eq -- 'include/x86_64-unknown-linux-musl/c[+][+]/v1' <<<"${musl_actions}"
-if grep -Fq -- '--target=x86_64-unknown-linux-gnu' <<<"${musl_actions}"; then
-  echo >&2 "The musl toolchain passed the gnu target triple"
-  exit 1
-fi
+# Check compilation and linking separately: a combined query could pass while
+# only one action gets the target flag. Actual builds are in run_musl_tests.sh.
+for mnemonic in CppCompile CppLink; do
+  musl_actions="$("${bazel}" --bazelrc=/dev/null aquery \
+    "mnemonic(\"${mnemonic}\", //:smoke)" \
+    "${common_test_args[@]}" \
+    --platforms=@toolchains_llvm//platforms:linux-x86_64 \
+    --extra_toolchains=@llvm_musl//:cc-toolchain-x86_64-linux \
+    --output=text)"
+  grep -Fq -- '--target=x86_64-unknown-linux-musl' <<<"${musl_actions}"
+  if [[ ${mnemonic} == CppCompile ]]; then
+    grep -Fq -- 'include/x86_64-unknown-linux-musl/c++/v1' <<<"${musl_actions}"
+  else
+    grep -Eq -- '-L[^ ]*/lib/x86_64-unknown-linux-musl' <<<"${musl_actions}"
+  fi
+  if grep -Fq -- '--target=x86_64-unknown-linux-gnu' <<<"${musl_actions}"; then
+    echo >&2 "The musl toolchain passed the gnu target triple"
+    exit 1
+  fi
 
-# A toolchain that doesn't set target_system_name keeps the gnu triple.
-default_actions="$("${bazel}" --bazelrc=/dev/null aquery \
-  'mnemonic("Cpp(Compile|Link)", //:stdlib_test)' \
-  "${common_test_args[@]}" \
-  --platforms=@toolchains_llvm//platforms:linux-x86_64 \
-  --extra_toolchains=@llvm_toolchain//:cc-toolchain-x86_64-linux \
-  --output=text)"
-grep -Fq -- '--target=x86_64-unknown-linux-gnu' <<<"${default_actions}"
-if grep -Fq -- 'linux-musl' <<<"${default_actions}"; then
-  echo >&2 "The default toolchain used the musl target triple"
-  exit 1
-fi
+  default_actions="$("${bazel}" --bazelrc=/dev/null aquery \
+    "mnemonic(\"${mnemonic}\", //:smoke)" \
+    "${common_test_args[@]}" \
+    --platforms=@toolchains_llvm//platforms:linux-x86_64 \
+    --extra_toolchains=@llvm_gnu//:cc-toolchain-x86_64-linux \
+    --output=text)"
+  grep -Fq -- '--target=x86_64-unknown-linux-gnu' <<<"${default_actions}"
+  if grep -Fq -- 'linux-musl' <<<"${default_actions}"; then
+    echo >&2 "The default toolchain used the musl target triple"
+    exit 1
+  fi
+done
 
 # The musl toolchain reports musl's libc and declares musl's libc++ include directory.
 musl_toolchain_info="$("${bazel}" --bazelrc=/dev/null cquery \
   '@bazel_tools//tools/cpp:current_cc_toolchain' \
   "${common_test_args[@]}" \
   --platforms=@toolchains_llvm//platforms:linux-x86_64 \
-  --extra_toolchains=@llvm_toolchain_musl//:cc-toolchain-x86_64-linux \
+  --extra_toolchains=@llvm_musl//:cc-toolchain-x86_64-linux \
   --output=starlark \
   --starlark:expr='[(p.libc, p.built_in_include_directories) for k, p in providers(target).items() if k.endswith("%CcToolchainInfo")]')"
 grep -Fq -- '"musl"' <<<"${musl_toolchain_info}"
@@ -67,7 +73,7 @@ default_libc="$("${bazel}" --bazelrc=/dev/null cquery \
   '@bazel_tools//tools/cpp:current_cc_toolchain' \
   "${common_test_args[@]}" \
   --platforms=@toolchains_llvm//platforms:linux-x86_64 \
-  --extra_toolchains=@llvm_toolchain//:cc-toolchain-x86_64-linux \
+  --extra_toolchains=@llvm_gnu//:cc-toolchain-x86_64-linux \
   --output=starlark \
   --starlark:expr='[p.libc for k, p in providers(target).items() if k.endswith("%CcToolchainInfo")]')"
 grep -Fq -- '"glibc"' <<<"${default_libc}"

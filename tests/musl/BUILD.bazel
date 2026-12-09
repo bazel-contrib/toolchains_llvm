@@ -1,0 +1,23 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+exports_files(["repositories.bzl"])
+
+cc_library(
+    name = "c_library",
+    srcs = ["smoke.c"],
+)
+
+cc_binary(
+    name = "smoke",
+    srcs = ["smoke.cc"],
+    deps = [":c_library"],
+)
+
+# Never built: its actions exercise the libstdc++ path-template configuration
+# independently of the prebuilt libc++ integration test above.
+cc_binary(
+    name = "template_probe",
+    srcs = ["template_probe.cc"],
+    tags = ["manual"],
+)
