@@ -13,6 +13,15 @@ load("@bazel_features//:deps.bzl", "bazel_features_deps")
 
 bazel_features_deps()
 
+load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "rules_shell",
+    sha256 = "12edf8c13d46c4408a860da4fd109b58e56f68cd1eb757746291f89e9ea6c17c",
+    strip_prefix = "rules_shell-0.10.0",
+    url = "https://github.com/bazelbuild/rules_shell/releases/download/v0.10.0/rules_shell-v0.10.0.tar.gz",
+)
+
 load("@rules_cc//cc:extensions.bzl", "compatibility_proxy_repo")
 
 compatibility_proxy_repo()
@@ -82,3 +91,5 @@ llvm_toolchain(
 load("@llvm_musl//:toolchains.bzl", "llvm_register_toolchains")
 
 llvm_register_toolchains()
+
+register_toolchains("//:all")

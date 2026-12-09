@@ -34,7 +34,7 @@ if [[ ${short_uname} != Linux || ${host_machine} != x86_64 ]]; then
   exit 1
 fi
 execution_root="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" execution_root)"
-if [[ ${host_machine} != aarch64 ]] && ! command -v "${qemu_aarch64}" >/dev/null; then
+if ! command -v "${qemu_aarch64}" >/dev/null; then
   echo >&2 "ARM64 execution needs qemu-aarch64; install qemu-user or set QEMU_AARCH64."
   exit 1
 fi
@@ -51,8 +51,10 @@ for target_arch in x86_64 aarch64; do
     if [[ ${linkage} == static ]]; then
       build_args+=(--features=fully_static_link)
     fi
-    echo "Building musl C/C++ (${target_arch}, ${linkage}) under sandboxing"
-    "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" //:smoke
+    echo "Testing musl C/C++ (${target_arch}, ${linkage}) under sandboxing"
+    "${bazel}" --bazelrc=/dev/null test "${build_args[@]}" \
+      --nocache_test_results --test_output=all \
+      "--test_env=QEMU_AARCH64=${qemu_aarch64}" //:smoke_test
     binary="$("${bazel}" --bazelrc=/dev/null cquery "${build_args[@]}" --output=files //:smoke)"
     binary="${execution_root}/${binary}"
     file "${binary}" | grep -E "ELF.*${elf_arch}"
@@ -64,37 +66,14 @@ for target_arch in x86_64 aarch64; do
     else
       readelf -l "${binary}" | grep -F "/lib/ld-musl-${target_arch}.so.1"
     fi
-    if [[ ${host_machine} == "${target_arch}" ]]; then
-      if [[ ${linkage} == static ]]; then
-        "${binary}"
-      else
-        loader="$("${bazel}" --bazelrc=/dev/null cquery "${common_args[@]}" --output=files \
-          "@musl_${target_arch}//packages:lib/ld-musl-${target_arch}.so.1")"
-        "${execution_root}/${loader}" "${binary}"
-      fi
-    elif [[ ${target_arch} == aarch64 ]]; then
-      if [[ ${linkage} == static ]]; then
-        "${qemu_aarch64}" "${binary}"
-      else
-        loader="$("${bazel}" --bazelrc=/dev/null cquery "${build_args[@]}" --output=files \
-          '@musl_aarch64//packages:lib/ld-musl-aarch64.so.1')"
-        "${qemu_aarch64}" "${execution_root}/${loader}" "${binary}"
-      fi
-    else
-      echo >&2 "No execution runner configured for ${target_arch} on ${host_machine}"
-      exit 1
-    fi
   done
 done
 
 # Verify the explicit linker override is honored and still links musl code.
-"${bazel}" --bazelrc=/dev/null build "${common_args[@]}" \
+"${bazel}" --bazelrc=/dev/null test "${common_args[@]}" \
   --platforms=@toolchains_llvm//platforms:linux-x86_64 \
-  --features=musl_system_linker --features=fully_static_link //:smoke
-binary="$("${bazel}" --bazelrc=/dev/null cquery "${common_args[@]}" \
-  --platforms=@toolchains_llvm//platforms:linux-x86_64 \
-  --features=musl_system_linker --features=fully_static_link --output=files //:smoke)"
-"${execution_root}/${binary}"
+  --features=musl_system_linker --features=fully_static_link \
+  --nocache_test_results --test_output=all //:smoke_test
 
 # Also build with layering_check: target-specific libc++ headers must be in
 # the toolchain's module map as well as the compile action's sandbox inputs.
