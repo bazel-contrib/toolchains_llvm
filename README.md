@@ -29,8 +29,8 @@ Add the following to `MODULE.bazel` in your project root (or create the file for
 a new project):
 
 ```starlark
-bazel_dep(name = "rules_cc", version = "0.2.28")
-bazel_dep(name = "toolchains_llvm", version = "1.13.0")
+bazel_dep(name = "rules_cc", version = "0.2.29")
+bazel_dep(name = "toolchains_llvm", version = "1.14.0")
 
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 llvm.toolchain(

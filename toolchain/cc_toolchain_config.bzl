@@ -437,6 +437,12 @@ def cc_toolchain_config(
     # always link C++ libraries.
     cxx_standard = compiler_configuration["cxx_standard"]
     conly_flags = compiler_configuration["conly_flags"]
+
+    # Placed first so that a `-std` in conly_flags takes precedence.
+    c_standard = compiler_configuration["c_standard"]
+    if c_standard:
+        conly_flags = ["-std=" + c_standard] + conly_flags
+
     sysroot_path = compiler_configuration["sysroot_path"]
 
     # Follow the same convention as the `*_path_prefix` arguments: a non-empty
