@@ -201,6 +201,30 @@ jobs:
           USE_BAZEL_VERSION: latest
           USE_BZLMOD: ${{ matrix.bzlmod }}
         run: tests/scripts/run_local_linker_tests.sh
+  target_system_name_test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - bazel_version: 9.*
+            bzlmod: true
+          - bazel_version: 8.*
+            bzlmod: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: tests/scripts/ubuntu_install_libtinfo.sh
+      - name: Install ARM64 user-mode emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+      - name: Test target system name
+        env:
+          USE_BAZEL_VERSION: ${{ matrix.bazel_version }}
+          USE_BZLMOD: ${{ matrix.bzlmod }}
+        run: |
+          tests/scripts/run_target_system_name_tests.sh
+          tests/scripts/run_musl_tests.sh
   mold_linker_test:
     strategy:
       fail-fast: false
@@ -382,6 +406,7 @@ jobs:
       - toolchain_test
       - feature_override_test
       - local_linker_test
+      - target_system_name_test
       - mold_linker_test
       - external_test
       - container_test
