@@ -504,7 +504,8 @@ http_archive(
     strip_prefix = "pcre-8.43",
     urls = [
         "https://mirror.bazel.build/ftp.pcre.org/pub/pcre/pcre-8.43.tar.gz",
-        "https://ftp.pcre.org/pub/pcre/pcre-8.43.tar.gz",
+        # ftp.pcre.org is retired. This fallback serves the same pinned archive.
+        "https://downloads.sourceforge.net/project/pcre/pcre/8.43/pcre-8.43.tar.gz",
     ],
 )
 
