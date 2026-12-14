@@ -399,17 +399,17 @@ http_archive(
     name = "boringssl",
     patch_args = ["-p1"],
     patches = ["//:boringssl-20260413.0.patch"],
-    sha256 = "2df2b287f3406a3d2f7f51dccb82cffbddf6cf981811e8edcfffe8fbf02c3ac4",
-    strip_prefix = "boringssl-0.20261105.0",
-    urls = ["https://github.com/google/boringssl/releases/download/0.20261105.0/boringssl-0.20261105.0.tar.gz"],
+    sha256 = "422f8e945310dfb2100521335623739108501440eb2ebdefc0bb68f060a695f6",
+    strip_prefix = "boringssl-0.20261208.0",
+    urls = ["https://github.com/google/boringssl/releases/download/0.20261208.0/boringssl-0.20261208.0.tar.gz"],
 )
 
 http_archive(
     name = "io_bazel_rules_go",
-    sha256 = "d4a6e93dc63944172bc3b915a11bfa8d7391c9f1fdc11d7e43724f497617f0e5",
+    sha256 = "f27f6f8c2efc359ca23ee8c149180c75d6fefe6435236046c769fc387e8c8297",
     urls = [
-        "https://mirror.bazel.build/github.com/bazel-contrib/rules_go/releases/download/v0.65.0/rules_go-v0.65.0.zip",
-        "https://github.com/bazel-contrib/rules_go/releases/download/v0.65.0/rules_go-v0.65.0.zip",
+        "https://mirror.bazel.build/github.com/bazel-contrib/rules_go/releases/download/v0.66.0/rules_go-v0.66.0.zip",
+        "https://github.com/bazel-contrib/rules_go/releases/download/v0.66.0/rules_go-v0.66.0.zip",
     ],
 )
 
@@ -458,9 +458,9 @@ http_archive(
 
 http_archive(
     name = "com_google_protobuf",
-    sha256 = "ec61440905b46d42dc58ce7b490f0469263a21f93407f741c97e9b6b09533eb6",
-    strip_prefix = "protobuf-36.2",
-    urls = ["https://github.com/protocolbuffers/protobuf/releases/download/v36.2/protobuf-36.2.zip"],
+    sha256 = "8d4bc3e917d6a11ffe29a59d6e36a25d1b85326efa6006c64181c4bb89005fd5",
+    strip_prefix = "protobuf-37.0",
+    urls = ["https://github.com/protocolbuffers/protobuf/releases/download/v37.0/protobuf-37.0.zip"],
 )
 
 load("@com_google_protobuf//:protobuf_deps.bzl", "protobuf_deps")
@@ -504,7 +504,8 @@ http_archive(
     strip_prefix = "pcre-8.43",
     urls = [
         "https://mirror.bazel.build/ftp.pcre.org/pub/pcre/pcre-8.43.tar.gz",
-        "https://ftp.pcre.org/pub/pcre/pcre-8.43.tar.gz",
+        # ftp.pcre.org is retired. This fallback serves the same pinned archive.
+        "https://downloads.sourceforge.net/project/pcre/pcre/8.43/pcre-8.43.tar.gz",
     ],
 )
 
