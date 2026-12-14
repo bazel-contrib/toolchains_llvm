@@ -27,9 +27,9 @@ load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
 http_archive(
     name = "bazel_features",
-    sha256 = "0788cf12ae161091e328a9b2920b96d20b0116749ceb7e2ba2dd983be7a6c90a",
-    strip_prefix = "bazel_features-1.56.0",
-    url = "https://github.com/bazel-contrib/bazel_features/releases/download/v1.56.0/bazel_features-v1.56.0.tar.gz",
+    sha256 = "6791dbf85c0a8edf5be06d74bdf5161470dc91a802f4734cbf84d7d335cb3d9e",
+    strip_prefix = "bazel_features-1.57.0",
+    url = "https://github.com/bazel-contrib/bazel_features/releases/download/v1.57.0/bazel_features-v1.57.0.tar.gz",
 )
 
 load("@bazel_features//:deps.bzl", "bazel_features_deps")
@@ -38,16 +38,16 @@ bazel_features_deps()
 
 http_archive(
     name = "aspect_bazel_lib",
-    sha256 = "10599b11061eb630c81c7c3f4662f98bc70504cf9e0b4b97c948dea092919135",
-    strip_prefix = "bazel-lib-3.8.1",
-    url = "https://github.com/aspect-build/bazel-lib/releases/download/v3.8.1/bazel-lib-v3.8.1.tar.gz",
+    sha256 = "c7a13f6c76d0615aa743610227cdca3575eeaaa1949a03cf54b40fbaf18cd8a3",
+    strip_prefix = "bazel-lib-3.9.0",
+    url = "https://github.com/aspect-build/bazel-lib/releases/download/v3.9.0/bazel-lib-v3.9.0.tar.gz",
 )
 
 http_archive(
     name = "tar.bzl",
-    sha256 = "8a3b78120510962fc74b577aaaf52412537cfbc25c88a596a375bd409e66b98a",
-    strip_prefix = "tar.bzl-0.10.9",
-    url = "https://github.com/bazel-contrib/tar.bzl/releases/download/v0.10.9/tar.bzl-v0.10.9.tar.gz",
+    sha256 = "db6ee1e839134f3db4df6f4c0b35b3141c7335df3b797b6e78559083fcc2f1c2",
+    strip_prefix = "tar.bzl-0.10.10",
+    url = "https://github.com/bazel-contrib/tar.bzl/releases/download/v0.10.10/tar.bzl-v0.10.10.tar.gz",
 )
 
 http_archive(
@@ -77,8 +77,15 @@ LLVM_VERSIONS = {
 
 llvm_toolchain(
     name = "llvm_toolchain",
+    # See c_standard_test. gnu11 keeps the GNU extensions of the compiler's
+    # default (gnu17), so the other C code built here is unaffected.
+    c_standard = {"": "gnu11"},
     # The empty key applies to every target; see conly_flags_test.
-    conly_flags = {"": ["-DTOOLCHAINS_LLVM_CONLY_FLAG"]},
+    conly_flags = {"": [
+        "-DTOOLCHAINS_LLVM_CONLY_FLAG",
+        # The value c_standard gives __STDC_VERSION__; see c_standard_test.
+        "-DTOOLCHAINS_LLVM_EXPECTED_STDC_VERSION=201112L",
+    ]},
     cxx_standard = {"": "c++17"},
     extra_compiler_files = "//extra_files:all_files",
     extra_linker_files = "//extra_files:all_files",
@@ -394,17 +401,17 @@ http_archive(
     name = "boringssl",
     patch_args = ["-p1"],
     patches = ["//:boringssl-20260413.0.patch"],
-    sha256 = "2df2b287f3406a3d2f7f51dccb82cffbddf6cf981811e8edcfffe8fbf02c3ac4",
-    strip_prefix = "boringssl-0.20261105.0",
-    urls = ["https://github.com/google/boringssl/releases/download/0.20261105.0/boringssl-0.20261105.0.tar.gz"],
+    sha256 = "422f8e945310dfb2100521335623739108501440eb2ebdefc0bb68f060a695f6",
+    strip_prefix = "boringssl-0.20261208.0",
+    urls = ["https://github.com/google/boringssl/releases/download/0.20261208.0/boringssl-0.20261208.0.tar.gz"],
 )
 
 http_archive(
     name = "io_bazel_rules_go",
-    sha256 = "d4a6e93dc63944172bc3b915a11bfa8d7391c9f1fdc11d7e43724f497617f0e5",
+    sha256 = "f27f6f8c2efc359ca23ee8c149180c75d6fefe6435236046c769fc387e8c8297",
     urls = [
-        "https://mirror.bazel.build/github.com/bazel-contrib/rules_go/releases/download/v0.65.0/rules_go-v0.65.0.zip",
-        "https://github.com/bazel-contrib/rules_go/releases/download/v0.65.0/rules_go-v0.65.0.zip",
+        "https://mirror.bazel.build/github.com/bazel-contrib/rules_go/releases/download/v0.66.0/rules_go-v0.66.0.zip",
+        "https://github.com/bazel-contrib/rules_go/releases/download/v0.66.0/rules_go-v0.66.0.zip",
     ],
 )
 
@@ -432,9 +439,9 @@ maybe(
 
 http_archive(
     name = "rules_python",
-    sha256 = "693759df31e7cd2efa44378207a7d487c40145d32a54878005af47dee27bef72",
-    strip_prefix = "rules_python-2.5.1",
-    url = "https://github.com/bazelbuild/rules_python/releases/download/2.5.1/rules_python-2.5.1.tar.gz",
+    sha256 = "44e988b012873b47c710f53bfcd561e023f90417eb2991da61cf9205e2f16f6a",
+    strip_prefix = "rules_python-2.5.2",
+    url = "https://github.com/bazelbuild/rules_python/releases/download/2.5.2/rules_python-2.5.2.tar.gz",
 )
 
 load("@rules_python//python:repositories.bzl", "py_repositories")
@@ -453,9 +460,9 @@ http_archive(
 
 http_archive(
     name = "com_google_protobuf",
-    sha256 = "ec61440905b46d42dc58ce7b490f0469263a21f93407f741c97e9b6b09533eb6",
-    strip_prefix = "protobuf-36.2",
-    urls = ["https://github.com/protocolbuffers/protobuf/releases/download/v36.2/protobuf-36.2.zip"],
+    sha256 = "8d4bc3e917d6a11ffe29a59d6e36a25d1b85326efa6006c64181c4bb89005fd5",
+    strip_prefix = "protobuf-37.0",
+    urls = ["https://github.com/protocolbuffers/protobuf/releases/download/v37.0/protobuf-37.0.zip"],
 )
 
 load("@com_google_protobuf//:protobuf_deps.bzl", "protobuf_deps")
@@ -464,8 +471,8 @@ protobuf_deps()
 
 http_archive(
     name = "rules_java",
-    sha256 = "0ad9898f81f8a3caf143fdbcf6229dbbff5da398b04c44c1c99c24888469a176",
-    urls = ["https://github.com/bazelbuild/rules_java/releases/download/9.9.0/rules_java-9.9.0.tar.gz"],
+    sha256 = "56715b8d2f95edb4299d6821bf9059e4a2796733ce8d4e6e8c40c704bd5437e2",
+    urls = ["https://github.com/bazelbuild/rules_java/releases/download/10.0.0/rules_java-10.0.0.tar.gz"],
 )
 
 load("@rules_java//java:rules_java_deps.bzl", "rules_java_dependencies")
@@ -499,7 +506,8 @@ http_archive(
     strip_prefix = "pcre-8.43",
     urls = [
         "https://mirror.bazel.build/ftp.pcre.org/pub/pcre/pcre-8.43.tar.gz",
-        "https://ftp.pcre.org/pub/pcre/pcre-8.43.tar.gz",
+        # ftp.pcre.org is retired. This fallback serves the same pinned archive.
+        "https://downloads.sourceforge.net/project/pcre/pcre/8.43/pcre-8.43.tar.gz",
     ],
 )
 

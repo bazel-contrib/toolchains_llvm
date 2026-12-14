@@ -1,11 +1,18 @@
-Minimum bazel version: **7.0.0**
+toolchains_llvm {version} adds configurable sysroot paths, reduces remote-execution
+inputs, and includes LLVM 23.1.6 and 23.1.7 distributions.
+
+- Configure libstdc++ headers, GCC libraries and startup-object paths with
+  per-target templates, including Buildroot layouts.
+- Prefer smaller zstd LLVM archives when Bazel supports their large window;
+  retain xz/gzip fallbacks on older Bazel versions.
+- Fix distribution overrides retaining the previous compiler/runtime roots,
+  Darwin SDK version metadata, and module-map path growth in deep builds.
+- Avoid unnecessary LLVM tool inputs and eager bats-core downloads.
 
 See the [changelog](https://github.com/bazel-contrib/toolchains_llvm/blob/{tag}/CHANGELOG.md)
-for changes in this release. In 1.13.0, `first` / `latest` prerelease selection
-requires `llvm_version_allow_prereleases = True`, or
-`linker_version_allow_prereleases = True` for catalogued linkers. Exact pins are
-unchanged. Read the [1.13.0 migration guide](https://github.com/bazel-contrib/toolchains_llvm/blob/{tag}/docs/migration-1.13.0.md)
-for configuration changes, range choices, and SemVer RC ordering.
+for details and dependency updates. Minimum Bazel version: **7.0.0**.
+
+### Installation
 
 If you're using `bzlmod`, add the following to `MODULE.bazel`:
 
@@ -28,6 +35,10 @@ These examples use the linker bundled with LLVM 23.1.5; its macOS linker does
 not require the LLVM 23.1.0–23.1.2 SDK/TAPI workaround. LLVM 23.1.5 has no macOS
 x86_64 archive; Intel Mac users must select another available LLVM version
 through `llvm_version` or `llvm_versions`.
+
+The new LLVM 23.1.6 and 23.1.7 entries cover Linux and Windows on ARM64 and
+x86_64, not macOS. The examples deliberately pin LLVM 23.1.5 to also support
+macOS ARM64.
 
 To directly use a commit from GitHub, add this block and replace commit with the commit you want.
 ```starlark
@@ -78,3 +89,15 @@ load("@llvm_toolchain//:toolchains.bzl", "llvm_register_toolchains")
 
 llvm_register_toolchains()
 ```
+
+### Compatibility notes
+
+Feature overrides selecting a distribution now discard inherited compiler and
+runtime roots; configuration-only overrides still inherit them. Sysroots remain
+independent. Unknown `cxx_include_layout` values now fail rather than silently
+selecting the Debian layout.
+
+When upgrading from before 1.13.0, `first` / `latest` prerelease selection requires
+`llvm_version_allow_prereleases = True`, or
+`linker_version_allow_prereleases = True` for catalogued linkers. Exact pins are
+unchanged. See the [1.13.0 migration guide](https://github.com/bazel-contrib/toolchains_llvm/blob/{tag}/docs/migration-1.13.0.md).

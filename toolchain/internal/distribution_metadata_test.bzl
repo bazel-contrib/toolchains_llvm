@@ -159,6 +159,12 @@ def _requirements_test_impl(ctx):
         check_distribution_requirements("minimal", _META["requirements"], "linux-x86_64", stdlib, [])
     check_distribution_requirements("minimal", _META["requirements"], "linux-x86_64", "stdc++", ["asan"], ["asan"])
     check_distribution_requirements("msan", {"features": ["msan"]}, "linux-x86_64", "builtin-libc++", ["msan", "unrelated"])
+    for triple in ["x86_64-unknown-linux-gnu", "x86_64-musl-linux-gnu-elf"]:
+        check_distribution_requirements("gnu-runtime", {"target_environments": {"linux-x86_64": ["gnu"]}}, "linux-x86_64", "builtin-libc++", [], target_system_name = triple)
+    check_distribution_requirements("musl-runtime", {"target_environments": {"linux-x86_64": ["musl"]}}, "linux-x86_64", "builtin-libc++", [], target_system_name = "x86_64-unknown-linux-musl-elf")
+    metadata = catalogue_metadata({"runtime_requirements": _META["requirements"]}, _ARCHIVE, "23.1.2")
+    asserts.equals(env, _META["requirements"], metadata["runtime_requirements"])
+    asserts.equals(env, {}, metadata.get("requirements", {}))
     return unittest.end(env)
 
 def _failure_test_impl(ctx):
@@ -222,9 +228,24 @@ def distribution_metadata_test_suite(name):
             disabled_test = name + "_msan_disabled_test"
             _msan_disabled_test(name = disabled_test, target_under_test = subject, message = message)
             tests.append(disabled_test)
+    for case, runtime_requirements, triple, stdlib, message in [
+        ("musl_with_gnu_runtime", {"target_environments": {"linux-x86_64": ["gnu"]}}, "x86_64-unknown-linux-musl-elf", "builtin-libc++", "unsupported ABI environment"),
+        ("gnu_x32_with_gnu_runtime", {"target_environments": {"linux-x86_64": ["gnu"]}}, "x86_64-unknown-linux-gnux32", "builtin-libc++", "unsupported ABI environment"),
+        ("runtime_stdlib", _META["requirements"], "x86_64-unknown-linux-gnu", "builtin-libc++", "stdlib 'builtin-libc++' is not supported"),
+    ]:
+        subject = name + "_" + case + "_subject"
+        test = name + "_" + case + "_test"
+        distribution_requirements(name = subject, distribution = "compiler", requirements = "{}", runtime_distribution = "selected-runtime", runtime_requirements = json.encode(runtime_requirements), target = "linux-x86_64", target_system_name = triple, stdlib = stdlib, tags = ["manual"])
+        _failure_test(name = test, target_under_test = subject, message = message)
+        tests.append(test)
     for case, metadata, message in [
         ("conflicting_features", {"requirements": {"features": ["msan", "-msan"]}}, "both required and excluded"),
-        ("unknown_requirement", {"requirements": {"typo": []}}, "only features and stdlib"),
+        ("unknown_requirement", {"requirements": {"typo": []}}, "only features, stdlib"),
+        ("unknown_runtime_requirement", {"runtime_requirements": {"typo": []}}, "only features, stdlib"),
+        ("bad_environments", {"runtime_requirements": {"target_environments": []}}, "map Linux target-platform keys"),
+        ("bad_environment_target", {"runtime_requirements": {"target_environments": {"darwin-aarch64": ["gnu"]}}}, "unsupported catalogue ABI target-platform key"),
+        ("empty_environments", {"runtime_requirements": {"target_environments": {"linux-x86_64": []}}}, "supported Linux ABI environments"),
+        ("unknown_environment", {"runtime_requirements": {"target_environments": {"linux-x86_64": ["gnu2.17"]}}}, "supported Linux ABI environments"),
         ("bad_stdlib", {"requirements": {"stdlib": {"": "stdc++"}}}, "nonempty lists"),
         ("unmatched_platform", {"platforms": {"linux-x86_64": "typo-{version}.tar.zst"}}, "do not match archive"),
         ("platform_alias", {"platforms": {"linux-arm64": _ARCHIVE}}, "unsupported catalogue execution-platform key"),

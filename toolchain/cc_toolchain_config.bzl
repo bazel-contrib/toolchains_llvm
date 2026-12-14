@@ -29,6 +29,7 @@ load(
     _check_os_arch_keys = "check_os_arch_keys",
     _os_arch_pair = "os_arch_pair",
 )
+load("//toolchain/internal:target_triples.bzl", "select_target_stdlib", "target_libc_from_triple")
 
 CPP_MODULE_ACTIONS = [
     "@rules_cc//cc/toolchains/actions:cpp20_module_compile",
@@ -257,6 +258,10 @@ def cc_toolchain_config(
         ),
     }[target_os_arch_key]
 
+    if target_os == "linux" and target_libc_from_triple(target_system_name) == "musl":
+        target_libc = "musl"
+        abi_libc_version = "musl_unknown"
+
     # Unfiltered compiler flags; these are placed at the end of the command
     # line, so take precendence over any user supplied flags through --copts or
     # such.
@@ -333,13 +338,13 @@ def cc_toolchain_config(
     # duplicate path (empty due to its own header guard) instead of the C
     # library's stdlib.h, leaving types like `ldiv_t` and `size_t` undeclared.
     toolchain_cpp_system_includes = [
-        paths.join(target_toolchain_path_prefix, "include/c++/v1"),
         paths.join(target_toolchain_path_prefix, "include", target_system_name, "c++/v1"),
+        paths.join(target_toolchain_path_prefix, "include/c++/v1"),
     ]
 
     non_msan_link_flags = [
-        "-L" + paths.join(target_toolchain_path_prefix, "lib"),
         "-L" + paths.join(target_toolchain_path_prefix, "lib", target_system_name),
+        "-L" + paths.join(target_toolchain_path_prefix, "lib"),
     ]
 
     # When building with memory sanitizer, the C++ standard library must be
@@ -349,13 +354,13 @@ def cc_toolchain_config(
     # which place it under `libcxx-msan/` next to the regular toolchain. These
     # paths are only used when msan is enabled (see the msan cc_feature below).
     msan_cpp_system_includes = [
-        target_toolchain_path_prefix + "libcxx-msan/include/c++/v1/",
         target_toolchain_path_prefix + "libcxx-msan/include/" + target_system_name + "/c++/v1/",
+        target_toolchain_path_prefix + "libcxx-msan/include/c++/v1/",
     ]
 
     msan_link_flags = [
-        "-L{}libcxx-msan/lib".format(target_toolchain_path_prefix),
         "-L{}libcxx-msan/lib/{}".format(target_toolchain_path_prefix, target_system_name),
+        "-L{}libcxx-msan/lib".format(target_toolchain_path_prefix),
     ]
 
     # MemorySanitizer compile+link flags. Unlike asan/lsan/ubsan/tsan, msan must swap
@@ -432,6 +437,12 @@ def cc_toolchain_config(
     # always link C++ libraries.
     cxx_standard = compiler_configuration["cxx_standard"]
     conly_flags = compiler_configuration["conly_flags"]
+
+    # Placed first so that a `-std` in conly_flags takes precedence.
+    c_standard = compiler_configuration["c_standard"]
+    if c_standard:
+        conly_flags = ["-std=" + c_standard] + conly_flags
+
     sysroot_path = compiler_configuration["sysroot_path"]
 
     # Follow the same convention as the `*_path_prefix` arguments: a non-empty
@@ -482,11 +493,19 @@ def cc_toolchain_config(
         print("WARNING: Using libc++ for host architecture while cross compiling, this is " +
               "probably not what you want. Explicitly set standard_libraries to libc++ to silence.")
 
-    # A distinct target runtime root supplies target-architecture libc++.
-    # Without one, retain the legacy sysroot/libstdc++ cross-build fallback.
-    # Darwin's SDK is universal and does not need a distinct runtime root.
-    if stdlib == "builtin-libc++" and is_xcompile and not is_darwin_exec_and_target and not compiler_configuration.get("has_target_runtime", False):
-        stdlib = "stdc++"
+    # The exec archive normally has only its own architecture's runtimes. A
+    # separate target root instead supplies the matching target libc++, even
+    # for cross-compilation. Naming the exec root again does not provide target
+    # runtimes; retain the existing GNU fallback for that case too.
+    stdlib = select_target_stdlib(
+        stdlib,
+        exec_os,
+        exec_arch,
+        target_os,
+        target_arch,
+        toolchain_path_prefix,
+        target_toolchain_path_prefix,
+    )
 
     # "dynamic-stdc++"[-<ver>] is libstdc++ linked dynamically rather than
     # statically. Normalize it back to the equivalent "stdc++" stdlib and
@@ -581,8 +600,8 @@ def cc_toolchain_config(
         # example. This seems to be a commonly-used configuration with clang
         # though, so it's probably good enough for most people.
         stdlib_link_flags.extend([
-            "-L" + paths.join(target_toolchain_path_prefix, "lib"),
             "-L" + paths.join(target_toolchain_path_prefix, "lib", target_system_name),
+            "-L" + paths.join(target_toolchain_path_prefix, "lib"),
         ])
 
         # Place the libstdc++ link in `link_libs` (after the object files) so

@@ -25,9 +25,9 @@ def bazel_toolchain_dependencies():
     if not native.existing_rule("rules_cc"):
         http_archive(
             name = "rules_cc",
-            urls = ["https://github.com/bazelbuild/rules_cc/releases/download/0.2.28/rules_cc-0.2.28.tar.gz"],
-            sha256 = "0c51346fe5e7d2ee0b64a66623df0753bbb365877e6f85b8590e8de70448633e",
-            strip_prefix = "rules_cc-0.2.28",
+            urls = ["https://github.com/bazelbuild/rules_cc/releases/download/0.2.29/rules_cc-0.2.29.tar.gz"],
+            sha256 = "f3b2877728b8f460c48bd4024ea3c052cced8e2a9c173b9f907b95118aa3f343",
+            strip_prefix = "rules_cc-0.2.29",
         )
 
     # rules_cc's cc_toolchain_config rule depends on apple_support's Xcode
@@ -35,8 +35,8 @@ def bazel_toolchain_dependencies():
     if not native.existing_rule("apple_support"):
         http_archive(
             name = "apple_support",
-            sha256 = "2c1990c275a451ae20c14550770638a948fd0096e1f4f9c38fe1cf9fb2352bcf",
-            urls = ["https://github.com/bazelbuild/apple_support/releases/download/2.12.0/apple_support.2.12.0.tar.gz"],
+            sha256 = "b8a11db05edebccfc1fb34f05c59cb7f27e91f93aa66cbba4bcbde024dae7b86",
+            urls = ["https://github.com/bazelbuild/apple_support/releases/download/2.13.0/apple_support.2.13.0.tar.gz"],
         )
 
     # Load bazel_skylib if the user has not defined them.
@@ -54,9 +54,9 @@ def bazel_toolchain_dependencies():
     if not native.existing_rule("bazel_features"):
         http_archive(
             name = "bazel_features",
-            sha256 = "0788cf12ae161091e328a9b2920b96d20b0116749ceb7e2ba2dd983be7a6c90a",
-            strip_prefix = "bazel_features-1.56.0",
-            url = "https://github.com/bazel-contrib/bazel_features/releases/download/v1.56.0/bazel_features-v1.56.0.tar.gz",
+            sha256 = "6791dbf85c0a8edf5be06d74bdf5161470dc91a802f4734cbf84d7d335cb3d9e",
+            strip_prefix = "bazel_features-1.57.0",
+            url = "https://github.com/bazel-contrib/bazel_features/releases/download/v1.57.0/bazel_features-v1.57.0.tar.gz",
         )
 
     if not native.existing_rule("mboworks_bzl"):

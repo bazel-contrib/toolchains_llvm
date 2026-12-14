@@ -15,11 +15,12 @@
 """Provider-neutral catalogue metadata and configuration requirements."""
 
 load(":platforms.bzl", "SUPPORTED_PLATFORM_KEYS")
+load(":target_triples.bzl", "LINUX_TARGET_ENVIRONMENTS", "target_environment_from_triple")
 
 def catalogue_metadata(meta, basename, version):
     """Expand optional file-wide metadata for a checksum entry."""
     result = {}
-    for key in ["version", "strip_prefix", "requirements"]:
+    for key in ["version", "strip_prefix", "requirements", "runtime_requirements"]:
         if key in meta:
             result[key] = meta[key]
     if "version" in result and (type(result["version"]) != "string" or not result["version"]):
@@ -36,9 +37,26 @@ def catalogue_metadata(meta, basename, version):
         result["platforms"] = [platform for platform, pattern in platforms.items() if pattern.format(version = version) == basename]
         if not result["platforms"]:
             fail("catalogue platforms do not match archive '{}'".format(basename))
-    requirements = result.get("requirements", {})
-    if type(requirements) != "dict" or any([k not in ["features", "stdlib", "targets"] for k in requirements]):
-        fail("catalogue requirements must contain only features and stdlib and targets")
+    for field in ["requirements", "runtime_requirements"]:
+        _validate_requirements(result.get(field, {}))
+    if "target_runtimes" in meta:
+        runtimes = meta["target_runtimes"]
+        if type(runtimes) != "dict" or not runtimes:
+            fail("catalogue target_runtimes must map target-platform keys to archive filename templates")
+        result["target_runtimes"] = {}
+        for target, archive in runtimes.items():
+            if target not in SUPPORTED_PLATFORM_KEYS:
+                fail("unsupported catalogue runtime target-platform key '{}'".format(target))
+            if type(archive) != "string" or not archive:
+                fail("catalogue target runtime archive must be a nonempty filename template")
+            result["target_runtimes"][target] = archive.format(version = version)
+    if "overlays" in meta:
+        result["overlays"] = _catalogue_overlays(meta["overlays"], version)
+    return result
+
+def _validate_requirements(requirements):
+    if type(requirements) != "dict" or any([k not in ["features", "stdlib", "targets", "target_environments"] for k in requirements]):
+        fail("catalogue requirements accept only features, stdlib, targets and target_environments")
     targets = requirements.get("targets", [])
     if type(targets) != "list" or any([t not in SUPPORTED_PLATFORM_KEYS for t in targets]):
         fail("catalogue targets must be a list of supported target-platform keys")
@@ -54,20 +72,14 @@ def catalogue_metadata(meta, basename, version):
     for target in stdlibs:
         if target and target not in SUPPORTED_PLATFORM_KEYS:
             fail("unsupported catalogue stdlib target key '{}'".format(target))
-    if "target_runtimes" in meta:
-        runtimes = meta["target_runtimes"]
-        if type(runtimes) != "dict" or not runtimes:
-            fail("catalogue target_runtimes must map target-platform keys to archive filename templates")
-        result["target_runtimes"] = {}
-        for target, archive in runtimes.items():
-            if target not in SUPPORTED_PLATFORM_KEYS:
-                fail("unsupported catalogue runtime target-platform key '{}'".format(target))
-            if type(archive) != "string" or not archive:
-                fail("catalogue target runtime archive must be a nonempty filename template")
-            result["target_runtimes"][target] = archive.format(version = version)
-    if "overlays" in meta:
-        result["overlays"] = _catalogue_overlays(meta["overlays"], version)
-    return result
+    environments = requirements.get("target_environments", {})
+    if type(environments) != "dict":
+        fail("catalogue target_environments must map Linux target-platform keys to nonempty lists of ABI environments")
+    for target, allowed in environments.items():
+        if target not in SUPPORTED_PLATFORM_KEYS or not target.startswith("linux-"):
+            fail("unsupported catalogue ABI target-platform key '{}'".format(target))
+        if type(allowed) != "list" or not allowed or any([environment not in LINUX_TARGET_ENVIRONMENTS for environment in allowed]):
+            fail("catalogue target_environments must list supported Linux ABI environments, such as gnu or musl")
 
 def _catalogue_overlays(overlays, version):
     if type(overlays) != "dict":
@@ -128,10 +140,13 @@ def resolve_target_runtime_archives(metadata, distributions, version):
         result[target] = info
     return result
 
-def check_distribution_requirements(distribution, requirements, target, stdlib, features, disabled_features = []):
+def check_distribution_requirements(distribution, requirements, target, stdlib, features, disabled_features = [], target_system_name = ""):
     """Reject a selected archive's incompatible configuration during analysis."""
     if requirements.get("targets") and target not in requirements["targets"]:
         fail("INCOMPATIBLE LLVM DISTRIBUTION '{}': target {} is not supported; use one of {}.".format(distribution, target, requirements["targets"]))
+    environments = requirements.get("target_environments", {}).get(target, [])
+    if environments and target_environment_from_triple(target_system_name) not in environments:
+        fail("INCOMPATIBLE LLVM DISTRIBUTION '{}': target triple '{}' has an unsupported ABI environment for {}; use one of {}. Select matching target runtimes and a compatible sysroot; changing the triple does not convert GNU runtimes to musl.".format(distribution, target_system_name, target, environments))
     active = [f for f in features if f not in disabled_features]
     for feature in requirements.get("features", []):
         excluded = feature.startswith("-")
@@ -163,7 +178,11 @@ def _requirements_impl(ctx):
     # Do not reject an inactive feature-override variant during resolution.
     matches_platform = all([ctx.target_platform_has_constraint(c[platform_common.ConstraintValueInfo]) for c in ctx.attr.target_constraints])
     if matches_platform and (not ctx.attr.selection or ctx.attr.selection[config_common.FeatureFlagInfo].value == ctx.attr.variant):
-        check_distribution_requirements(ctx.attr.distribution, json.decode(ctx.attr.requirements), ctx.attr.target, ctx.attr.stdlib, ctx.features, ctx.disabled_features)
+        for distribution, requirements in [
+            (ctx.attr.distribution, ctx.attr.requirements),
+            (ctx.attr.runtime_distribution, ctx.attr.runtime_requirements),
+        ]:
+            check_distribution_requirements(distribution, json.decode(requirements), ctx.attr.target, ctx.attr.stdlib, ctx.features, ctx.disabled_features, ctx.attr.target_system_name)
     return [DefaultInfo(), config_common.FeatureFlagInfo(value = "compatible")]
 
 distribution_requirements = rule(
@@ -171,7 +190,10 @@ distribution_requirements = rule(
     attrs = {
         "distribution": attr.string(mandatory = True),
         "requirements": attr.string(mandatory = True),
+        "runtime_distribution": attr.string(),
+        "runtime_requirements": attr.string(default = "{}"),
         "target": attr.string(mandatory = True),
+        "target_system_name": attr.string(),
         "stdlib": attr.string(mandatory = True),
         "selection": attr.label(),
         "variant": attr.string(),

@@ -32,19 +32,44 @@ load("@toolchains_llvm//toolchain:rules.bzl", "llvm_feature_override", "llvm_too
 llvm_toolchain(
     name = "llvm_toolchain",
     extra_llvm_distribution_files = ["@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc"],
-    feature_overrides = [llvm_feature_override(
-        extra_llvm_distribution_files = ["@toolchains_llvm//toolchain/distributions:msan.jsonc"],
-        features = ["msan"],
-        llvm_version = "22.1.8",
-        stdlib = {
-            "linux-x86_64": "builtin-libc++",
-            "linux-aarch64": "builtin-libc++",
-        },
-        targets = [
-            "linux-x86_64",
-            "linux-aarch64",
-        ],
-    )],
+    feature_overrides = [
+        llvm_feature_override(
+            extra_llvm_distribution_files = ["@toolchains_llvm//toolchain/distributions:msan.jsonc"],
+            features = [
+                "msan",
+                "test_bad_musl",
+            ],
+            llvm_version = "22.1.8",
+            stdlib = {
+                "linux-x86_64": "builtin-libc++",
+                "linux-aarch64": "builtin-libc++",
+            },
+            target_system_name = {
+                "linux-x86_64": "x86_64-unknown-linux-musl",
+                "linux-aarch64": "aarch64-unknown-linux-musl-elf",
+            },
+            targets = [
+                "linux-x86_64",
+                "linux-aarch64",
+            ],
+        ),
+        llvm_feature_override(
+            extra_llvm_distribution_files = ["@toolchains_llvm//toolchain/distributions:msan.jsonc"],
+            features = [
+                "msan",
+                "-test_bad_musl",
+            ],
+            llvm_version = "22.1.8",
+            stdlib = {
+                "linux-x86_64": "builtin-libc++",
+                "linux-aarch64": "builtin-libc++",
+            },
+            targets = [
+                "linux-x86_64",
+                "linux-aarch64",
+            ],
+        ),
+    ],
     linker = {"darwin-aarch64": "auto"},
     llvm_version = "23.1.2",
     stdlib = {

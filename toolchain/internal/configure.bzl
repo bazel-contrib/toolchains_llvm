@@ -53,6 +53,7 @@ load(
     _default_sysroot_path = "default_sysroot_path",
     _sysroot_paths_dict = "sysroot_paths_dict",
 )
+load("//toolchain/internal:target_triples.bzl", "select_target_stdlib", "target_sysroot_tuple", "target_triple_error")
 
 # When bzlmod is enabled, canonical repos names have @@ in them, while under
 # workspace builds, there is never a @@ in labels.
@@ -81,14 +82,9 @@ def _detect_gcc_cxx_headers(rctx, sysroot_path, target_system_name):
     if not _is_absolute_path(sysroot_path):
         return include_dirs
 
-    # Extract the GNU target triple from target_system_name
-    # e.g., "x86_64-unknown-linux-gnu" -> "x86_64-linux-gnu"
-    parts = target_system_name.split("-")
-    if len(parts) >= 3:
-        # Common GNU triple format: arch-linux-gnu or arch-linux-gnueabihf
-        gnu_triple = parts[0] + "-linux-" + parts[-1]
-    else:
-        gnu_triple = target_system_name
+    # GCC-style tuples omit the vendor. An optional object-format suffix is
+    # not the environment: linux-musl-elf must not become linux-elf.
+    gnu_triple = target_sysroot_tuple(target_system_name)
 
     # Check for GCC C++ headers in common locations
     # Modern distros (Debian 10+, Ubuntu 18.04+): /usr/include/c++/<version>
@@ -145,6 +141,11 @@ def _join(path1, path2):
 def _is_absolute(path):
     return path[0] == "/" and (len(path) == 1 or path[1] != "/")
 
+def _read_distribution_metadata(rctx, root):
+    path = rctx.path(root) if _is_absolute_path(root) else rctx.path(Label(root + ":BUILD.bazel")).dirname
+    metadata = path.get_child("distribution_metadata.json")
+    return json.decode(rctx.read(metadata)) if metadata.exists else {}
+
 def llvm_config_impl(rctx):
     # When `target_toolchain_roots` is not explicitly set, default it to
     # `toolchain_roots` so the per-target dict lookups in `cc_toolchain_config_info`
@@ -163,6 +164,7 @@ def llvm_config_impl(rctx):
     _check_os_arch_keys(rctx.attr.stdlib)
     _check_os_arch_keys(rctx.attr.linker)
     _check_os_arch_keys(rctx.attr.linker_versions)
+    _check_os_arch_keys(rctx.attr.target_system_name)
 
     os = _os(rctx)
     if not _platform_is_supported(rctx):
@@ -194,9 +196,7 @@ def llvm_config_impl(rctx):
     if system_llvm:
         use_absolute_paths_llvm = True
 
-    metadata_root = rctx.path(toolchain_root) if system_llvm else rctx.path(Label(toolchain_root + ":BUILD.bazel")).dirname
-    metadata_file = metadata_root.get_child("distribution_metadata.json")
-    distribution_metadata = json.decode(rctx.read(metadata_file)) if metadata_file.exists else {}
+    distribution_metadata = _read_distribution_metadata(rctx, toolchain_root)
     runtime_repositories = {target: str(label).rsplit(":", 1)[0] for label, target in rctx.attr.catalogue_runtime_roots.items()}
     target_toolchain_roots = catalogue_target_roots(
         distribution_metadata,
@@ -206,11 +206,21 @@ def llvm_config_impl(rctx):
         _os_arch_pair(os, arch),
         rctx.attr.sysroot,
     )
+    target_distribution_metadata = {
+        target: distribution_metadata if root == toolchain_root else _read_distribution_metadata(rctx, root)
+        for target, root in target_toolchain_roots.items()
+    }
 
     # Make sure the toolchain root and target toolchain roots either are both absolute or both not.
     for target_toolchain_root in target_toolchain_roots.values():
         if _is_absolute(toolchain_root) != _is_absolute(target_toolchain_root):
             fail("Host and target toolchain roots must both be absolute or not")
+
+    # Ensure invalid target_system_name values are not present.
+    for pair, triple in rctx.attr.target_system_name.items():
+        error = target_triple_error(pair, triple)
+        if error:
+            fail(error)
 
     # Compute the repo paths for each of the target toolchains.
     target_llvm_repo_paths = {}
@@ -335,6 +345,7 @@ def llvm_config_impl(rctx):
     workspace_name = rctx.name
     toolchain_info = struct(
         distribution_metadata = distribution_metadata,
+        target_distribution_metadata = target_distribution_metadata,
         os = os,
         arch = arch,
         llvm_dist_label_prefix = llvm_dist_label_prefix,
@@ -351,6 +362,8 @@ def llvm_config_impl(rctx):
         target_settings_dict = rctx.attr.target_settings,
         additional_include_dirs_dict = rctx.attr.cxx_builtin_include_directories,
         stdlib_dict = rctx.attr.stdlib,
+        target_system_name_dict = rctx.attr.target_system_name,
+        c_standard_dict = rctx.attr.c_standard,
         cxx_standard_dict = rctx.attr.cxx_standard,
         compile_flags_dict = rctx.attr.compile_flags,
         conly_flags_dict = rctx.attr.conly_flags,
@@ -520,7 +533,7 @@ def _toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info
     settings = _dict_value(toolchain_info.target_settings_dict, target_pair, [])
     if rctx.attr.feature_condition:
         settings = settings + [str(rctx.attr.feature_condition)]
-    if toolchain_info.distribution_metadata.get("requirements"):
+    if _has_distribution_requirements(toolchain_info, target_pair):
         settings = settings + ["{}@{}//:distribution-compatible-{}".format("@" if BZLMOD_ENABLED else "", rctx.name, suffix)]
     return {
         "name": "cc-toolchain-" + suffix,
@@ -545,6 +558,12 @@ def _registration_str(registration):
 # we cannot simplify _dict_value() by defining it as a nested function.
 def _dict_value(d, target_pair, default = None):
     return d.get(target_pair, d.get("", default))
+
+def _runtime_metadata(toolchain_info, target_pair):
+    return _dict_value(toolchain_info.target_distribution_metadata, target_pair, toolchain_info.distribution_metadata)
+
+def _has_distribution_requirements(toolchain_info, target_pair):
+    return toolchain_info.distribution_metadata.get("requirements") or _runtime_metadata(toolchain_info, target_pair).get("runtime_requirements")
 
 def _native_linker(rctx, exec_os):
     """Resolve the execution platform's native linker."""
@@ -695,6 +714,9 @@ def _cc_toolchain_str(
         "wasip1-wasm64": "wasm64-wasip1",
     }[target_pair]
 
+    # Set the value from the configured options if they are present.
+    target_system_name = _dict_value(toolchain_info.target_system_name_dict, target_pair, target_system_name)
+
     target_toolchain_root = toolchain_info.toolchain_root
     if target_pair in toolchain_info.target_toolchain_roots_dict:
         target_toolchain_root = toolchain_info.target_toolchain_roots_dict[target_pair]
@@ -794,7 +816,7 @@ cc_toolchain_config(
     exec_os = "{exec_os}",
     target_arch = "{target_arch}",
     target_os = "{target_os}",
-    target_system_name = "{target_system_name}",
+    target_system_name = {target_system_name},
     toolchain_path_prefix = "{llvm_dist_path_prefix}",
     target_toolchain_path_prefix = "{target_toolchain_path_prefix}",
     tools_path_prefix = "{tools_path_prefix}",
@@ -802,12 +824,12 @@ cc_toolchain_config(
     compiler_configuration = {{
       "sysroot_path": "{sysroot_path}",
       "stdlib": "{stdlib}",
-      "has_target_runtime": {has_target_runtime},
       "multiarch": "{multiarch_override}",
       "cxx_include_layout": "{cxx_include_layout}",
       "libstdcxx_include_dirs": {libstdcxx_include_dirs},
       "gcc_lib_dirs": {gcc_lib_dirs},
       "gcc_crt_dirs": {gcc_crt_dirs},
+      "c_standard": "{c_standard}",
       "cxx_standard": "{cxx_standard}",
       "compile_flags": {compile_flags},
       "conly_flags": {conly_flags},
@@ -898,7 +920,7 @@ filegroup(
     srcs = [
         ":cxx_builtin_include_files-{suffix}",
         ":sysroot-components-{suffix}",
-        "{llvm_dist_label_prefix}extra_config_site",
+        "{target_toolchain_root}:extra_config_site",
         "{toolchain_root}:clang",
         {extra_compiler_files}
     ],
@@ -946,6 +968,7 @@ system_module_map(
     name = "module-{suffix}",
     cxx_builtin_include_files = ":cxx_builtin_include_files-{suffix}",
     cxx_builtin_include_directories = {cxx_builtin_include_directories},
+    extra_cxx_builtin_include_files = {extra_cxx_builtin_include_files},
     sysroot_files = ":sysroot-components-{suffix}",
     sysroot_path = "{sysroot_path}",
 )
@@ -1033,14 +1056,18 @@ filegroup(
             use_tsan = str(Label("//toolchain/config:use_tsan")),
         )
 
-    if toolchain_info.distribution_metadata.get("requirements"):
+    runtime_metadata = _runtime_metadata(toolchain_info, target_pair)
+    if _has_distribution_requirements(toolchain_info, target_pair):
         template += """
 distribution_requirements(
     name = "distribution-requirements-{suffix}",
     distribution = {distribution_name},
     requirements = {distribution_requirements},
+    runtime_distribution = {runtime_distribution},
+    runtime_requirements = {runtime_requirements},
     target = "{target_os}-{target_arch}",
-    stdlib = "{stdlib}",
+    target_system_name = {target_system_name},
+    stdlib = {distribution_stdlib},
     selection = {distribution_selection},
     variant = {distribution_variant},
     target_constraints = {distribution_target_constraints},
@@ -1057,13 +1084,17 @@ config_setting(
         distribution_target_constraints = repr(_toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info)["target_compatible_with"]),
         distribution_name = repr(toolchain_info.distribution_metadata.get("archive", toolchain_info.toolchain_root)),
         distribution_requirements = repr(json.encode(toolchain_info.distribution_metadata.get("requirements", {}))),
+        runtime_distribution = repr(runtime_metadata.get("archive", target_toolchain_root)),
+        runtime_requirements = repr(json.encode(runtime_metadata.get("runtime_requirements", {}))),
+        distribution_stdlib = repr(select_target_stdlib(stdlib, exec_os, exec_arch, target_os, target_arch, toolchain_info.toolchain_path_prefix, target_toolchain_path_prefix)),
         toolchain_registration = _registration_str(_toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info)),
         suffix = suffix,
         target_os = target_os,
         target_arch = target_arch,
         exec_os = exec_os,
         exec_arch = exec_arch,
-        target_system_name = target_system_name,
+        target_system_name = repr(target_system_name),
+        extra_cxx_builtin_include_files = repr(target_toolchain_root + ":extra_config_site") if not use_absolute_paths_llvm else "None",
         llvm_dist_label_prefix = toolchain_info.llvm_dist_label_prefix,
         llvm_dist_path_prefix = toolchain_info.llvm_dist_path_prefix,
         toolchain_root = toolchain_info.toolchain_root,
@@ -1074,12 +1105,12 @@ config_setting(
         sysroot_label_str = sysroot_label_str,
         sysroot_path = sysroot_path,
         stdlib = stdlib,
-        has_target_runtime = repr(target_toolchain_root != toolchain_info.toolchain_root),
         multiarch_override = toolchain_info.multiarch_dict.get(target_pair, ""),
         cxx_include_layout = toolchain_info.cxx_include_layout_dict.get(target_pair, ""),
         libstdcxx_include_dirs = _list_to_string(_dict_value(toolchain_info.libstdcxx_include_dirs_dict, target_pair)),
         gcc_lib_dirs = _list_to_string(_dict_value(toolchain_info.gcc_lib_dirs_dict, target_pair)),
         gcc_crt_dirs = _list_to_string(_dict_value(toolchain_info.gcc_crt_dirs_dict, target_pair)),
+        c_standard = _dict_value(toolchain_info.c_standard_dict, target_pair, ""),
         cxx_standard = _dict_value(toolchain_info.cxx_standard_dict, target_pair, "c++17"),
         compile_flags = _list_to_string(_dict_value(toolchain_info.compile_flags_dict, target_pair)),
         conly_flags = _list_to_string(_dict_value(toolchain_info.conly_flags_dict, target_pair, [])),

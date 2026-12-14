@@ -19,7 +19,7 @@ for selection in "23.1.2" "23.1.6" "latest:major==23"; do
   version_args=("--repo_env=LLVM_VERSION=${selection}" "--copt=-DEXPECTED_LLVM_PATCHLEVEL=${patchlevel}")
   echo "Testing hermetic-llvm ${selection} (expected Clang 23.1.${patchlevel})"
   "${bazel}" --bazelrc=/dev/null test "${common_test_args[@]}" "${version_args[@]}" \
-    --spawn_strategy=sandboxed //:stdlib_test
+    --spawn_strategy=sandboxed --nocache_test_results //:stdlib_test
 done
 
 # No sanitizer runtimes are shipped with this compiler-only profile. Reject

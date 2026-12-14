@@ -16,7 +16,15 @@
     },
     "requirements": {
       "targets": ["linux-aarch64", "linux-x86_64"],
+      "features": ["msan", "-asan", "-lsan", "-tsan"]
+    },
+    "runtime_requirements": {
+      "targets": ["linux-aarch64", "linux-x86_64"],
       "features": ["msan", "-asan", "-lsan", "-tsan"],
+      "target_environments": {
+        "linux-x86_64": ["gnu"],
+        "linux-aarch64": ["gnu"]
+      },
       "stdlib": { "": ["builtin-libc++"] }
     },
     "overlays": {

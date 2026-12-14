@@ -14,7 +14,7 @@
       "linux-x86_64": "llvm-toolchain-minimal-{version}-linux-amd64-musl.tar.zst"
     },
     "strip_prefix": "",
-    "requirements": {
+    "runtime_requirements": {
       "features": ["-asan", "-lsan", "-msan", "-tsan", "-ubsan", "-hwasan"],
       "stdlib": {
         "linux-aarch64": ["stdc++", "dynamic-stdc++"],

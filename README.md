@@ -29,8 +29,8 @@ Add the following to `MODULE.bazel` in your project root (or create the file for
 a new project):
 
 ```starlark
-bazel_dep(name = "rules_cc", version = "0.2.28")
-bazel_dep(name = "toolchains_llvm", version = "1.13.0")
+bazel_dep(name = "rules_cc", version = "0.2.29")
+bazel_dep(name = "toolchains_llvm", version = "1.14.0")
 
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 llvm.toolchain(
@@ -249,7 +249,10 @@ The inline `extra_llvm_distributions` dictionary is merged last.
 #### Compiler-only and constrained distributions
 
 Catalogue headers can declare custom archive names/platform mappings, extraction
-layout, required or excluded features, and allowed standard libraries. Requirements
+layout, required or excluded features, allowed standard libraries, and target ABI
+environments. Compiler requirements and selected target-runtime requirements
+are independent, so explicitly supplied target roots replace bundled-runtime
+restrictions without bypassing compiler requirements. Requirements
 are checked during toolchain selection in the consuming configuration; incompatible
 settings produce an `INCOMPATIBLE LLVM DISTRIBUTION` error. See
 [distribution catalogue profiles](docs/distribution-catalogues.md) for the schema
@@ -275,8 +278,11 @@ llvm.toolchain(
 Linux requires libstdc++/libgcc and C runtime headers/libraries from the host or
 sysroot (`dynamic-stdc++` is also supported); macOS uses the Apple SDK's libc++.
 These packages are compiler-only, not complete hermetic target environments.
-The supplied profile rejects sanitizer features because it provides no sanitizer
-runtimes. Its zstd archives work with the tested Bazel 7/9 versions. Official
+Without a separate target runtime root, the supplied runtime profile rejects
+sanitizer features because it provides no sanitizer runtimes. A compatible root
+supplied through `target_toolchain_roots` can provide libc++ and runtime libraries
+instead; the caller must supply the complete matching runtime stack.
+Its zstd archives work with the tested Bazel 7/9 versions. Official
 LLVM archives retain the Bazel-version-dependent compression selection described
 above.
 
@@ -704,6 +710,83 @@ target-arch build of libc++ or compiler-rt), specify it separately through the
 `target_toolchain_root` module extension tag (with bzlmod). It is the
 per-target counterpart of `toolchain_roots` / `toolchain_root`, and falls back
 to the exec toolchain root when unset.
+
+#### Target triple
+
+Each target OS/arch pair compiles for a fixed target triple, for example
+`x86_64-unknown-linux-gnu` for `linux-x86_64`. Override it with the
+`target_system_name` attribute, keyed by target OS/arch pair. The triple is
+passed to clang as `--target`, names the target's libc++ directories
+(`include/<triple>/c++/v1` and `lib/<triple>`), and is the toolchain's
+`target_gnu_system_name`.
+
+Linux overrides use `arch-vendor-linux-environment[-elf]`; include the vendor
+(`unknown` is fine), even when a shorter spelling would be accepted by Clang.
+The architecture must match the configured target pair. The environment must
+be a [recognized GNU or musl ABI](toolchain/internal/target_triples.bzl), such as `gnu`, `gnueabihf`, `musl`,
+`musleabi`, or `musleabihf`; arbitrary suffixes are rejected. The environment,
+not the vendor or optional `elf` suffix, determines whether `target_libc`
+reports `glibc` or `musl`. These triples do not specify a minimum libc version;
+that compatibility depends on the supplied sysroot and linked libraries.
+
+Changing the triple does not select a different LLVM archive, download a
+sysroot, or build any runtimes. The execution compiler must still run on the
+execution platform. For the default `builtin-libc++` configuration targeting
+musl, supply a musl sysroot and a separate `target_toolchain_root` with
+compatible libc++, libc++abi, libunwind and compiler-rt. The usual GNU/Linux
+LLVM archives do not provide this musl stack.
+For example, after defining `@llvm_runtimes_musl` and `@musl_sysroot`:
+
+```starlark
+llvm.toolchain(
+    name = "llvm_toolchain_musl",
+    llvm_version = "20.1.8",
+    target_system_name = {"linux-x86_64": "x86_64-unknown-linux-musl"},
+)
+llvm.target_toolchain_root(
+    name = "llvm_toolchain_musl",
+    label = "@llvm_runtimes_musl//:BUILD.bazel",
+    targets = ["linux-x86_64"],
+)
+llvm.sysroot(
+    name = "llvm_toolchain_musl",
+    label = "@musl_sysroot//:sysroot",
+    targets = ["linux-x86_64"],
+)
+use_repo(llvm, "llvm_toolchain_musl")
+register_toolchains("@llvm_toolchain_musl//:all")
+```
+
+The target runtime repository must expose the same header/library filegroups
+as an LLVM distribution (see [the BUILD template](toolchain/BUILD.llvm_repo.tpl)),
+including `extra_config_site`. Common libc++ headers live in `include/c++/v1`,
+target-specific headers in `include/<triple>/c++/v1`, and libraries in
+`lib/<triple>` or `lib`. Target-specific include and library paths take
+precedence over generic paths. Clang's resource headers and target compiler-rt
+libraries must be available under `lib/clang/<resource-version>` as well.
+
+A separate target runtime root keeps the default `builtin-libc++` selection
+when cross-compiling; it does not silently switch to libstdc++. Without a
+separate root, including when `target_toolchain_roots` repeats the execution
+root, the existing cross-compilation fallback to libstdc++ remains. For a
+cross-target build, add matching triple, runtime-root, and sysroot entries for
+that target pair. The [musl integration test](tests/musl)
+demonstrates separate x86_64 and aarch64 runtimes, including C++ exceptions.
+
+The musl toolchain matches the same platforms as a glibc one for the same pair,
+so if you register both, tell them apart with a constraint of your own through
+`extra_target_compatible_with`. Sysroot paths still use the pair's default
+`multiarch` (for example `x86_64-linux-gnu`); set `multiarch` if a libstdc++
+sysroot uses another tuple. The [sysroot path templates](#libstdc-and-yocto-sysroot-layouts)
+continue to work: `{multiarch}` uses that override, while `{triple}` keeps its
+documented built-in tuple, not the full `target_system_name`.
+For libstdc++, supply its musl-built GCC/C++ runtime in the sysroot and select
+the corresponding `stdlib` and layout settings below.
+
+This is support for consuming supplied distributions and sysroots, not for
+building the target runtime stack from source as hermetic-llvm does. Its
+hermeticity remains dependent on the supplied artifacts and configuration;
+setting a musl triple alone does not make the build fully hermetic.
 
 #### libstdc++ and Yocto sysroot layouts
 

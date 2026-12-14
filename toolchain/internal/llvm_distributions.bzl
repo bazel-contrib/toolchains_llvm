@@ -747,6 +747,7 @@ def _target_runtime_metadata(rctx, metadata, basename):
                 urls = _archive_urls(rctx, runtime.version_string, _distribution_basename(runtime.distribution), runtime.distribution, urls),
                 strip_prefix = runtime.metadata.get("strip_prefix", _strip_prefix(basename = _distribution_basename(runtime.distribution), strip_suffix = "-rhel86")),
                 overlays = resolve_distribution_overlays(runtime.metadata, target),
+                runtime_requirements = runtime.metadata.get("runtime_requirements", {}),
             )
     return entry_metadata
 
