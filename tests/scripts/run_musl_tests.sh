@@ -20,8 +20,9 @@ scripts_dir="${BASH_SOURCE[0]%/*}"
 source "${scripts_dir}/bazel.sh"
 cd "${scripts_dir}/../musl"
 
+common_args+=(--repositories_without_autoloads=cc_compatibility_proxy)
+query_args=("${common_args[@]}")
 common_args+=(
-  --repositories_without_autoloads=cc_compatibility_proxy
   --spawn_strategy=sandboxed
   --jobs=4
   --local_resources=memory=4096
@@ -93,9 +94,15 @@ binary="$("${bazel}" --bazelrc=/dev/null cquery "${gnu_args[@]}" --output=files 
 readelf -l "${execution_root}/${binary}" | grep -F '/lib64/ld-linux-x86-64.so.2'
 "${execution_root}/${binary}"
 
-# Bazel 9's named-module pipeline copies compiler inputs while scanning deps.
-# Exercise that path too, not just ordinary compile and layering actions.
-if [[ ${USE_BZLMOD:-true} == true ]]; then
+# Named-module support is gated by bazel_features in modules.bzl, not by
+# Bzlmod. Query the declared targets so both gates use the same capability.
+# Keep the query outside the conditional: loading failures must fail the test.
+module_target="$("${bazel}" --bazelrc=/dev/null query "${query_args[@]}" \
+  'filter("^//:module_smoke$", //:all)')"
+if [[ -n ${module_target} ]]; then
+  # The named-module pipeline copies compiler inputs while scanning deps.
+  # Exercise that path too, not just ordinary compile and layering actions.
+  echo "Testing named C++ modules with the supplied musl libc++"
   module_args=(
     "${common_args[@]}"
     --platforms=@toolchains_llvm//platforms:linux-x86_64
@@ -107,6 +114,8 @@ if [[ ${USE_BZLMOD:-true} == true ]]; then
   "${bazel}" --bazelrc=/dev/null build "${module_args[@]}" //:module_smoke
   binary="$("${bazel}" --bazelrc=/dev/null cquery "${module_args[@]}" --output=files //:module_smoke)"
   "${execution_root}/${binary}"
+else
+  echo "Skipping named C++ modules: this Bazel does not support the required attributes"
 fi
 
 # These are action checks only: the fixture does not contain libstdc++ 14.

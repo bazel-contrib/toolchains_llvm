@@ -209,6 +209,8 @@ jobs:
           - bazel_version: 9.*
             bzlmod: true
           - bazel_version: 8.*
+            bzlmod: true
+          - bazel_version: 8.*
             bzlmod: false
     runs-on: ubuntu-latest
     steps:
