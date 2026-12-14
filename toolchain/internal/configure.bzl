@@ -52,6 +52,7 @@ load(
     _default_sysroot_path = "default_sysroot_path",
     _sysroot_paths_dict = "sysroot_paths_dict",
 )
+load("//toolchain/internal:target_triples.bzl", "target_sysroot_tuple", "target_triple_error")
 
 # When bzlmod is enabled, canonical repos names have @@ in them, while under
 # workspace builds, there is never a @@ in labels.
@@ -80,14 +81,9 @@ def _detect_gcc_cxx_headers(rctx, sysroot_path, target_system_name):
     if not _is_absolute_path(sysroot_path):
         return include_dirs
 
-    # Extract the GNU target triple from target_system_name
-    # e.g., "x86_64-unknown-linux-gnu" -> "x86_64-linux-gnu"
-    parts = target_system_name.split("-")
-    if len(parts) >= 3:
-        # Common GNU triple format: arch-linux-gnu or arch-linux-gnueabihf
-        gnu_triple = parts[0] + "-linux-" + parts[-1]
-    else:
-        gnu_triple = target_system_name
+    # GCC-style tuples omit the vendor. An optional object-format suffix is
+    # not the environment: linux-musl-elf must not become linux-elf.
+    gnu_triple = target_sysroot_tuple(target_system_name)
 
     # Check for GCC C++ headers in common locations
     # Modern distros (Debian 10+, Ubuntu 18.04+): /usr/include/c++/<version>
@@ -162,6 +158,7 @@ def llvm_config_impl(rctx):
     _check_os_arch_keys(rctx.attr.stdlib)
     _check_os_arch_keys(rctx.attr.linker)
     _check_os_arch_keys(rctx.attr.linker_versions)
+    _check_os_arch_keys(rctx.attr.target_system_name)
 
     os = _os(rctx)
     if not _platform_is_supported(rctx):
@@ -197,6 +194,12 @@ def llvm_config_impl(rctx):
     for target_toolchain_root in target_toolchain_roots.values():
         if _is_absolute(toolchain_root) != _is_absolute(target_toolchain_root):
             fail("Host and target toolchain roots must both be absolute or not")
+
+    # Ensure invalid target_system_name values are not present.
+    for pair, triple in rctx.attr.target_system_name.items():
+        error = target_triple_error(pair, triple)
+        if error:
+            fail(error)
 
     # Compute the repo paths for each of the target toolchains.
     target_llvm_repo_paths = {}
@@ -335,6 +338,7 @@ def llvm_config_impl(rctx):
         target_settings_dict = rctx.attr.target_settings,
         additional_include_dirs_dict = rctx.attr.cxx_builtin_include_directories,
         stdlib_dict = rctx.attr.stdlib,
+        target_system_name_dict = rctx.attr.target_system_name,
         c_standard_dict = rctx.attr.c_standard,
         cxx_standard_dict = rctx.attr.cxx_standard,
         compile_flags_dict = rctx.attr.compile_flags,
@@ -678,6 +682,9 @@ def _cc_toolchain_str(
         "wasip1-wasm64": "wasm64-wasip1",
     }[target_pair]
 
+    # Set the value from the configured options if they are present.
+    target_system_name = _dict_value(toolchain_info.target_system_name_dict, target_pair, target_system_name)
+
     target_toolchain_root = toolchain_info.toolchain_root
     if target_pair in toolchain_info.target_toolchain_roots_dict:
         target_toolchain_root = toolchain_info.target_toolchain_roots_dict[target_pair]
@@ -777,7 +784,7 @@ cc_toolchain_config(
     exec_os = "{exec_os}",
     target_arch = "{target_arch}",
     target_os = "{target_os}",
-    target_system_name = "{target_system_name}",
+    target_system_name = {target_system_name},
     toolchain_path_prefix = "{llvm_dist_path_prefix}",
     target_toolchain_path_prefix = "{target_toolchain_path_prefix}",
     tools_path_prefix = "{tools_path_prefix}",
@@ -881,7 +888,7 @@ filegroup(
     srcs = [
         ":cxx_builtin_include_files-{suffix}",
         ":sysroot-components-{suffix}",
-        "{llvm_dist_label_prefix}extra_config_site",
+        "{target_toolchain_root}:extra_config_site",
         "{toolchain_root}:clang",
         {extra_compiler_files}
     ],
@@ -929,6 +936,7 @@ system_module_map(
     name = "module-{suffix}",
     cxx_builtin_include_files = ":cxx_builtin_include_files-{suffix}",
     cxx_builtin_include_directories = {cxx_builtin_include_directories},
+    extra_cxx_builtin_include_files = {extra_cxx_builtin_include_files},
     sysroot_files = ":sysroot-components-{suffix}",
     sysroot_path = "{sysroot_path}",
 )
@@ -1023,7 +1031,8 @@ filegroup(
         target_arch = target_arch,
         exec_os = exec_os,
         exec_arch = exec_arch,
-        target_system_name = target_system_name,
+        target_system_name = repr(target_system_name),
+        extra_cxx_builtin_include_files = repr(target_toolchain_root + ":extra_config_site") if not use_absolute_paths_llvm else "None",
         llvm_dist_label_prefix = toolchain_info.llvm_dist_label_prefix,
         llvm_dist_path_prefix = toolchain_info.llvm_dist_path_prefix,
         toolchain_root = toolchain_info.toolchain_root,

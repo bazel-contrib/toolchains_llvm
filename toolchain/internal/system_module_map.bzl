@@ -76,6 +76,21 @@ def _system_module_map(ctx):
         allow_closure = True,
     )
 
+    # Directory inputs and individual children must not overlap: Bazel's C++
+    # module-scanning sandbox copies both and fails with "File exists". Keep
+    # target-specific __config_site files separate from umbrella directories.
+    # Legacy include filegroups already contain these individual headers.
+    extra_headers = depset()
+    if bazel_features.rules.merkle_cache_v2 and ctx.attr.extra_cxx_builtin_include_files:
+        extra_headers = ctx.attr.extra_cxx_builtin_include_files[DefaultInfo].files
+    template_dict.add_joined(
+        "%extra_cxx_builtin_include_files%",
+        extra_headers,
+        join_with = "\n",
+        map_each = textual_header_closure,
+        allow_closure = True,
+    )
+
     # We don't have a good way to detect a source directory, so check if it's a single File...
     sysroot_files = ctx.attr.sysroot_files[DefaultInfo].files.to_list()
     if len(sysroot_files) == 1:
@@ -119,6 +134,7 @@ system_module_map = rule(
     attrs = {
         "cxx_builtin_include_files": attr.label(mandatory = True),
         "cxx_builtin_include_directories": attr.string_list(mandatory = True),
+        "extra_cxx_builtin_include_files": attr.label(),
         "sysroot_files": attr.label(),
         "sysroot_path": attr.string(),
         "_module_map_template": attr.label(
