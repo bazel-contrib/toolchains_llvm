@@ -14,9 +14,9 @@
 
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library", "cc_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load(":transitions.bzl", "darwin_linker_test", "dwp_file", "msan_c_flags_test", "msan_flags_test", "sanitizer_combo_flags_test", "sanitizer_test", "stdlib_flags_test", "sysroot_layout_test", "toolchain_files_test", "transition_library_to_platform")
+load(":transitions.bzl", "darwin_archive_test", "darwin_linker_test", "darwin_sanitizer_linker_test", "darwin_shared_library_test", "dwp_file", "msan_c_flags_test", "msan_flags_test", "sanitizer_combo_flags_test", "sanitizer_test", "stdlib_flags_test", "sysroot_layout_test", "toolchain_files_test", "transition_library_to_platform")
 
 exports_files(["linkers.jsonc"])
 
@@ -187,6 +187,50 @@ darwin_linker_test(
     name = "darwin_linker_test",
     target_compatible_with = ["@platforms//os:macos"],
     target_under_test = ":stdlib_bin",
+)
+
+darwin_archive_test(
+    name = "darwin_archive_test",
+    target_compatible_with = ["@platforms//os:macos"],
+    target_under_test = ":stdlib",
+)
+
+darwin_sanitizer_linker_test(
+    name = "darwin_sanitizer_linker_test",
+    target_compatible_with = ["@platforms//os:macos"],
+    target_under_test = ":stdlib_bin",
+)
+
+cc_binary(
+    name = "darwin_shared_library",
+    srcs = [
+        "stdlib.cc",
+        "stdlib.h",
+    ],
+    linkopts = ["-Wl,-install_name,@rpath/libdarwin_shared_library.dylib"],
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:macos"],
+)
+
+cc_import(
+    name = "darwin_shared_import",
+    hdrs = ["stdlib.h"],
+    shared_library = ":darwin_shared_library",
+    target_compatible_with = ["@platforms//os:macos"],
+)
+
+darwin_shared_library_test(
+    name = "darwin_shared_library_test",
+    target_compatible_with = ["@platforms//os:macos"],
+    target_under_test = ":darwin_shared_library",
+)
+
+cc_test(
+    name = "darwin_dynamic_library_test",
+    srcs = ["stdlib_test.cc"],
+    linkstatic = False,
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = [":darwin_shared_import"],
 )
 
 sh_test(

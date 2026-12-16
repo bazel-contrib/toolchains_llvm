@@ -13,6 +13,7 @@
 # limitations under the License.
 
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+load("//toolchain:darwin_config.bzl", "darwin_config_repository")
 load("//toolchain:setup_distributions.bzl", "setup_llvm_distributions")
 
 def bazel_toolchain_dependencies():
@@ -20,6 +21,9 @@ def bazel_toolchain_dependencies():
     # by the `llvm_distributions` module extension; in WORKSPACE mode the
     # consumer calls `bazel_toolchain_dependencies()` which dispatches here.
     setup_llvm_distributions()
+
+    if not native.existing_rule("llvm_darwin_config"):
+        darwin_config_repository(name = "llvm_darwin_config")
 
     # Load rules_cc if the user has not defined them.
     if not native.existing_rule("rules_cc"):
@@ -30,8 +34,7 @@ def bazel_toolchain_dependencies():
             strip_prefix = "rules_cc-0.2.30",
         )
 
-    # rules_cc's cc_toolchain_config rule depends on apple_support's Xcode
-    # configuration, including for non-Apple toolchains.
+    # The pinned Darwin configuration uses apple_support's Xcode provider.
     if not native.existing_rule("apple_support"):
         http_archive(
             name = "apple_support",
