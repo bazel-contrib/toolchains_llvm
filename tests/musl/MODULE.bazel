@@ -27,6 +27,7 @@ llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 llvm.toolchain(
     name = "llvm_musl",
     extra_compile_flags = {"": ["-DTOOLCHAINS_LLVM_EXPECT_MUSL_CONFIG=1"]},
+    extra_llvm_distribution_files = ["//:compiler_profile.jsonc"],
     llvm_version = "20.1.8",
     target_system_name = {
         "linux-x86_64": "x86_64-unknown-linux-musl",
@@ -103,6 +104,11 @@ llvm.toolchain(
 llvm.toolchain_root(
     name = "llvm_musl_templates",
     label = "@llvm_musl_llvm//:BUILD.bazel",
+)
+llvm.target_toolchain_root(
+    name = "llvm_musl_templates",
+    label = "@musl_aarch64//:BUILD.bazel",
+    targets = ["linux-aarch64"],
 )
 llvm.sysroot(
     name = "llvm_musl_templates",

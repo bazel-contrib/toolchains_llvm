@@ -4,7 +4,10 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":modules.bzl", "musl_module_test")
 load(":test_support.bzl", "musl_test_toolchain")
 
-exports_files(["repositories.bzl"])
+exports_files([
+    "compiler_profile.jsonc",
+    "repositories.bzl",
+])
 
 musl_module_test()
 

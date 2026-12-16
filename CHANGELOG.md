@@ -7,6 +7,25 @@ exhaustive list of fixes, dependency updates, or newly catalogued LLVM archives.
 See the [GitHub releases](https://github.com/bazel-contrib/toolchains_llvm/releases)
 for release artifacts and the [README](README.md) for configuration and requirements.
 
+## 1.15.0
+
+### Distribution profiles
+
+- Add optional catalogue-header metadata for archive platform mappings, layouts,
+  feature requirements and standard-library restrictions, with explicit errors
+  for incompatible configurations during toolchain selection.
+- Support compiler-only packages without bundled C++/compiler runtimes or
+  auxiliary tools. Add an opt-in, checksum-pinned hermetic-llvm 23.1.2/23.1.6 catalogue:
+  Linux uses host/sysroot libstdc++/libgcc; macOS uses Apple SDK libc++.
+  The supplied compiler-only runtime profile excludes sanitizers; separately
+  supplied target runtimes are validated independently.
+- Add an opt-in MSan catalogue pairing LLVM 22.1.8 with checksum-pinned,
+  instrumented libc++ for Linux x86_64 and AArch64, including cross-compilation
+  with a configured target sysroot. Catalogue runtime archives supply target
+  compiler-rt/builtins, headers and libraries independently of execution tools.
+  Generic header overlays follow the compiler's exact version/platform;
+  MSan-only profiles require the `msan` feature and GNU target environments.
+
 ## 1.14.0
 
 ### Sysroots and toolchain selection

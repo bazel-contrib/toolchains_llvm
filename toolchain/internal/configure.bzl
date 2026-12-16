@@ -39,6 +39,7 @@ load(
     _supported_targets = "SUPPORTED_TARGETS",
     _toolchain_tools = "toolchain_tools",
 )
+load("//toolchain/internal:distribution_metadata.bzl", "catalogue_target_roots")
 load(
     "//toolchain/internal:linker_distributions.bzl",
     _llvm_23_macos_uses_bundled_linker = "llvm_23_macos_uses_bundled_linker",
@@ -52,7 +53,7 @@ load(
     _default_sysroot_path = "default_sysroot_path",
     _sysroot_paths_dict = "sysroot_paths_dict",
 )
-load("//toolchain/internal:target_triples.bzl", "target_sysroot_tuple", "target_triple_error")
+load("//toolchain/internal:target_triples.bzl", "select_target_stdlib", "target_sysroot_tuple", "target_triple_error")
 
 # When bzlmod is enabled, canonical repos names have @@ in them, while under
 # workspace builds, there is never a @@ in labels.
@@ -140,6 +141,11 @@ def _join(path1, path2):
 def _is_absolute(path):
     return path[0] == "/" and (len(path) == 1 or path[1] != "/")
 
+def _read_distribution_metadata(rctx, root):
+    path = rctx.path(root) if _is_absolute_path(root) else rctx.path(Label(root + ":BUILD.bazel")).dirname
+    metadata = path.get_child("distribution_metadata.json")
+    return json.decode(rctx.read(metadata)) if metadata.exists else {}
+
 def llvm_config_impl(rctx):
     # When `target_toolchain_roots` is not explicitly set, default it to
     # `toolchain_roots` so the per-target dict lookups in `cc_toolchain_config_info`
@@ -189,6 +195,21 @@ def llvm_config_impl(rctx):
     system_llvm = _is_absolute_path(toolchain_root)
     if system_llvm:
         use_absolute_paths_llvm = True
+
+    distribution_metadata = _read_distribution_metadata(rctx, toolchain_root)
+    runtime_repositories = {target: str(label).rsplit(":", 1)[0] for label, target in rctx.attr.catalogue_runtime_roots.items()}
+    target_toolchain_roots = catalogue_target_roots(
+        distribution_metadata,
+        runtime_repositories,
+        target_toolchain_roots,
+        rctx.attr.target_toolchain_roots,
+        _os_arch_pair(os, arch),
+        rctx.attr.sysroot,
+    )
+    target_distribution_metadata = {
+        target: distribution_metadata if root == toolchain_root else _read_distribution_metadata(rctx, root)
+        for target, root in target_toolchain_roots.items()
+    }
 
     # Make sure the toolchain root and target toolchain roots either are both absolute or both not.
     for target_toolchain_root in target_toolchain_roots.values():
@@ -266,7 +287,8 @@ def llvm_config_impl(rctx):
         # lookup. The wrapper executes them from the original LLVM installation.
         wrapper_bin_prefix = "bin/"
         tools_path_prefix = "bin/"
-        tools = _toolchain_tools(os)
+        llvm_bin = rctx.path(Label(toolchain_root + ":BUILD.bazel")).dirname.get_child("bin")
+        tools = _toolchain_tools(os, llvm_bin)
         for tool_name, wrapper_name in tools.items():
             rctx.template(
                 paths.join(tools_path_prefix, wrapper_name),
@@ -322,6 +344,8 @@ def llvm_config_impl(rctx):
 
     workspace_name = rctx.name
     toolchain_info = struct(
+        distribution_metadata = distribution_metadata,
+        target_distribution_metadata = target_distribution_metadata,
         os = os,
         arch = arch,
         llvm_dist_label_prefix = llvm_dist_label_prefix,
@@ -509,6 +533,8 @@ def _toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info
     settings = _dict_value(toolchain_info.target_settings_dict, target_pair, [])
     if rctx.attr.feature_condition:
         settings = settings + [str(rctx.attr.feature_condition)]
+    if _has_distribution_requirements(toolchain_info, target_pair):
+        settings = settings + ["{}@{}//:distribution-compatible-{}".format("@" if BZLMOD_ENABLED else "", rctx.name, suffix)]
     return {
         "name": "cc-toolchain-" + suffix,
         "exec_compatible_with": [
@@ -532,6 +558,12 @@ def _registration_str(registration):
 # we cannot simplify _dict_value() by defining it as a nested function.
 def _dict_value(d, target_pair, default = None):
     return d.get(target_pair, d.get("", default))
+
+def _runtime_metadata(toolchain_info, target_pair):
+    return _dict_value(toolchain_info.target_distribution_metadata, target_pair, toolchain_info.distribution_metadata)
+
+def _has_distribution_requirements(toolchain_info, target_pair):
+    return toolchain_info.distribution_metadata.get("requirements") or _runtime_metadata(toolchain_info, target_pair).get("runtime_requirements")
 
 def _native_linker(rctx, exec_os):
     """Resolve the execution platform's native linker."""
@@ -1024,7 +1056,37 @@ filegroup(
             use_tsan = str(Label("//toolchain/config:use_tsan")),
         )
 
+    runtime_metadata = _runtime_metadata(toolchain_info, target_pair)
+    if _has_distribution_requirements(toolchain_info, target_pair):
+        template += """
+distribution_requirements(
+    name = "distribution-requirements-{suffix}",
+    distribution = {distribution_name},
+    requirements = {distribution_requirements},
+    runtime_distribution = {runtime_distribution},
+    runtime_requirements = {runtime_requirements},
+    target = "{target_os}-{target_arch}",
+    target_system_name = {target_system_name},
+    stdlib = {distribution_stdlib},
+    selection = {distribution_selection},
+    variant = {distribution_variant},
+    target_constraints = {distribution_target_constraints},
+)
+config_setting(
+    name = "distribution-compatible-{suffix}",
+    flag_values = {{":distribution-requirements-{suffix}": "compatible"}},
+)
+"""
+    condition = str(rctx.attr.feature_condition) if rctx.attr.feature_condition else ""
     return template.format(
+        distribution_selection = repr(condition.rsplit(":", 1)[0] + ":selection") if condition else "None",
+        distribution_variant = repr(condition.rsplit(":", 1)[-1].removeprefix("variant_")),
+        distribution_target_constraints = repr(_toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info)["target_compatible_with"]),
+        distribution_name = repr(toolchain_info.distribution_metadata.get("archive", toolchain_info.toolchain_root)),
+        distribution_requirements = repr(json.encode(toolchain_info.distribution_metadata.get("requirements", {}))),
+        runtime_distribution = repr(runtime_metadata.get("archive", target_toolchain_root)),
+        runtime_requirements = repr(json.encode(runtime_metadata.get("runtime_requirements", {}))),
+        distribution_stdlib = repr(select_target_stdlib(stdlib, exec_os, exec_arch, target_os, target_arch, toolchain_info.toolchain_path_prefix, target_toolchain_path_prefix)),
         toolchain_registration = _registration_str(_toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info)),
         suffix = suffix,
         target_os = target_os,

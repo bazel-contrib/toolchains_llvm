@@ -15,7 +15,7 @@
 """Target ABI parsing, validation, and cross-runtime selection regressions."""
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":target_triples.bzl", "select_target_stdlib", "target_libc_from_triple", "target_sysroot_tuple", "target_triple_error")
+load(":target_triples.bzl", "select_target_stdlib", "target_environment_from_triple", "target_libc_from_triple", "target_sysroot_tuple", "target_triple_error")
 
 def _valid_test_impl(ctx):
     env = unittest.begin(ctx)
@@ -64,6 +64,14 @@ def _invalid_test_impl(ctx):
 
 def _libc_test_impl(ctx):
     env = unittest.begin(ctx)
+    for triple, expected in {
+        "x86_64-musl-linux-gnu-elf": "gnu",
+        "x86_64-unknown-linux-musl-elf": "musl",
+        "x86_64-unknown-linux-gnux32": "gnux32",
+        "armv7-alpine-linux-musleabihf-elf": "musleabihf",
+        "aarch64-apple-macosx": "",
+    }.items():
+        asserts.equals(env, expected, target_environment_from_triple(triple), triple)
     asserts.equals(env, "x86_64-linux-gnu", target_sysroot_tuple("x86_64-musl-linux-gnu"))
     asserts.equals(env, "x86_64-linux-musl", target_sysroot_tuple("x86_64-unknown-linux-musl-elf"))
     asserts.equals(env, "armv7-linux-musleabihf", target_sysroot_tuple("armv7-alpine-linux-musleabihf-elf"))

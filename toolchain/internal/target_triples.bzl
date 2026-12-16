@@ -41,6 +41,8 @@ _MUSL_ENVIRONMENTS = [
     "muslx32",
 ]
 
+LINUX_TARGET_ENVIRONMENTS = _GNU_ENVIRONMENTS + _MUSL_ENVIRONMENTS
+
 _ARCH_ALIASES = {
     "x86_64": ["x86_64", "amd64"],
     "aarch64": ["aarch64", "arm64"],
@@ -74,7 +76,7 @@ def target_triple_error(target_pair, triple):
     if target_os == "linux":
         if len(parts) not in [4, 5] or parts[2] != "linux":
             return prefix + "expected arch-vendor-linux-environment[-elf]"
-        if parts[3] not in _GNU_ENVIRONMENTS + _MUSL_ENVIRONMENTS:
+        if parts[3] not in LINUX_TARGET_ENVIRONMENTS:
             return prefix + "unsupported Linux environment {}; expected a GNU or musl ABI".format(repr(parts[3]))
         if len(parts) == 5 and parts[4] != "elf":
             return prefix + "unsupported Linux object format {}; expected elf".format(repr(parts[4]))
@@ -90,14 +92,20 @@ def target_triple_error(target_pair, triple):
             return prefix + "expected a none or unknown target OS"
     return ""
 
+def target_environment_from_triple(triple):
+    """Return the supported Linux ABI environment, not the vendor/ELF suffix."""
+    parts = triple.split("-")
+    if len(parts) >= 4 and parts[2] == "linux" and parts[3] in LINUX_TARGET_ENVIRONMENTS:
+        return parts[3]
+    return ""
+
 def target_libc_from_triple(triple):
     """Interpret Linux's environment component, never its vendor or ELF suffix."""
-    parts = triple.split("-")
-    if len(parts) >= 4 and parts[2] == "linux":
-        if parts[3] in _MUSL_ENVIRONMENTS:
-            return "musl"
-        if parts[3] in _GNU_ENVIRONMENTS:
-            return "glibc"
+    environment = target_environment_from_triple(triple)
+    if environment in _MUSL_ENVIRONMENTS:
+        return "musl"
+    if environment in _GNU_ENVIRONMENTS:
+        return "glibc"
     return ""
 
 def target_sysroot_tuple(triple):
