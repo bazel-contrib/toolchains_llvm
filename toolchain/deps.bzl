@@ -35,8 +35,8 @@ def bazel_toolchain_dependencies():
     if not native.existing_rule("apple_support"):
         http_archive(
             name = "apple_support",
-            sha256 = "b8a11db05edebccfc1fb34f05c59cb7f27e91f93aa66cbba4bcbde024dae7b86",
-            urls = ["https://github.com/bazelbuild/apple_support/releases/download/2.13.0/apple_support.2.13.0.tar.gz"],
+            sha256 = "ffa6c61a7d07345525ba299fe328a2ea9cafd146eff4996ad68e63abecd58aaa",
+            urls = ["https://github.com/bazelbuild/apple_support/releases/download/2.14.0/apple_support.2.14.0.tar.gz"],
         )
 
     # Load bazel_skylib if the user has not defined them.
