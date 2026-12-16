@@ -1,0 +1,14 @@
+// Test profile on the existing pinned execution compiler; no extra download.
+// Its native GNU libc++ remains unrestricted. For ARM64, the archive alone
+// supports only the GNU/libstdc++ cross-build fallback. Separately supplied
+// musl target roots must not inherit those bundled-runtime restrictions.
+{
+  "_meta": {
+    "requirements": { "features": ["-test_compiler_restriction"] },
+    "runtime_requirements": {
+      "target_environments": { "linux-aarch64": ["gnu"] },
+      "stdlib": { "linux-aarch64": ["stdc++"] }
+    }
+  },
+  "LLVM-20.1.8-Linux-X64.tar.xz": "1ead36b3dfcb774b57be530df42bec70ab2d239fbce9889447c7a29a4ddc1ae6"
+}

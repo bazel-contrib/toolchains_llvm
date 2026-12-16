@@ -488,9 +488,6 @@ def cc_toolchain_config(
 
     is_xcompile = not (exec_os == target_os and exec_arch == target_arch)
 
-    # We only support getting libc++ from the toolchain for now. Is it worth
-    # supporting libc++ from the sysroot? Or maybe just part of a LLVM distribution
-    # that's built for the target?
     if not stdlib and is_xcompile:
         # buildifier: disable=print
         print("WARNING: Using libc++ for host architecture while cross compiling, this is " +

@@ -136,3 +136,15 @@ grep -Fq -- 'usr/include/c++/14/aarch64-custom-linux-musl' <<<"${compile_actions
 grep -Eq -- '-L[^ ]*/usr/lib/gcc/aarch64-linux-gnu/14' <<<"${link_actions}"
 grep -Eq -- '-B[^ ]*/usr/lib/aarch64-custom-linux-musl/14/' <<<"${link_actions}"
 echo "Musl builds, runtime selection, linker override, and sysroot templates verified"
+
+# A separate target runtime must not bypass immutable compiler requirements.
+log="$(mktemp)"
+trap 'rm -f "${log}"' EXIT
+if "${bazel}" --bazelrc=/dev/null cquery "${common_args[@]}" \
+  --features=test_compiler_restriction //:smoke >"${log}" 2>&1; then
+  echo >&2 "ERROR: supplied target roots bypassed the compiler's requirements"
+  exit 1
+fi
+cat "${log}"
+grep -F "INCOMPATIBLE LLVM DISTRIBUTION" "${log}"
+grep -F "feature 'test_compiler_restriction' must be disabled" "${log}"

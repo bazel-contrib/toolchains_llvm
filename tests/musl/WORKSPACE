@@ -43,6 +43,7 @@ load("@toolchains_llvm//toolchain:rules.bzl", "llvm_feature_override", "llvm_too
 llvm_toolchain(
     name = "llvm_musl",
     extra_compile_flags = {"": ["-DTOOLCHAINS_LLVM_EXPECT_MUSL_CONFIG=1"]},
+    extra_llvm_distribution_files = ["@//:compiler_profile.jsonc"],
     feature_overrides = [llvm_feature_override(
         features = ["musl_system_linker"],
         linker = {"linux-x86_64": "auto"},
@@ -85,6 +86,7 @@ llvm_toolchain(
     stdlib = {"linux-aarch64": "stdc++-14"},
     sysroot = {"linux-aarch64": "@musl_aarch64//packages:sysroot"},
     target_system_name = {"linux-aarch64": "aarch64-unknown-linux-musl"},
+    target_toolchain_roots = {"linux-aarch64": "@musl_aarch64//"},
     toolchain_roots = {"": "@llvm_musl_llvm//"},
 )
 
