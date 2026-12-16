@@ -25,9 +25,9 @@ def bazel_toolchain_dependencies():
     if not native.existing_rule("rules_cc"):
         http_archive(
             name = "rules_cc",
-            urls = ["https://github.com/bazelbuild/rules_cc/releases/download/0.2.29/rules_cc-0.2.29.tar.gz"],
-            sha256 = "f3b2877728b8f460c48bd4024ea3c052cced8e2a9c173b9f907b95118aa3f343",
-            strip_prefix = "rules_cc-0.2.29",
+            urls = ["https://github.com/bazelbuild/rules_cc/releases/download/0.2.30/rules_cc-0.2.30.tar.gz"],
+            sha256 = "ea7344c3751f4dee1487423affa32e7d676095204d55709fcdc27ef78826eda3",
+            strip_prefix = "rules_cc-0.2.30",
         )
 
     # rules_cc's cc_toolchain_config rule depends on apple_support's Xcode
