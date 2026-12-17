@@ -1,11 +1,11 @@
 // Opt-in compiler-only packages. Not merged into the default LLVM catalogue.
 // Checksums from hermeticbuild/hermetic-llvm's SHA256.txt files for
-// llvm-23.1.2-2 and llvm-23.1.6-1. Existing release pins are preserved.
+// llvm-23.1.2-3 and llvm-23.1.6-2.
 {
   "_meta": {
     "base_url": {
       "": "https://github.com/hermeticbuild/hermetic-llvm/releases/download/llvm-{version}-2/",
-      "23.1.6": "https://github.com/hermeticbuild/hermetic-llvm/releases/download/llvm-{version}-1/"
+      "23.1.2": "https://github.com/hermeticbuild/hermetic-llvm/releases/download/llvm-{version}-3/"
     },
     "platforms": {
       "darwin-aarch64": "llvm-toolchain-minimal-{version}-darwin-arm64.tar.zst",
@@ -22,12 +22,12 @@
       }
     }
   },
-  "llvm-toolchain-minimal-23.1.2-darwin-amd64.tar.zst": "96fee0c3a2c09829ffbc6caf44801be0287d1b1ab8562f029c3dce00e019a99d",
-  "llvm-toolchain-minimal-23.1.2-darwin-arm64.tar.zst": "33d85026091995965da9f49fa88af9298219d8fc25e8d409525a3b25d403ffa5",
-  "llvm-toolchain-minimal-23.1.2-linux-amd64-musl.tar.zst": "2808ea0503af3656373fc141ddc7d082b53c7f858efd5245aed0241734257348",
-  "llvm-toolchain-minimal-23.1.2-linux-arm64-musl.tar.zst": "4071594ac1f4487f8f68129019ab789348c94d117ff1aa940baa373cef679022",
-  "llvm-toolchain-minimal-23.1.6-darwin-amd64.tar.zst": "0530e8d4e933650a0e6d46031b81e63fa135c4fe18b23b3fa0ac569cfb0c70f8",
-  "llvm-toolchain-minimal-23.1.6-darwin-arm64.tar.zst": "b713b7d27e5ae5fe7ae44b5719445e4ee220a451e8b615fc9d4cc4cd53817fc7",
-  "llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst": "1dfa1922784873d84cd75989b97da472f6db0d164b60acddc42d96eb8fb2bef0",
-  "llvm-toolchain-minimal-23.1.6-linux-arm64-musl.tar.zst": "18150891d0d5617fe42a77c8dd0c8642baa03bf2a9a28a2b8614450f3b5bba84"
+  "llvm-toolchain-minimal-23.1.2-darwin-amd64.tar.zst": "f2dc6efffbd3a51abbbdf0af456d77d19ed68cd830ee6724f97d94116a8b5738",
+  "llvm-toolchain-minimal-23.1.2-darwin-arm64.tar.zst": "9175b0361a9838c9edac2fab86fd44fa566faee2a98c1efaa72b3c7c49f890a4",
+  "llvm-toolchain-minimal-23.1.2-linux-amd64-musl.tar.zst": "08472d6a8e871bb38a425a233dbe974e125e138903a80a3255d12cd6ad137120",
+  "llvm-toolchain-minimal-23.1.2-linux-arm64-musl.tar.zst": "68f608af6b304dde6da11d3ba64720f372c91cb8e4b93c2edae48ff03bad3d1e",
+  "llvm-toolchain-minimal-23.1.6-darwin-amd64.tar.zst": "0b91db910e7b506b92017ccc08e08d82b825c8c10b3386a1c729830dc38ae889",
+  "llvm-toolchain-minimal-23.1.6-darwin-arm64.tar.zst": "751d445d2c5545e58907ae9a8ef0c5326944da3a1b1ad45240f631cb4fd5f34a",
+  "llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst": "6565fa00001244936a15d14a3f1c9465e7eba6cf9f9b55e36e0a3935339eeedf",
+  "llvm-toolchain-minimal-23.1.6-linux-arm64-musl.tar.zst": "9bfa26cf571fd3656c7732f93a78eac800231656672c4aea4da2828469aa5e18"
 }
