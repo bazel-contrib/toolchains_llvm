@@ -1323,6 +1323,11 @@ rolling releases and Bazel 9.3.0 RCs retain the xz/gzip fallback.
   from GitHub's release-asset `.digest` field, with existing values
   preserved for older assets that predate that field. Set `GITHUB_TOKEN` to
   avoid the unauthenticated API rate limit. See `-h` for details.
+  To refresh independent feeds, repeat `--catalog`, for example
+  `./utils/update_distributions.sh --catalog llvm --catalog mold` or
+  `--catalog hermetic`. Unselected feeds are not contacted. All selected feeds
+  are validated before any catalog is written; integrity failures are never
+  ignored just to let an unrelated update proceed.
 
 - **`utils/extra_distributions.sh`** — prints checksums for a single LLVM
   release, formatted to paste straight into the `extra_llvm_distributions`

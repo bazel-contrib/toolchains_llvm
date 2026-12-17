@@ -36,6 +36,11 @@ entries in that file. Existing catalogs require no changes.
 | `requirements.target_environments` | Linux target OS/architecture keys mapped to nonempty lists of exact LLVM ABI environments, such as `gnu`, `gnueabihf` or `musl`. The environment comes from the configured target triple, not its vendor or optional `-elf` suffix.         |
 
 Use separate files when package families have different requirements or layouts.
+`target_runtimes` accepts complete catalog identities as well as filename
+templates. A filename can reference a URL-keyed entry only when it identifies
+one archive unambiguously. If several release URLs reuse that filename, specify
+the complete release-qualified runtime identity; no revision is guessed.
+
 Later files replace earlier checksums; a checksum-only override retains the
 earlier URL and metadata. A later nonempty profile replaces the earlier profile.
 Inline checksum overrides also retain a matching file's metadata. Custom names
@@ -81,8 +86,8 @@ bytes. Keep the full release-qualified URL as the checksum key:
 ```
 
 The ordinary filename-to-checksum schema is unchanged: there are no separate
-revision fields or archive descriptors. A release-qualified URL is used verbatim
-for downloads; `platforms` matches the physical filename using the compiler
+revision fields or archive descriptors. A release-qualified URL is the canonical
+identity and final download fallback; `platforms` matches the physical filename using the compiler
 version. Both older package identities and their checksums remain available.
 
 Revisions are compared only within the same release/filename family, after
@@ -100,6 +105,22 @@ Each full archive identity has a fixed SHA-256. New revisions get new identities
 they do not replace an old entry's checksum. The updater rejects a changed hash
 for an existing hermetic release URL. If upstream replaces an archive in place,
 downloads fail checksum verification instead of silently accepting new bytes.
+
+Configured `llvm_mirror` and `alternative_llvm_sources` are tried before the
+canonical HTTP(S) URL, always using the same pinned checksum. Mirror paths are
+`<llvm_mirror>/<package_version>/<filename>`: rebuilt packages use e.g.
+`23.1.6.2`, not the shared compiler-only `23.1.6` directory. Alternative-source
+templates may use `{package_version}`, `{llvm_version}` (compiler version),
+`{basename}` and `{distribution}` (complete canonical identity). Local path
+identities remain direct local inputs.
+
+Explicit `urls` pointing at a mirror retain a catalog's requirements and companion
+runtimes only when its checksum identifies the cataloged archive. A complete
+`distribution` identity can disambiguate matching entries and supply the pinned
+checksum. An unverified mirror association is rejected rather than silently
+dropping the catalog's compatibility checks; different bytes require their own
+catalog entry/profile. Recorded metadata retains the canonical identity even
+when the archive is fetched from a mirror.
 
 Metadata is recorded alongside the extracted compiler and follows shared-archive
 feature overrides. Requirements are checked against the selected variant's

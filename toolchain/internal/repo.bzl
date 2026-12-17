@@ -27,6 +27,14 @@ _target_pairs = ", ".join(_supported_os_arch_keys())
 
 # Atributes common to both `llvm` and `toolchain` repository rules.
 common_attrs = {
+    "distribution": attr.string(
+        default = "auto",
+        doc = ("Exact catalogue identity (filename or full release-qualified URL) " +
+               "for the configured LLVM version. Rebuilt packages with identical " +
+               "filenames require the full URL, including their package revision. " +
+               "'auto' selects by execution platform and LLVM version, preferring " +
+               "the highest fourth-component package version in the same release/filename family."),
+    ),
     "llvm_version_allow_prereleases": attr.bool(
         default = False,
         doc = ("Allow prereleases in first/latest LLVM selection only. " +
@@ -112,20 +120,12 @@ llvm_repo_attrs.update({
         mandatory = False,
         doc = "The prefix to strip from the extracted file from the `urls` attribute.",
     ),
-    "distribution": attr.string(
-        default = "auto",
-        doc = ("Exact catalogue identity (filename or full release-qualified URL) " +
-               "for the configured LLVM version. Rebuilt packages with identical " +
-               "filenames require the full URL, including their package revision. " +
-               "'auto' selects by execution platform and LLVM version, preferring " +
-               "the highest fourth-component package version in the same release/filename family."),
-    ),
     "llvm_mirror": attr.string(
         doc = "Base URL for an LLVM release mirror." +
               "\n\n" +
-              "This mirror must follow the same structure as the official LLVM release " +
-              "sources (`releases.llvm.org` for versions <= 9, `llvm/llvm-project` GitHub " +
-              "releases for newer versions)." +
+              "Archives are addressed as <mirror>/<package_version>/<basename>. " +
+              "The package version includes a fourth numeric component for rebuilt packages, " +
+              "so different packaging revisions do not share a mirror path." +
               "\n\n" +
               "If provided, this mirror will be given precedence over the official LLVM release " +
               "sources (see: " +
@@ -135,7 +135,8 @@ llvm_repo_attrs.update({
         doc = "Patterns for alternative LLVM release sources. Unlike URLs specified for `llvm_mirror` " +
               "these do not have to follow the same structure as the official LLVM release sources." +
               "\n\n" +
-              "Patterns may include `{llvm_version}` (which will be substituted for the full LLVM " +
+              "Patterns may include `{package_version}` (including the packaging revision), " +
+              "`{distribution}` (the canonical identity), `{llvm_version}` (the compiler " +
               "version, i.e. 13.0.0) and `{basename}` (which will be replaced with the filename " +
               "used by the official LLVM release sources for a particular distribution; i.e. " +
               "`llvm-13.0.0-x86_64-linux-gnu-ubuntu-20.04.tar.xz`)." +

@@ -179,6 +179,14 @@ def distribution_basename(distribution):
     """Return the download filename; callers retain the original key as identity."""
     return distribution.split("?", 1)[0].split("#", 1)[0].split("/")[-1].split("\\")[-1].replace("%2B", "+")
 
+def archive_stem(identity):
+    """Remove compression without discarding release paths or URL parameters."""
+    path = identity.split("?", 1)[0].split("#", 1)[0]
+    for suffix in [".tar.zst", ".tar.xz", ".tar.gz"]:
+        if path.endswith(suffix):
+            return path.removesuffix(suffix) + identity[len(path):]
+    return identity
+
 def compiler_version(version):
     """Drop an optional fourth numeric package component, retaining LLVM RCs."""
     if not version:
@@ -233,7 +241,7 @@ def archive_versions(distribution, version = None):
             # An explicitly configured fourth component is authoritative.
             if package == llvm:
                 package = directory_version
-    return struct(llvm = llvm, package = package, family = "/".join(family), filename = basename.replace(file_token, llvm) if file_token else basename)
+    return struct(llvm = llvm, package = package, family = archive_stem("/".join(family)), filename = basename.replace(file_token, llvm) if file_token else basename)
 
 def archive_version(distribution):
     """Read the compiler version, excluding an optional package revision."""

@@ -73,6 +73,7 @@ def _resolve_environment(rctx, selection):
         env_var = selection[len("getenv("):-1]
         if env_var.find(",") >= 0:
             env_name, env_default = env_var.split(",", 1)
+            env_default = env_default.strip(" ")
         else:
             env_name = env_var
             env_default = None

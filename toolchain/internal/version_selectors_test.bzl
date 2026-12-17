@@ -170,6 +170,8 @@ def _environment_test_impl(ctx):
             ("getenv(VERSION)", values["VERSION"]),
             ("getenv(PIN,latest)", values["PIN"]),
             ("getenv(MISSING,latest:major==3,minor==0)", values["VERSION"]),
+            ("getenv(MISSING, latest:major==3,minor==0)", values["VERSION"]),
+            ("getenv(MISSING, 3.0.0.2 )", "3.0.0.2"),
         ]:
             asserts.equals(env, expected, version_selectors.resolve_environment(rctx, selection))
     return unittest.end(env)

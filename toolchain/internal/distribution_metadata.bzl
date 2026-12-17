@@ -131,7 +131,12 @@ def resolve_target_runtime_archives(metadata, distributions, version):
     result = {}
     for target, archive in metadata.get("target_runtimes", {}).items():
         if archive not in distributions:
-            fail("catalogue target runtime '{}' for {} is not in the selected distribution data".format(archive, target))
+            matches = [identity for identity, info in distributions.items() if getattr(info, "basename", identity) == archive]
+            if len(matches) > 1:
+                fail("ambiguous catalogue target runtime '{}' for {}: {}; use a complete release-qualified identity".format(archive, target, matches))
+            if not matches:
+                fail("catalogue target runtime '{}' for {} is not in the selected distribution data".format(archive, target))
+            archive = matches[0]
         info = distributions[archive]
         if info.version_string != version:
             fail("catalogue target runtime '{}' must match compiler LLVM {}, not {}".format(archive, version, info.version_string))

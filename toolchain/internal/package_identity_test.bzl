@@ -13,7 +13,7 @@
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load(":distributions_repo.bzl", "archive_version", "archive_versions", "compiler_version", "load_distribution_files")
-load(":llvm_distributions.bzl", "required_llvm_version_rctx", "testing")
+load(":llvm_distributions.bzl", "download_llvm", "required_llvm_version_rctx", "testing")
 
 _ARCHIVE = "llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst"
 _OLD = "https://example.test/releases/llvm-23.1.6-9/" + _ARCHIVE
@@ -31,12 +31,22 @@ def _data(reverse = False):
     entries = [(_OLD, "1" * 64), (_NEW, "2" * 64)]
     return dict(reversed(entries) if reverse else entries, _meta = _META)
 
-def _rctx(data, distribution = "auto", llvm_version = "23.1.6", sha256 = ""):
+def _mock_download(downloads, urls, **kwargs):
+    downloads.append(struct(urls = urls, sha256 = kwargs["sha256"]))
+    return struct(sha256 = kwargs["sha256"])
+
+def _rctx(data, distribution = "auto", llvm_version = "23.1.6", sha256 = "", mirror = "", alternatives = [], urls = {}, files = None, downloads = None):
+    files = {} if files == None else files
+    downloads = [] if downloads == None else downloads
     return struct(
         path = lambda label: label,
         read = lambda path: json.encode(data),
-        os = struct(name = "linux", arch = "x86_64"),
+        file = lambda path, content: files.update({path: json.decode(content)}),
+        download_and_extract = lambda sources, **kwargs: _mock_download(downloads, sources, **kwargs),
+        getenv = lambda name, default = None: default,
+        os = struct(name = "linux", arch = "x86_64", environ = {}),
         attr = struct(
+            name = "package_identity_test",
             llvm_version = llvm_version,
             llvm_versions = {"": llvm_version},
             extra_llvm_distribution_files = ["catalogue"],
@@ -45,12 +55,16 @@ def _rctx(data, distribution = "auto", llvm_version = "23.1.6", sha256 = ""):
             llvm_version_allow_prereleases = False,
             exec_os = "linux",
             exec_arch = "x86_64",
-            urls = {},
+            urls = urls,
             sha256 = {"": sha256},
             strip_prefix = {},
             distribution = distribution,
-            llvm_mirror = "",
-            alternative_llvm_sources = [],
+            llvm_mirror = mirror,
+            alternative_llvm_sources = alternatives,
+            netrc = "",
+            auth_patterns = {},
+            libclang_rt = {},
+            libcxx_url = "",
         ),
     )
 
@@ -110,7 +124,7 @@ def _selection_test_impl(ctx):
 def _pin_test_impl(ctx):
     env = unittest.begin(ctx)
     for identity, digest in [(_OLD, "1" * 64), (_NEW, "2" * 64)]:
-        for sha256 in ["", digest]:
+        for sha256 in ["", digest, "sha256:" + digest, digest.upper()]:
             urls, sha, strip_prefix, metadata = testing.distribution_urls(_rctx(_data(), distribution = identity, sha256 = sha256))
             asserts.equals(env, [identity], urls)
             asserts.equals(env, digest, sha)
@@ -162,12 +176,100 @@ def _families_test_impl(ctx):
         asserts.true(env, "Multiple configurations" in error, "revision numbers from unrelated providers are not comparable")
     return unittest.end(env)
 
+def _override_test_impl(ctx):
+    env = unittest.begin(ctx)
+    basename = "LLVM-20.1.8-Linux-X64.tar.xz"
+    for identity in [basename, "https://private.test/" + basename]:
+        entries = testing.get_all_llvm_distributions(llvm_distributions = {basename: "1" * 64}, extra_llvm_distributions = {identity: "2" * 64}, parsed_llvm_version = None)
+        asserts.equals(env, 1, len(entries))
+        asserts.equals(env, [identity], entries[identity].filename_index[basename])
+        selected, error = testing.find_llvm_basename_or_error("20.1.8", entries, _HOST, bazel_version = "9.3.3")
+        asserts.equals(env, None, error)
+        asserts.equals(env, identity, selected)
+        asserts.equals(env, "2" * 64, entries[selected].sha256)
+
+    # Two user identities must not overwrite each other just because they
+    # replace the same bare bundled filename.
+    entries = testing.get_all_llvm_distributions(llvm_distributions = {basename: "1" * 64}, extra_llvm_distributions = {"https://one.test/" + basename: "2" * 64, "https://two.test/" + basename: "3" * 64}, parsed_llvm_version = None)
+    asserts.equals(env, 2, len(entries))
+    _, error = testing.find_llvm_basename_or_error("20.1.8", entries, _HOST, bazel_version = "9.3.3")
+    asserts.true(env, "Multiple configurations" in error)
+    return unittest.end(env)
+
+def _compression_test_impl(ctx):
+    env = unittest.begin(ctx)
+    for conventional in [True, False]:
+        # Include the legacy prefix/first-stem discovery path as well.
+        stem = "LLVM-23.1.6.{revision}-Linux-X64" if conventional else "clang+llvm-23.1.6.{revision}-x86_64-linux-gnu-ubuntu-24.04"
+        host = _HOST if conventional else struct(os = "linux", arch = "x86_64", dist = struct(name = "unknown", version = ""))
+        for old_suffix, new_suffix in [(".tar.xz", ".tar.zst"), (".tar.zst", ".tar.xz")]:
+            old = stem.format(revision = 9) + old_suffix
+            new = stem.format(revision = 10) + new_suffix
+            for reverse in [False, True]:
+                data = [(old, "1" * 64), (new, "2" * 64)]
+                entries, _ = _entries(dict(reversed(data) if reverse else data))
+                for selection, expected in [("23.1.6.9", old), ("23.1.6.10", new), ("23.1.6", new), ("latest", new), ("first:major==23", new)]:
+                    _, selected, error = testing.required_llvm_release_name(version_or_requirements = selection, all_llvm_distributions = entries, host_info = host, bazel_version = "9.3.3")
+                    asserts.equals(env, None, error, selection)
+                    asserts.equals(env, expected, selected, selection)
+                expected = old if old_suffix == ".tar.xz" else new
+                selected, error = testing.find_llvm_basename_or_error("23.1.6", entries, host, bazel_version = "8.6.0")
+                asserts.equals(env, None, error)
+                asserts.equals(env, expected, selected, "older Bazel chooses the highest compatible revision")
+    stem = "LLVM-23.1.6.10-Linux-X64"
+    entries, _ = _entries({stem + ".tar.xz": "1" * 64, stem + ".tar.gz": "2" * 64, stem + ".tar.zst": "3" * 64})
+    for bazel_version, expected in [("8.6.0", ".tar.xz"), ("9.3.3", ".tar.zst")]:
+        selected, error = testing.find_llvm_basename_or_error("23.1.6.10", entries, _HOST, bazel_version = bazel_version)
+        asserts.equals(env, None, error)
+        asserts.equals(env, stem + expected, selected)
+    return unittest.end(env)
+
+def _mirror_test_impl(ctx):
+    env = unittest.begin(ctx)
+    for package, identity, digest in [("23.1.6.9", _OLD, "1" * 64), ("23.1.6.10", _NEW, "2" * 64)]:
+        rctx = _rctx(_data(), llvm_version = package, mirror = "https://mirror.test", alternatives = ["https://alternative.test/{package_version}/{basename}?llvm={llvm_version}"])
+        urls, sha, _, metadata = testing.distribution_urls(rctx, bazel_version = "9.3.3")
+        asserts.equals(env, ["https://mirror.test/" + package + "/" + _ARCHIVE, "https://alternative.test/" + package + "/" + _ARCHIVE + "?llvm=23.1.6", identity], urls)
+        asserts.equals(env, digest, sha)
+        asserts.equals(env, identity, metadata["distribution"], "download mirrors must not replace the canonical identity")
+        mirror = "https://private.test/" + _ARCHIVE
+        for explicit in ["auto", identity]:
+            files = {}
+            downloads = []
+            rctx = _rctx(_data(), llvm_version = package, distribution = explicit, sha256 = digest, urls = {"": [mirror]}, files = files, downloads = downloads)
+            download_llvm(rctx)
+            metadata = files["distribution_metadata.json"]
+            asserts.equals(env, identity, metadata["distribution"])
+            asserts.equals(env, package, metadata["package_version"])
+            asserts.equals(env, _META["runtime_requirements"], metadata["runtime_requirements"])
+            asserts.equals(env, _ARCHIVE, metadata["archive"])
+            asserts.equals(env, digest, downloads[0].sha256)
+            asserts.equals(env, [mirror], downloads[0].urls)
+
+        # A complete identity supplies its checksum even for a mirror whose
+        # endpoint does not contain an identifiable archive filename.
+        metadata, sha = testing.explicit_distribution_metadata(_rctx(_data(), distribution = identity, llvm_version = package), ["https://private.test/download"], "")
+        asserts.equals(env, identity, metadata["distribution"])
+        asserts.equals(env, digest, sha)
+        metadata, sha = testing.explicit_distribution_metadata(_rctx(_data(), llvm_version = package), ["https://private.test/download"], digest)
+        asserts.equals(env, identity, metadata["distribution"], "checksum association also works when a mirror renames the archive")
+        asserts.equals(env, _META["runtime_requirements"], metadata["runtime_requirements"])
+        asserts.equals(env, "23.1.6", required_llvm_version_rctx(_rctx(_data(), distribution = identity, llvm_version = "getenv(PIN, " + package + ")")))
+    metadata, sha = testing.explicit_distribution_metadata(_rctx({}), ["https://private.test/custom-archive.tar.xz"], "3" * 64)
+    asserts.equals(env, "3" * 64, sha)
+    asserts.equals(env, {"distribution": "https://private.test/custom-archive.tar.xz"}, metadata)
+    return unittest.end(env)
+
 def _invalid_impl(ctx):
     data = json.decode(ctx.attr.catalogue)
-    testing.distribution_urls(_rctx(data, distribution = ctx.attr.distribution, llvm_version = ctx.attr.version, sha256 = ctx.attr.sha256), bazel_version = "9.3.3")
+    rctx = _rctx(data, distribution = ctx.attr.distribution, llvm_version = ctx.attr.version, sha256 = ctx.attr.sha256)
+    if ctx.attr.url:
+        testing.explicit_distribution_metadata(rctx, [ctx.attr.url], ctx.attr.sha256)
+    else:
+        testing.distribution_urls(rctx, bazel_version = "9.3.3")
     return []
 
-_invalid = rule(implementation = _invalid_impl, attrs = {"catalogue": attr.string(), "distribution": attr.string(default = _OLD), "version": attr.string(default = "23.1.6"), "sha256": attr.string()})
+_invalid = rule(implementation = _invalid_impl, attrs = {"catalogue": attr.string(), "distribution": attr.string(default = _OLD), "version": attr.string(default = "23.1.6"), "sha256": attr.string(), "url": attr.string()})
 
 def _failure_impl(ctx):
     env = analysistest.begin(ctx)
@@ -181,16 +283,22 @@ _pin_test = unittest.make(_pin_test_impl)
 _collision_test = unittest.make(_collision_test_impl)
 _families_test = unittest.make(_families_test_impl)
 _parsing_test = unittest.make(_parsing_test_impl)
+_override_test = unittest.make(_override_test_impl)
+_compression_test = unittest.make(_compression_test_impl)
+_mirror_test = unittest.make(_mirror_test_impl)
 
 def package_identity_test_suite(name):
     """Preserve all revisions, rank numerically, and pin exact package identities."""
-    unittest.suite(name + "_unit", _identity_test, _parsing_test, _selection_test, _pin_test, _collision_test, _families_test)
+    unittest.suite(name + "_unit", _identity_test, _parsing_test, _selection_test, _pin_test, _collision_test, _families_test, _override_test, _compression_test, _mirror_test)
     tests = [name + "_unit"]
     for case, descriptor, identity, version, sha256, message in [
         ("too_many_components", "1" * 64, "auto", "23.1.6.2.1", "", "at most four numeric"),
         ("bad_component", "1" * 64, "auto", "23.1.6.no", "", "at most four numeric"),
         ("missing_revision", "1" * 64, "auto", "23.1.6.8", "", "No matching config"),
         ("mismatched_pin", "1" * 64, _OLD, "23.1.6.10", "", "does not match requested"),
+        ("environment_pin_mismatch", "1" * 64, _OLD, "getenv(PIN, 23.1.6.10)", "", "does not match requested"),
+        ("compiler_pin_mismatch", "1" * 64, _OLD, "23.1.5", "1" * 64, "does not match requested"),
+        ("selector_pin_mismatch", "1" * 64, _OLD, "latest:major==22", "", "does not match requested"),
         ("wrong_sha", "1" * 64, _OLD, "23.1.6", "2" * 64, "different SHA"),
         ("unqualified_pin", "1" * 64, _ARCHIVE, "23.1.6", "", "complete catalogue identity"),
         ("checksum_type", {}, "auto", "23.1.6", "", "checksums must be strings"),
@@ -198,6 +306,21 @@ def package_identity_test_suite(name):
         subject = name + "_" + case + "_subject"
         test = name + "_" + case + "_test"
         _invalid(name = subject, catalogue = json.encode(dict({_OLD: descriptor}, _meta = _META)), distribution = identity, version = version, sha256 = sha256, tags = ["manual"])
+        _failure_test(name = test, target_under_test = subject, message = message)
+        tests.append(test)
+    mirror = "https://private.test/" + _ARCHIVE
+    for case, data, distribution, version, url, sha, message in [
+        ("unverified_mirror", _data(), "auto", "23.1.6", mirror, "", "Cannot associate explicit archive"),
+        ("wrong_mirror_sha", _data(), "auto", "23.1.6", mirror, "3" * 64, "Cannot associate explicit archive"),
+        ("changed_identity_sha", _data(), _OLD, "23.1.6", _OLD, "3" * 64, "differs from its catalogue identity"),
+        ("conflicting_source_identity", _data(), _NEW, "23.1.6", _OLD, "1" * 64, "conflicts with the pinned distribution identity"),
+        ("mirror_pin_mismatch", _data(), "auto", "getenv(PIN, 23.1.6.10)", mirror, "1" * 64, "does not match requested"),
+        ("invalid_mirror_sha", _data(), "auto", "23.1.6", mirror, "z" * 64, "64 hex characters"),
+        ("ambiguous_mirror", dict({_OLD: "1" * 64, _NEW: "1" * 64}, _meta = _META), "auto", "23.1.6", mirror, "1" * 64, "Ambiguous catalogue identity"),
+    ]:
+        subject = name + "_" + case + "_subject"
+        test = name + "_" + case + "_test"
+        _invalid(name = subject, catalogue = json.encode(data), distribution = distribution, version = version, url = url, sha256 = sha, tags = ["manual"])
         _failure_test(name = test, target_under_test = subject, message = message)
         tests.append(test)
     native.test_suite(name = name, tests = tests)

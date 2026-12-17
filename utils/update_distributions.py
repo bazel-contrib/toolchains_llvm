@@ -295,27 +295,42 @@ def update_goldens(root):
     shutil.copyfile(bazel_bin / "toolchain/internal/llvm_prerelease_test.output.txt", root / "toolchain/internal/llvm_prerelease_test.golden.txt")
 
 
-def main():
-    argparse.ArgumentParser(description=__doc__).parse_args()
-    root = Path(__file__).resolve().parent.parent
+def update_catalogs(root, catalogs, token):
+    """Refresh only explicitly selected feeds; never weaken checksum validation."""
     llvm_path = root / "toolchain/distributions/github.jsonc"
     linker_path = root / "toolchain/distributions/linkers.jsonc"
     hermetic_path = root / "toolchain/distributions/hermetic_llvm.jsonc"
-    token = github_token()
-    existing = load_jsonc(llvm_path)
-    entries = collect_llvm_entries(fetch_releases(LLVM_RELEASES_URL, token), {key: value for key, value in existing.items() if key != "_meta"})
-    hermetic = collect_hermetic_catalogue(fetch_releases(HERMETIC_RELEASES_URL, token), load_jsonc(hermetic_path))
-    llvm_path.write_text(render_llvm_jsonc(entries, existing.get("_meta", {}).get("base_url", {})))
-    mold_releases = fetch_releases(MOLD_RELEASES_URL, token)
-    bcr_version = fetch_json(MOLD_BCR_URL, token)["versions"][-1]
-    versions = selected_mold_versions(mold_releases, bcr_version)
-    linkers = collect_mold_catalogue(mold_releases, versions, load_jsonc(linker_path))
-    linker_path.write_text(render_linkers_jsonc(linkers))
-    hermetic_path.write_text(render_hermetic_jsonc(hermetic))
-    print("Catalogued mold versions: " + ", ".join(linkers["mold"]), file=sys.stderr)
-    print(f"Catalogued hermetic-LLVM archives: {len(hermetic) - 1}", file=sys.stderr)
-    format_files(root, [llvm_path, linker_path, hermetic_path])
-    update_goldens(root)
+    outputs = {}
+    if "llvm" in catalogs:
+        existing = load_jsonc(llvm_path)
+        entries = collect_llvm_entries(fetch_releases(LLVM_RELEASES_URL, token), {key: value for key, value in existing.items() if key != "_meta"})
+        outputs[llvm_path] = render_llvm_jsonc(entries, existing.get("_meta", {}).get("base_url", {}))
+    if "mold" in catalogs:
+        releases = fetch_releases(MOLD_RELEASES_URL, token)
+        bcr_version = fetch_json(MOLD_BCR_URL, token)["versions"][-1]
+        versions = selected_mold_versions(releases, bcr_version)
+        linkers = collect_mold_catalogue(releases, versions, load_jsonc(linker_path))
+        outputs[linker_path] = render_linkers_jsonc(linkers)
+        print("Catalogued mold versions: " + ", ".join(linkers["mold"]), file=sys.stderr)
+    if "hermetic" in catalogs:
+        hermetic = collect_hermetic_catalogue(fetch_releases(HERMETIC_RELEASES_URL, token), load_jsonc(hermetic_path))
+        outputs[hermetic_path] = render_hermetic_jsonc(hermetic)
+        print(f"Catalogued hermetic-LLVM archives: {len(hermetic) - 1}", file=sys.stderr)
+    # Validate every selected feed before changing any file. A failed feed can
+    # be left untouched with --catalog, not by ignoring integrity failures.
+    for path, content in outputs.items():
+        path.write_text(content)
+    format_files(root, list(outputs))
+    if "llvm" in catalogs:
+        update_goldens(root)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--catalog", action="append", choices=["llvm", "mold", "hermetic"],
+                        help="Catalog to refresh; repeat to select several (default: all).")
+    args = parser.parse_args()
+    update_catalogs(Path(__file__).resolve().parent.parent, args.catalog or ["llvm", "mold", "hermetic"], github_token())
 
 
 if __name__ == "__main__":

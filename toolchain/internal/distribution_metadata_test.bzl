@@ -33,8 +33,16 @@ def _runtime_test_impl(ctx):
     env = unittest.begin(ctx)
     archive = "target-23.1.2-linux-aarch64.tar.zst"
     meta = catalogue_metadata({"target_runtimes": {"linux-aarch64": "target-{version}-linux-aarch64.tar.zst"}}, _ARCHIVE, "23.1.2")
-    runtime = struct(version_string = "23.1.2", sha256 = "1" * 64, metadata = {"platforms": ["linux-aarch64"]})
+    runtime = struct(version_string = "23.1.2", basename = archive, sha256 = "1" * 64, metadata = {"platforms": ["linux-aarch64"]})
     selected = resolve_target_runtime_archives(meta, {archive: runtime}, "23.1.2")
+    asserts.equals(env, runtime, selected["linux-aarch64"])
+    url = "https://example.test/release-23.1.2-2/" + archive
+    for reference in [archive, url]:
+        selected = resolve_target_runtime_archives({"target_runtimes": {"linux-aarch64": reference}}, {url: runtime}, "23.1.2")
+        asserts.equals(env, runtime, selected["linux-aarch64"])
+
+    # An exact identity wins even when a filename-only lookup is ambiguous.
+    selected = resolve_target_runtime_archives({"target_runtimes": {"linux-aarch64": url}}, {url: runtime, url + "?other": runtime}, "23.1.2")
     asserts.equals(env, runtime, selected["linux-aarch64"])
     asserts.equals(env, {}, resolve_target_runtime_archives({}, {}, "23.1.2"))
     repositories = {"linux-aarch64": "@target_arm64//"}
@@ -51,8 +59,11 @@ def _runtime_test_impl(ctx):
 
 def _invalid_runtime_impl(ctx):
     archive = "target-23.1.2-linux-aarch64.tar.zst"
-    runtime = struct(version_string = "22.1.8" if ctx.attr.case == "version" else "23.1.2", metadata = {"platforms": ["linux-x86_64" if ctx.attr.case == "platform" else "linux-aarch64"]})
-    resolve_target_runtime_archives({"target_runtimes": {"linux-aarch64": archive}}, {} if ctx.attr.case == "missing" else {archive: runtime}, "23.1.2")
+    runtime = struct(version_string = "22.1.8" if ctx.attr.case == "version" else "23.1.2", basename = archive, metadata = {"platforms": ["linux-x86_64" if ctx.attr.case == "platform" else "linux-aarch64"]})
+    entries = {} if ctx.attr.case == "missing" else {archive: runtime}
+    if ctx.attr.case == "ambiguous":
+        entries = {"https://first.test/" + archive: runtime, "https://second.test/" + archive: runtime}
+    resolve_target_runtime_archives({"target_runtimes": {"linux-aarch64": archive}}, entries, "23.1.2")
     return []
 
 _invalid_runtime = rule(implementation = _invalid_runtime_impl, attrs = {"case": attr.string()})
@@ -272,7 +283,7 @@ def distribution_metadata_test_suite(name):
         _invalid_overlay(name = subject, platform = platform, libcxx_url = libcxx_url, tags = ["manual"])
         _failure_test(name = test, target_under_test = subject, message = message)
         tests.append(test)
-    for case, message in [("missing", "not in the selected distribution data"), ("version", "must match compiler LLVM 23.1.2"), ("platform", "does not declare platform linux-aarch64")]:
+    for case, message in [("missing", "not in the selected distribution data"), ("version", "must match compiler LLVM 23.1.2"), ("platform", "does not declare platform linux-aarch64"), ("ambiguous", "ambiguous catalogue target runtime")]:
         subject = name + "_runtime_" + case + "_subject"
         test = name + "_runtime_" + case + "_test"
         _invalid_runtime(name = subject, case = case, tags = ["manual"])

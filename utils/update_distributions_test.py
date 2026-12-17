@@ -1,7 +1,9 @@
 import copy
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("update", Path(__file__).with_name("update_distributions.py"))
 update = importlib.util.module_from_spec(spec)
@@ -28,6 +30,57 @@ def hermetic_release(version, revision, digest="a" * 64):
 
 
 class UpdateTest(unittest.TestCase):
+    def test_catalog_selection_isolates_optional_feeds(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "toolchain/distributions"
+            directory.mkdir(parents=True)
+            for filename, data in [("github.jsonc", {"_meta": {}}), ("linkers.jsonc", {}), ("hermetic_llvm.jsonc", {"_meta": {}})]:
+                (directory / filename).write_text(update.json.dumps(data))
+            original_hermetic = (directory / "hermetic_llvm.jsonc").read_text()
+            official = [{"tag_name": "llvmorg-23.1.8", "assets": [{"name": "LLVM-23.1.8-Linux-X64.tar.xz", "digest": "sha256:" + "a" * 64}]}]
+            feeds = {update.LLVM_RELEASES_URL: official, update.MOLD_RELEASES_URL: [release("3.0.0")]}
+            with mock.patch.object(update, "fetch_releases", side_effect=lambda url, token: feeds[url]) as fetch, \
+                 mock.patch.object(update, "fetch_json", return_value={"versions": ["3.0.0"]}), \
+                 mock.patch.object(update, "format_files"), mock.patch.object(update, "update_goldens") as goldens:
+                update.update_catalogs(root, ["llvm", "mold"], None)
+            self.assertEqual({call.args[0] for call in fetch.call_args_list}, set(feeds))
+            goldens.assert_called_once_with(root)
+            self.assertEqual((directory / "hermetic_llvm.jsonc").read_text(), original_hermetic)
+            with mock.patch.object(update, "fetch_releases", return_value=[hermetic_release("23.1.6", 1)]) as fetch, \
+                 mock.patch.object(update, "fetch_json", side_effect=AssertionError("unselected feed")), \
+                 mock.patch.object(update, "format_files"), mock.patch.object(update, "update_goldens") as goldens:
+                update.update_catalogs(root, ["hermetic"], None)
+            fetch.assert_called_once_with(update.HERMETIC_RELEASES_URL, None)
+            goldens.assert_not_called()
+
+    def test_selected_feed_failure_changes_no_catalog(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "toolchain/distributions"
+            directory.mkdir(parents=True)
+            for filename in ["github.jsonc", "hermetic_llvm.jsonc"]:
+                (directory / filename).write_text('{"_meta": {}}\n')
+            before = {path: path.read_text() for path in directory.iterdir()}
+            def fetch(url, token):
+                if url == update.HERMETIC_RELEASES_URL:
+                    raise RuntimeError("hermetic checksum conflict")
+                return []
+            with mock.patch.object(update, "fetch_releases", side_effect=fetch), \
+                 mock.patch.object(update, "format_files") as formatting:
+                with self.assertRaisesRegex(RuntimeError, "hermetic checksum conflict"):
+                    update.update_catalogs(root, ["llvm", "hermetic"], None)
+            formatting.assert_not_called()
+            self.assertEqual(before, {path: path.read_text() for path in directory.iterdir()})
+
+    def test_catalog_cli_selection(self):
+        for arguments, expected in [([], ["llvm", "mold", "hermetic"]), (["--catalog", "llvm", "--catalog", "mold"], ["llvm", "mold"])]:
+            with mock.patch.object(update.sys, "argv", ["update_distributions.py", *arguments]), \
+                 mock.patch.object(update, "github_token", return_value=None), \
+                 mock.patch.object(update, "update_catalogs") as refresh:
+                update.main()
+            self.assertEqual(refresh.call_args.args[1:], (expected, None))
+
     def test_hermetic_revisions_retain_distinct_full_identities(self):
         old = hermetic_release("23.1.6", 9, "a" * 64)
         new = hermetic_release("23.1.6", 10, "b" * 64)
