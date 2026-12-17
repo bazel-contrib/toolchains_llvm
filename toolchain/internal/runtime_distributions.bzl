@@ -32,7 +32,7 @@ def _runtime_impl(rctx):
     metadata = json.decode(rctx.read(compiler_metadata))
     runtime = metadata.get("target_runtimes", {}).get(rctx.attr.target)
     if not runtime:
-        fail("LLVM distribution '{}' has no catalogued runtime for target {}".format(metadata.get("archive", ""), rctx.attr.target))
+        fail("LLVM distribution '{}' has no catalogued runtime for target {}".format(metadata.get("distribution", metadata.get("archive", "")), rctx.attr.target))
     _download(rctx, runtime)
     for output, overlay in runtime["overlays"].items():
         _download(rctx, overlay, output)

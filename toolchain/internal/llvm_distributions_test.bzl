@@ -234,6 +234,7 @@ def _distributions_test_writer_impl(ctx):
                         continue
                     basename = basenames[0]
                     if basename in all_llvm_distributions:
+                        basename = _testing.distribution_basename(basename)
                         if basename in not_found:
                             not_found.pop(basename)
                     else:

@@ -19,6 +19,9 @@ for release artifacts and the [README](README.md) for configuration and requirem
   Linux uses host/sysroot libstdc++/libgcc; macOS uses Apple SDK libc++.
   The supplied compiler-only runtime profile excludes sanitizers; separately
   supplied target runtimes are validated independently.
+- Retain release-qualified package identities and original checksums when
+  providers rebuild the same LLVM version. Package revisions are separate from
+  compiler versions; exact distribution pins can still select older rebuilds.
 - Add an opt-in MSan catalogue pairing LLVM 22.1.8 with checksum-pinned,
   instrumented libc++ for Linux x86_64 and AArch64, including cross-compilation
   with a configured target sysroot. Catalogue runtime archives supply target

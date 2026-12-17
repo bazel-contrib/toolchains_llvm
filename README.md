@@ -259,7 +259,7 @@ settings produce an `INCOMPATIBLE LLVM DISTRIBUTION` error. See
 and MSan-specific configuration.
 
 An opt-in catalogue of checksum-pinned
-[hermetic-llvm compiler packages](https://github.com/hermeticbuild/hermetic-llvm/releases/tag/llvm-23.1.6-1)
+[hermetic-llvm compiler packages](https://github.com/hermeticbuild/hermetic-llvm/releases/tag/llvm-23.1.6-2)
 is provided:
 
 ```starlark
@@ -274,6 +274,12 @@ llvm.toolchain(
     linker = {"darwin-aarch64": "auto", "darwin-x86_64": "auto"},
 )
 ```
+
+`llvm_version` selects the compiler version, not its packaging revision.
+For example, `23.1.6` selects the highest catalogued hermetic-LLVM revision for
+that compiler version. Older revisions and their checksums are retained; pin
+one with `distribution` set to its full release-qualified archive URL. See
+[package identities and revisions](docs/distribution-catalogues.md#package-identities-and-revisions).
 
 Linux requires libstdc++/libgcc and C runtime headers/libraries from the host or
 sysroot (`dynamic-stdc++` is also supported); macOS uses the Apple SDK's libc++.

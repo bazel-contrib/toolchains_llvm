@@ -40,5 +40,5 @@ synthetic darwin allow_prereleases=True latest:~=23.1.0: 23.1.2 = LLVM-23.1.2-ma
 synthetic darwin allow_prereleases=True latest:~~=23.1.*: 23.1.2 = LLVM-23.1.2-macOS-ARM64.tar.xz
 synthetic darwin allow_prereleases=True latest:!~=23.2.0,!~~=24.*: 23.1.2 = LLVM-23.1.2-macOS-ARM64.tar.xz
 synthetic darwin allow_prereleases=True latest:==23.1.*: 23.1.2 = LLVM-23.1.2-macOS-ARM64.tar.xz
-custom-only latest: 20.1.4 = LLVM-20.1.4-Linux-X64.tar.xz
+custom-only latest: 20.1.4 = https://example.com/LLVM-20.1.4-Linux-X64.tar.xz
 custom-only bundled URL: suppressed

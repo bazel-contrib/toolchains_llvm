@@ -20,13 +20,20 @@ load(":target_triples.bzl", "LINUX_TARGET_ENVIRONMENTS", "target_environment_fro
 def catalogue_metadata(meta, basename, version):
     """Expand optional file-wide metadata for a checksum entry."""
     result = {}
-    for key in ["version", "strip_prefix", "requirements", "runtime_requirements"]:
+    for key in ["version", "strip_prefix", "requirements", "runtime_requirements", "package_name", "package_revision"]:
         if key in meta:
             result[key] = meta[key]
     if "version" in result and (type(result["version"]) != "string" or not result["version"]):
         fail("catalogue version must be a nonempty string")
     if "strip_prefix" in result and type(result["strip_prefix"]) != "string":
         fail("catalogue strip_prefix must be a string")
+    if "package_name" in result and (type(result["package_name"]) != "string" or not result["package_name"]):
+        fail("catalogue package_name must be a nonempty string")
+    if "package_revision" in result:
+        if type(result["package_revision"]) != "int" or result["package_revision"] < 0:
+            fail("catalogue package_revision must be a nonnegative integer")
+        if "package_name" not in result:
+            fail("catalogue package_revision requires package_name to identify its package family")
     if "platforms" in meta:
         platforms = meta["platforms"]
         if type(platforms) != "dict" or any([type(p) != "string" for p in platforms.values()]):

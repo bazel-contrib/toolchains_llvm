@@ -19,7 +19,8 @@ Each input is a JSONC file with a flat object whose keys are either:
 
   * the reserved `_meta` key, holding configuration that is not itself a
     distribution entry (URL templates, archive layout and requirements);
-  * a tarball basename mapping to its SHA-256.
+  * an archive identity (filename or release-qualified URL/path) mapping to its
+    SHA-256, or to a descriptor containing `sha256` and `package_revision`.
 
 Schema:
 
@@ -35,10 +36,12 @@ Schema:
           "": "<url-template>",
           // Explicit per-version override (rare).
           "<version>": "<url-template>"
-        }
-        // future: description, frozen, source, ...
+        },
+        // Optional package-family name for numeric packaging revisions.
+        "package_name": "<package-family>"
       },
       "<tarball-basename>": "<sha256>",
+      "<release-qualified-url>": {"sha256": "<sha256>", "package_revision": 2},
       ...
     }
 
@@ -46,13 +49,14 @@ The rule strips `//` line comments and `/* ... */` block comments outside of
 strings, decodes the result as JSON, merges every input, and emits a
 generated `data.bzl` exporting:
 
-    LLVM_DISTRIBUTIONS      # tarball basename -> sha256
+    LLVM_DISTRIBUTIONS      # complete archive identity -> sha256
     LLVM_DISTRIBUTION_URLS  # tarball basename -> full download URL
-    LLVM_DISTRIBUTION_METADATA  # tarball basename -> optional profile
+    LLVM_DISTRIBUTION_METADATA  # complete archive identity -> optional profile
 
 URLs are fully expanded at load time: the `""` per-file default and any
 explicit per-version override are substituted with `{version}` and joined
-with the basename, so the runtime only does a basename->URL dict lookup. The
+with the basename. Full URL/path identities bypass these templates and retain
+their distinguishing release directories throughout selection. The
 `""` key is scoped to the versions whose distributions appear in that file,
 so pre_github's `releases.llvm.org` default does not bleed into 19.x+
 versions in github.jsonc.
@@ -173,9 +177,13 @@ def _format_dict(name, mapping):
     lines.append("}")
     return "\n".join(lines)
 
+def distribution_basename(distribution):
+    """Return the download filename; callers retain the original key as identity."""
+    return distribution.split("?", 1)[0].split("#", 1)[0].split("/")[-1].split("\\")[-1].replace("%2B", "+")
+
 def archive_version(basename):
     """Read the first version segment, including conventional LLVM RC suffixes."""
-    parts = basename.split("-")
+    parts = distribution_basename(basename).split("-")
     for index, part in enumerate(parts):
         if part and part[0].isdigit():
             version = part
@@ -218,13 +226,23 @@ def load_distribution_files(rctx, srcs, with_metadata = False):
         for key, value in data.items():
             if key == _META_KEY:
                 continue
+            entry_meta = meta
+            if type(value) == "dict":
+                if any([field not in ["sha256", "package_revision"] for field in value]):
+                    fail("catalogue archive descriptors accept only sha256 and package_revision")
+                if type(value.get("sha256")) != "string" or not value["sha256"]:
+                    fail("catalogue archive descriptor requires a SHA-256 string")
+                if "package_revision" in value:
+                    entry_meta = dict(meta, package_revision = value["package_revision"])
+                value = value["sha256"]
             distributions[key] = value
             version = meta["version"] if "version" in meta else archive_version(key)
-            metadata = catalogue_metadata(meta, key, version)
+            basename = distribution_basename(key)
+            metadata = catalogue_metadata(entry_meta, basename, version)
             if metadata:
                 distribution_metadata[key] = metadata
             template = file_overrides.get(version, file_default)
-            if template != None:
+            if template != None and key == basename:
                 if "{version}" not in template:
                     fail(
                         "base_url template in %s is missing the {version} placeholder: %s" %

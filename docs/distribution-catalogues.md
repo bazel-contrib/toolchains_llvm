@@ -1,8 +1,10 @@
 # Distribution catalogue profiles
 
-`extra_llvm_distribution_files` accepts JSON/JSONC catalogues. Checksum entries
-remain `"archive-name": "sha256"`; optional `_meta` fields describe all entries
-in that file. Existing catalogues require no changes.
+`extra_llvm_distribution_files` accepts JSON/JSONC catalogues. Existing checksum
+entries remain `"archive-name": "sha256"`; optional `_meta` fields describe all
+entries in that file. Rebuilt packages can also use a release-qualified URL as
+the key and a descriptor containing `sha256` and `package_revision` as its value.
+Existing catalogues require no changes.
 
 ```jsonc
 {
@@ -26,6 +28,8 @@ in that file. Existing catalogues require no changes.
 | `base_url`                         | Existing default (`""`) or per-version URL templates; `{version}` is expanded before appending the filename.                                                                                                                                |
 | `platforms`                        | Execution OS/architecture keys mapped to exact archive filename templates using `{version}`. No wildcard/prefix matching. Every entry must match at least one template. Explicit mappings take precedence over conventional-name discovery. |
 | `version`                          | Optional explicit LLVM version for archives whose names do not contain it. Otherwise the first numeric hyphen-separated segment supplies the version, including a following LLVM-style `rcN` segment.                                       |
+| `package_name`                     | Optional nonempty package-family name. Revision numbers are compared only within the same explicitly named family and compiler version/platform.                                                                                            |
+| `package_revision`                 | Optional nonnegative integer packaging revision; requires `package_name`. A per-entry descriptor can override the header's revision. This is not an LLVM prerelease/version suffix.                                                         |
 | `strip_prefix`                     | Directory to strip during extraction; `""` means the archive already has `bin/` and `lib/` at its root. Omission preserves conventional prefix inference.                                                                                   |
 | `target_runtimes`                  | Target OS/architecture keys mapped to exact archive filename templates using `{version}`. References checksum entries in the enabled catalogue data, with matching LLVM versions and platform metadata.                                     |
 | `requirements`                     | Compiler/profile constraints, checked regardless of which target runtime root is selected.                                                                                                                                                  |
@@ -40,6 +44,64 @@ Later files replace earlier checksums; a checksum-only override retains the
 earlier URL and metadata. A later nonempty profile replaces the earlier profile.
 Inline checksum overrides also retain a matching file's metadata. Custom names
 need explicit `platforms` mappings for automatic `first`/`latest` selection.
+
+## Package identities and revisions
+
+A filename is not a unique package identity. For example, hermetic-LLVM's
+`llvm-23.1.6-1` and `llvm-23.1.6-2` releases both contain an archive named
+`llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst`, but with different bytes
+and checksums. The release directory must not be discarded or the old hash
+replaced when a new revision appears.
+
+Use full release-qualified URLs to retain both identities:
+
+```jsonc
+{
+  "_meta": {
+    "package_name": "hermetic-llvm",
+    "platforms": {
+      "linux-x86_64": "llvm-toolchain-minimal-{version}-linux-amd64-musl.tar.zst",
+    },
+    "strip_prefix": "",
+  },
+  "https://github.com/hermeticbuild/hermetic-llvm/releases/download/llvm-23.1.6-1/llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst": {
+    "sha256": "<revision-1-sha256>",
+    "package_revision": 1,
+  },
+  "https://github.com/hermeticbuild/hermetic-llvm/releases/download/llvm-23.1.6-2/llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst": {
+    "sha256": "<revision-2-sha256>",
+    "package_revision": 2,
+  },
+}
+```
+
+The compiler version remains `23.1.6`. Automatic exact-version and
+`first`/`latest` compiler selection prefer the highest numeric package revision
+within that family and execution platform; revision 10 sorts after revision 9.
+Unrelated families or equally ranked alternatives remain ambiguous rather than
+silently overwriting one another. URL/path keys remain distinct throughout
+selection, URL lookup, checksum lookup and recorded distribution metadata.
+For these entries, `platforms` matches the actual archive filename, while a
+`base_url` template is ignored because the key already supplies the URL.
+
+Pin an older package with the existing `distribution` attribute, using its
+complete URL together with its compiler version:
+
+```starlark
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "23.1.6",
+    distribution = "https://github.com/hermeticbuild/hermetic-llvm/releases/download/llvm-23.1.6-1/llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst",
+    extra_llvm_distribution_files = ["@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc"],
+    use_builtin_llvm_distributions = False,
+    stdlib = {"linux-x86_64": "stdc++"},
+)
+```
+
+That pin names a Linux x86_64 executable archive and is not portable to a
+different execution platform. A bare filename no longer identifies a particular
+hermetic-LLVM rebuild; use the full URL. The original filename-to-checksum format
+continues to work for unambiguous conventional distributions.
 
 Metadata is recorded alongside the extracted compiler and follows shared-archive
 feature overrides. Requirements are checked against the selected variant's

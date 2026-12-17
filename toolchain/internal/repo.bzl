@@ -112,10 +112,11 @@ llvm_repo_attrs.update({
     ),
     "distribution": attr.string(
         default = "auto",
-        doc = ("LLVM pre-built binary distribution filename, must be one " +
-               "listed on http://releases.llvm.org/download.html for the version " +
-               "specified in the `llvm_version` attribute. A special value of " +
-               "'auto' tries to detect the version based on host OS."),
+        doc = ("Exact catalogue identity (filename or full release-qualified URL) " +
+               "for the configured LLVM version. Rebuilt packages with identical " +
+               "filenames require the full URL, including their package revision. " +
+               "'auto' selects by execution platform and LLVM version, preferring " +
+               "the highest revision within an explicitly named package family."),
     ),
     "llvm_mirror": attr.string(
         doc = "Base URL for an LLVM release mirror." +
