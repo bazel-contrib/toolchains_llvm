@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("@llvm_darwin_config//:unix_cc_toolchain_config.bzl", darwin_cc_toolchain_config = "cc_toolchain_config")
 load("@mboworks_bzl//bzl/paths:paths.bzl", "paths")
 
 # buildifier: disable=bzl-visibility
@@ -1051,7 +1052,16 @@ def cc_toolchain_config(
     # `--features`-matching config_settings as the flag augmentation above, so
     # exec-configuration builds stay unaffected).
     sanitizer_runtime_features = []
+    darwin_legacy_features = []
     if target_os == "darwin":
+        # Bazel 7/8 synthesize a Linux static_libgcc feature if it is absent.
+        # Declare it explicitly without flags: sanitizer runtime runfiles need
+        # static_link_cpp_runtimes, but Darwin cannot accept -static-libgcc.
+        cc_feature(
+            name = name + "_darwin_static_libgcc",
+            feature_name = "static_libgcc",
+        )
+        darwin_legacy_features = [":" + name + "_darwin_static_libgcc"]
         cc_feature(
             name = name + "_sanitizer_runtime_runfiles",
             feature_name = name + "_sanitizer_runtime_runfiles",
@@ -1119,8 +1129,11 @@ def cc_toolchain_config(
     if compiler_configuration["extra_unfiltered_compile_flags"] != None:
         unfiltered_compile_flags.extend(_fmt_flags(compiler_configuration["extra_unfiltered_compile_flags"], toolchain_path_prefix))
 
-    # Source: https://cs.opensource.google/bazel/bazel/+/master:tools/cpp/unix_cc_toolchain_config.bzl
-    unix_cc_toolchain_config(
+    # rules_cc >= 0.2.30's Unix helper has only ELF/Linux defaults. Preserve
+    # Darwin's archive flags, dylib names/install names, rpaths and sanitizer
+    # behavior independently, while still using the selected LLVM binaries.
+    config_rule = darwin_cc_toolchain_config if target_os == "darwin" else unix_cc_toolchain_config
+    config_rule(
         name = name,
         cpu = target_cpu,
         compiler = compiler,
@@ -1160,8 +1173,9 @@ def cc_toolchain_config(
         unfiltered_compile_flags = unfiltered_compile_flags,
         coverage_compile_flags = coverage_compile_flags,
         coverage_link_flags = coverage_link_flags,
-        supports_start_end_lib = supports_start_end_lib,
+        # Mach-O linkers do not implement ELF's --start-lib/--end-lib protocol.
+        supports_start_end_lib = supports_start_end_lib and target_os != "darwin",
         builtin_sysroot = sysroot_path,
-        extra_enabled_features = nomsan_feature_labels + [":" + name + "_module_map_home_cwd"] + cpp_modules_enabled_features + extra_enabled_features + sanitizer_runtime_features + darwin_thin_lto_features,
+        extra_enabled_features = nomsan_feature_labels + [":" + name + "_module_map_home_cwd"] + cpp_modules_enabled_features + extra_enabled_features + sanitizer_runtime_features + darwin_thin_lto_features + darwin_legacy_features,
         extra_known_features = msan_feature_labels + extra_known_features,
     )

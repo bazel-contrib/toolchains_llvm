@@ -18,12 +18,19 @@ module(
     compatibility_level = 0,
 )
 
+bazel_dep(name = "apple_support", version = "2.9.1")
 bazel_dep(name = "bazel_features", version = "1.38.0")
 bazel_dep(name = "bazel_skylib", version = "1.8.2")
 bazel_dep(name = "bazel_lib", version = "3.8.0", repo_name = "aspect_bazel_lib")
 bazel_dep(name = "rules_cc", version = "0.2.17")
 bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "mboworks_bzl", version = "0.8.0")
+
+# rules_cc's Unix configuration is Linux-only starting with 0.2.30. Keep the
+# last Darwin implementation until the rule-based toolchain migration.
+darwin_config = use_repo_rule("//toolchain:darwin_config.bzl", "darwin_config_repository")
+
+darwin_config(name = "llvm_darwin_config")
 
 llvm_distributions_ext = use_extension(
     "//toolchain/extensions:distributions.bzl",

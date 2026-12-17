@@ -264,6 +264,16 @@ def _darwin_linker_test_impl(ctx):
         "-lm" not in action.argv,
         "Darwin links must not pass redundant -lm, got: %s" % action.argv,
     )
+    asserts.true(
+        env,
+        "-static-libgcc" not in action.argv,
+        "Darwin sanitizer links must not inherit Linux's -static-libgcc, got: %s" % action.argv,
+    )
+    asserts.true(
+        env,
+        not any(["--start-lib" in arg or "--end-lib" in arg for arg in action.argv]),
+        "Darwin links must not receive ELF library-group flags: %s" % action.argv,
+    )
     inputs = [file.path for file in action.inputs.to_list()]
     asserts.true(
         env,
@@ -275,6 +285,38 @@ def _darwin_linker_test_impl(ctx):
 # Apple ld loads libLTO dynamically while linking LLVM bitcode. Keep the
 # matching plugin in the sandbox and avoid Linux-specific -lm at the same time.
 darwin_linker_test = analysistest.make(_darwin_linker_test_impl)
+
+# Sanitizer runfiles enable static_link_cpp_runtimes. On Darwin this must not
+# activate the Unix helper's Linux-only static_libgcc feature.
+darwin_sanitizer_linker_test = analysistest.make(
+    _darwin_linker_test_impl,
+    config_settings = {"//command_line_option:features": ["asan"]},
+)
+
+def _darwin_archive_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    actions = analysistest.target_actions(env)
+    archives = [a for a in actions if a.mnemonic == "CppArchive"]
+    asserts.equals(env, 1, len(archives), "expected one static-library action")
+    for action in archives:
+        asserts.true(env, "-o" in action.argv, "libtool needs -o: %s" % action.argv)
+        asserts.true(env, "-static" in action.argv, "libtool needs -static: %s" % action.argv)
+        asserts.true(env, "rcsD" not in action.argv, "libtool must not receive ELF ar arguments")
+    return analysistest.end(env)
+
+darwin_archive_test = analysistest.make(_darwin_archive_test_impl)
+
+def _darwin_shared_library_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    links = [a for a in analysistest.target_actions(env) if a.mnemonic == "CppLink"]
+    asserts.equals(env, 1, len(links), "expected one shared-library action")
+    for action in links:
+        outputs = [file.basename for file in action.outputs.to_list()]
+        asserts.true(env, "libdarwin_shared_library.dylib" in outputs, "Darwin shared libraries need .dylib names: %s" % outputs)
+        asserts.true(env, not any(["-soname" in arg for arg in action.argv]), "Darwin must not receive ELF soname flags: %s" % action.argv)
+    return analysistest.end(env)
+
+darwin_shared_library_test = analysistest.make(_darwin_shared_library_test_impl)
 
 def _sanitizer_combo_flags_test_impl(ctx):
     env = analysistest.begin(ctx)
