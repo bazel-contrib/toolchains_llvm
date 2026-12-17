@@ -275,11 +275,12 @@ llvm.toolchain(
 )
 ```
 
-`llvm_version` selects the compiler version, not its packaging revision.
-For example, `23.1.6` selects the highest catalogued hermetic-LLVM revision for
-that compiler version. Older revisions and their checksums are retained; pin
-one with `distribution` set to its full release-qualified archive URL. See
-[package identities and revisions](docs/distribution-catalogues.md#package-identities-and-revisions).
+An optional fourth numeric component pins a package revision:
+`llvm_version = "23.1.6.2"` selects hermetic-LLVM's `llvm-23.1.6-2` packages
+while configuring compiler version `23.1.6`. Without that component, `23.1.6`
+selects the highest catalogued revision. Older packages and checksums are retained.
+See
+[package versions and identities](docs/distribution-catalogues.md#package-versions-and-identities).
 
 Linux requires libstdc++/libgcc and C runtime headers/libraries from the host or
 sysroot (`dynamic-stdc++` is also supported); macOS uses the Apple SDK's libc++.
@@ -1308,8 +1309,11 @@ rolling releases and Bazel 9.3.0 RCs retain the xz/gzip fallback.
 
 - **`utils/update_distributions.sh`** — invokes `utils/update_distributions.py`
   to refresh [`github.jsonc`](toolchain/distributions/github.jsonc) from LLVM
-  releases and [`linkers.jsonc`](toolchain/distributions/linkers.jsonc) from
-  mold releases. It refreshes the mold version in the Bazel Central Registry
+  releases, [`hermetic_llvm.jsonc`](toolchain/distributions/hermetic_llvm.jsonc)
+  from stable hermetic-LLVM 23+ compiler packages, and
+  [`linkers.jsonc`](toolchain/distributions/linkers.jsonc) from mold releases.
+  Hermetic package revisions retain their complete release URLs; a changed
+  checksum for an existing URL is an error. It refreshes the mold version in the Bazel Central Registry
   and the three newest stable mold releases, preserving previously catalogued
   versions, other linkers, and additional execution platforms. Catalogue
   removals require an explicit change; updates do not prune older entries.

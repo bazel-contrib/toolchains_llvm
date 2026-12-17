@@ -88,6 +88,8 @@ llvm_repo_attrs.update({
                "`latest` in order to find the respective first or latest LLVM version " +
                "supported on the OS/arch. Further, requirements can be provided, e.g. " +
                "`latest:major==23`, `latest:major==23,minor==1`, or `latest:~=23.1.0,!=23.1.2`. " +
+               "An exact fourth numeric component pins the package revision, e.g. " +
+               "23.1.6.2 selects package revision 2 while configuring LLVM 23.1.6. " +
                "Selectors use the pinned catalogue and configured extras, not live release discovery."),
     ),
     "urls": attr.string_list_dict(
@@ -116,7 +118,7 @@ llvm_repo_attrs.update({
                "for the configured LLVM version. Rebuilt packages with identical " +
                "filenames require the full URL, including their package revision. " +
                "'auto' selects by execution platform and LLVM version, preferring " +
-               "the highest revision within an explicitly named package family."),
+               "the highest fourth-component package version in the same release/filename family."),
     ),
     "llvm_mirror": attr.string(
         doc = "Base URL for an LLVM release mirror." +

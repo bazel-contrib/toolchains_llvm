@@ -20,7 +20,7 @@ Each input is a JSONC file with a flat object whose keys are either:
   * the reserved `_meta` key, holding configuration that is not itself a
     distribution entry (URL templates, archive layout and requirements);
   * an archive identity (filename or release-qualified URL/path) mapping to its
-    SHA-256, or to a descriptor containing `sha256` and `package_revision`.
+    SHA-256.
 
 Schema:
 
@@ -36,12 +36,10 @@ Schema:
           "": "<url-template>",
           // Explicit per-version override (rare).
           "<version>": "<url-template>"
-        },
-        // Optional package-family name for numeric packaging revisions.
-        "package_name": "<package-family>"
+        }
       },
       "<tarball-basename>": "<sha256>",
-      "<release-qualified-url>": {"sha256": "<sha256>", "package_revision": 2},
+      "<release-qualified-url>": "<sha256>",
       ...
     }
 
@@ -181,16 +179,68 @@ def distribution_basename(distribution):
     """Return the download filename; callers retain the original key as identity."""
     return distribution.split("?", 1)[0].split("#", 1)[0].split("/")[-1].split("\\")[-1].replace("%2B", "+")
 
-def archive_version(basename):
-    """Read the first version segment, including conventional LLVM RC suffixes."""
-    parts = distribution_basename(basename).split("-")
+def compiler_version(version):
+    """Drop an optional fourth numeric package component, retaining LLVM RCs."""
+    if not version:
+        return version
+    release = version.split("-", 1)[0].split("+", 1)[0]
+    parts = release.split(".")
+    if len(parts) <= 3:
+        return version
+    if len(parts) != 4 or not all([part.isdigit() for part in parts]):
+        fail("LLVM package versions accept at most four numeric release components: '{}'".format(version))
+    return ".".join(parts[:3]) + version[len(release):]
+
+def _name_version(name):
+    parts = name.split("-")
     for index, part in enumerate(parts):
-        if part and part[0].isdigit():
+        components = part.split(".")
+        if len(components) in [3, 4] and all([component.isdigit() for component in components]):
             version = part
+            token = part
+            if len(components) == 3 and index + 1 < len(parts) and parts[index + 1].isdigit():
+                version += "." + parts[index + 1]
+                token += "-" + parts[index + 1]
+                index += 1
             if index + 1 < len(parts) and parts[index + 1].startswith("rc") and parts[index + 1][2:].isdigit():
                 version += "-" + parts[index + 1]
-            return version
-    fail("No LLVM version in archive '{}'; set _meta.version explicitly".format(basename))
+                token += "-" + parts[index + 1]
+            return version, token
+    return None, None
+
+def archive_versions(distribution, version = None):
+    """Keep the package version/identity separate from the LLVM compiler version.
+
+    A matching release directory can carry the fourth component when the
+    provider omits it from the filename (e.g. llvm-23.1.6-2). URL lookup always
+    retains the actual upstream spelling, not a fabricated archive filename.
+    """
+    basename = distribution_basename(distribution)
+    file_version, file_token = _name_version(basename)
+    package = version or file_version
+    if not package:
+        fail("No LLVM version in archive '{}'; set _meta.version explicitly".format(distribution))
+    llvm = compiler_version(package)
+    path = distribution.replace("\\", "/").split("/")
+    family = list(path)
+    if file_token:
+        family[-1] = family[-1].replace(file_token, "{version}")
+    if len(path) > 1:
+        directory_version, directory_token = _name_version(path[-2])
+        if directory_version and compiler_version(directory_version) == llvm:
+            family[-2] = family[-2].replace(directory_token, "{version}")
+
+            # An explicitly configured fourth component is authoritative.
+            if package == llvm:
+                package = directory_version
+    return struct(llvm = llvm, package = package, family = "/".join(family), filename = basename.replace(file_token, llvm) if file_token else basename)
+
+def archive_version(distribution):
+    """Read the compiler version, excluding an optional package revision."""
+    version, _ = _name_version(distribution_basename(distribution))
+    if not version:
+        fail("No LLVM version in archive '{}'; set _meta.version explicitly".format(distribution))
+    return compiler_version(version)
 
 def load_distribution_files(rctx, srcs, with_metadata = False):
     """Load and merge distribution JSONC files in declaration order.
@@ -226,19 +276,12 @@ def load_distribution_files(rctx, srcs, with_metadata = False):
         for key, value in data.items():
             if key == _META_KEY:
                 continue
-            entry_meta = meta
-            if type(value) == "dict":
-                if any([field not in ["sha256", "package_revision"] for field in value]):
-                    fail("catalogue archive descriptors accept only sha256 and package_revision")
-                if type(value.get("sha256")) != "string" or not value["sha256"]:
-                    fail("catalogue archive descriptor requires a SHA-256 string")
-                if "package_revision" in value:
-                    entry_meta = dict(meta, package_revision = value["package_revision"])
-                value = value["sha256"]
+            if type(value) != "string":
+                fail("catalogue archive checksums must be strings")
             distributions[key] = value
-            version = meta["version"] if "version" in meta else archive_version(key)
+            version = compiler_version(meta["version"]) if "version" in meta else archive_version(key)
             basename = distribution_basename(key)
-            metadata = catalogue_metadata(entry_meta, basename, version)
+            metadata = catalogue_metadata(meta, basename, version)
             if metadata:
                 distribution_metadata[key] = metadata
             template = file_overrides.get(version, file_default)

@@ -1,10 +1,8 @@
 # Distribution catalogue profiles
 
-`extra_llvm_distribution_files` accepts JSON/JSONC catalogues. Existing checksum
-entries remain `"archive-name": "sha256"`; optional `_meta` fields describe all
-entries in that file. Rebuilt packages can also use a release-qualified URL as
-the key and a descriptor containing `sha256` and `package_revision` as its value.
-Existing catalogues require no changes.
+`extra_llvm_distribution_files` accepts JSON/JSONC catalogues. Checksum entries
+remain `"archive-name-or-URL": "sha256"`; optional `_meta` fields describe all
+entries in that file. Existing catalogs require no changes.
 
 ```jsonc
 {
@@ -27,9 +25,7 @@ Existing catalogues require no changes.
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `base_url`                         | Existing default (`""`) or per-version URL templates; `{version}` is expanded before appending the filename.                                                                                                                                |
 | `platforms`                        | Execution OS/architecture keys mapped to exact archive filename templates using `{version}`. No wildcard/prefix matching. Every entry must match at least one template. Explicit mappings take precedence over conventional-name discovery. |
-| `version`                          | Optional explicit LLVM version for archives whose names do not contain it. Otherwise the first numeric hyphen-separated segment supplies the version, including a following LLVM-style `rcN` segment.                                       |
-| `package_name`                     | Optional nonempty package-family name. Revision numbers are compared only within the same explicitly named family and compiler version/platform.                                                                                            |
-| `package_revision`                 | Optional nonnegative integer packaging revision; requires `package_name`. A per-entry descriptor can override the header's revision. This is not an LLVM prerelease/version suffix.                                                         |
+| `version`                          | Optional explicit LLVM/package version for archives whose names do not contain it. A fourth numeric component pins the package revision; compiler configuration uses the first three components, preserving LLVM RC suffixes.               |
 | `strip_prefix`                     | Directory to strip during extraction; `""` means the archive already has `bin/` and `lib/` at its root. Omission preserves conventional prefix inference.                                                                                   |
 | `target_runtimes`                  | Target OS/architecture keys mapped to exact archive filename templates using `{version}`. References checksum entries in the enabled catalogue data, with matching LLVM versions and platform metadata.                                     |
 | `requirements`                     | Compiler/profile constraints, checked regardless of which target runtime root is selected.                                                                                                                                                  |
@@ -45,63 +41,65 @@ earlier URL and metadata. A later nonempty profile replaces the earlier profile.
 Inline checksum overrides also retain a matching file's metadata. Custom names
 need explicit `platforms` mappings for automatic `first`/`latest` selection.
 
-## Package identities and revisions
+## Package versions and identities
 
-A filename is not a unique package identity. For example, hermetic-LLVM's
-`llvm-23.1.6-1` and `llvm-23.1.6-2` releases both contain an archive named
-`llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst`, but with different bytes
-and checksums. The release directory must not be discarded or the old hash
-replaced when a new revision appears.
+An optional fourth numeric component identifies a package revision independently
+of the LLVM compiler version. For example, hermetic-LLVM's `llvm-23.1.6-2`
+release is package version `23.1.6.2`, containing compiler version `23.1.6`.
 
-Use full release-qualified URLs to retain both identities:
+- `llvm_version = "23.1.6"` selects the highest cataloged package revision for
+  that compiler and execution platform.
+- `llvm_version = "23.1.6.2"` pins revision 2 across the supported execution
+  platforms. Only `23.1.6` is used for compiler configuration and runtime
+  compatibility.
+- `first`/`latest` and their requirements compare LLVM compiler versions,
+  then choose the highest package revision for the selected version.
+  Use an exact four-component pin to require a particular revision.
+- Numeric revision 10 sorts after 9. Package revisions do not make a stable
+  compiler an LLVM prerelease; ordinary LLVM RC handling is unchanged.
+
+The package version comes from the archive name or a matching versioned release
+directory. Both dotted `23.1.6.2` and upstream's `23.1.6-2` spelling are
+recognized there. The latter is normalized for package selection, not treated
+as a SemVer prerelease. Compiler versions and their RC suffixes remain separate.
+
+A filename alone is not a unique package identity. The `llvm-23.1.6-1` and
+`llvm-23.1.6-2` releases contain identically named archives with different
+bytes. Keep the full release-qualified URL as the checksum key:
 
 ```jsonc
 {
   "_meta": {
-    "package_name": "hermetic-llvm",
     "platforms": {
       "linux-x86_64": "llvm-toolchain-minimal-{version}-linux-amd64-musl.tar.zst",
     },
     "strip_prefix": "",
   },
-  "https://github.com/hermeticbuild/hermetic-llvm/releases/download/llvm-23.1.6-1/llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst": {
-    "sha256": "<revision-1-sha256>",
-    "package_revision": 1,
-  },
-  "https://github.com/hermeticbuild/hermetic-llvm/releases/download/llvm-23.1.6-2/llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst": {
-    "sha256": "<revision-2-sha256>",
-    "package_revision": 2,
-  },
+  "https://github.com/hermeticbuild/hermetic-llvm/releases/download/llvm-23.1.6-1/llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst": "<revision-1-sha256>",
+  "https://github.com/hermeticbuild/hermetic-llvm/releases/download/llvm-23.1.6-2/llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst": "<revision-2-sha256>",
 }
 ```
 
-The compiler version remains `23.1.6`. Automatic exact-version and
-`first`/`latest` compiler selection prefer the highest numeric package revision
-within that family and execution platform; revision 10 sorts after revision 9.
-Unrelated families or equally ranked alternatives remain ambiguous rather than
-silently overwriting one another. URL/path keys remain distinct throughout
-selection, URL lookup, checksum lookup and recorded distribution metadata.
-For these entries, `platforms` matches the actual archive filename, while a
-`base_url` template is ignored because the key already supplies the URL.
+The ordinary filename-to-checksum schema is unchanged: there are no separate
+revision fields or archive descriptors. A release-qualified URL is used verbatim
+for downloads; `platforms` matches the physical filename using the compiler
+version. Both older package identities and their checksums remain available.
 
-Pin an older package with the existing `distribution` attribute, using its
-complete URL together with its compiler version:
+Revisions are compared only within the same release/filename family, after
+matching the compiler version and execution platform. Different providers or
+package-name prefixes and equally ranked alternatives remain ambiguous.
+The existing `distribution` setting can still pin a complete archive URL;
+unlike a four-component version pin, such a URL pin selects one execution
+platform.
 
-```starlark
-llvm.toolchain(
-    name = "llvm_toolchain",
-    llvm_version = "23.1.6",
-    distribution = "https://github.com/hermeticbuild/hermetic-llvm/releases/download/llvm-23.1.6-1/llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst",
-    extra_llvm_distribution_files = ["@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc"],
-    use_builtin_llvm_distributions = False,
-    stdlib = {"linux-x86_64": "stdc++"},
-)
-```
+Selection uses the catalog pinned by the project's toolchains_llvm dependency
+and configured extras, never a live release query. Upgrading the catalog makes
+new revisions available; an existing four-component pin remains unchanged.
 
-That pin names a Linux x86_64 executable archive and is not portable to a
-different execution platform. A bare filename no longer identifies a particular
-hermetic-LLVM rebuild; use the full URL. The original filename-to-checksum format
-continues to work for unambiguous conventional distributions.
+Each full archive identity has a fixed SHA-256. New revisions get new identities;
+they do not replace an old entry's checksum. The updater rejects a changed hash
+for an existing hermetic release URL. If upstream replaces an archive in place,
+downloads fail checksum verification instead of silently accepting new bytes.
 
 Metadata is recorded alongside the extracted compiler and follows shared-archive
 feature overrides. Requirements are checked against the selected variant's
@@ -220,10 +218,12 @@ was configured. Match the compiler and instrumented runtime LLVM versions.
 ## hermetic-llvm packages
 
 The opt-in `@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc`
-catalogue provides LLVM 23.1.2 (`llvm-23.1.2-2`) and 23.1.6 (`llvm-23.1.6-1`)
-Linux/macOS packages for x86_64 and AArch64. Exact pins retain their release's
-checksums; `latest:major==23` selects 23.1.6. It is not merged into the default
-catalogue and is currently curated separately from the official LLVM updater.
+catalog provides stable LLVM 23+ Linux/macOS packages for x86_64 and AArch64.
+It is not merged into the default catalog. `utils/update_distributions.sh`
+discovers upstream package revisions and compiler versions, requires GitHub
+SHA-256 asset digests, and retains existing entries. It refuses to replace a
+recorded checksum if an existing release URL changes. Unsupported platforms,
+resource-only archives, draft releases and prereleases are not added.
 
 The packages contain a multicall LLVM executable and Clang resource headers,
 not libc++, compiler-rt, sanitizer runtimes, or an Apple LTO plugin. Linux support

@@ -15,7 +15,66 @@ def release(version, digest="a" * 64):
     ]}
 
 
+def hermetic_release(version, revision, digest="a" * 64):
+    tag = "llvm-" + version + (f"-{revision}" if revision is not None else "")
+    names = [f"llvm-toolchain-minimal-{version}-{platform}.tar.zst" for platform in [
+        "darwin-amd64", "darwin-arm64", "linux-amd64-musl", "linux-arm64-musl",
+    ]]
+    return {"tag_name": tag, "draft": False, "prerelease": False, "assets": [
+        {"name": name, "digest": "sha256:" + digest,
+         "browser_download_url": f"https://github.com/hermeticbuild/hermetic-llvm/releases/download/{tag}/{name}"}
+        for name in names
+    ]}
+
+
 class UpdateTest(unittest.TestCase):
+    def test_hermetic_revisions_retain_distinct_full_identities(self):
+        old = hermetic_release("23.1.6", 9, "a" * 64)
+        new = hermetic_release("23.1.6", 10, "b" * 64)
+        existing = update.collect_hermetic_catalogue([old], {"_meta": {"strip_prefix": ""}})
+        original = copy.deepcopy(existing)
+        catalogue = update.collect_hermetic_catalogue([new], existing)
+        self.assertEqual(existing, original)
+        self.assertEqual(len(catalogue) - 1, 8)
+        for asset in old["assets"]:
+            self.assertEqual(catalogue[asset["browser_download_url"]], "a" * 64)
+        for asset in new["assets"]:
+            self.assertEqual(catalogue[asset["browser_download_url"]], "b" * 64)
+        self.assertEqual(catalogue["_meta"], original["_meta"])
+        self.assertEqual(catalogue, update.collect_hermetic_catalogue([new, old], existing))
+        self.assertEqual(catalogue, update.collect_hermetic_catalogue([old, new], catalogue))
+
+    def test_hermetic_checksums_are_required_and_immutable(self):
+        good = hermetic_release("23.1.6", 1)
+        existing = update.collect_hermetic_catalogue([good], {"_meta": {}})
+        for digest in ["", "not-a-sha"]:
+            with self.assertRaisesRegex(RuntimeError, "lacks a GitHub SHA-256"):
+                update.collect_hermetic_catalogue([hermetic_release("23.1.6", 2, digest)], existing)
+        with self.assertRaisesRegex(RuntimeError, "checksum changed"):
+            update.collect_hermetic_catalogue([hermetic_release("23.1.6", 1, "b" * 64)], existing)
+
+    def test_hermetic_selects_supported_stable_compiler_assets(self):
+        stable = hermetic_release("23.1.8", 1)
+        legacy = hermetic_release("23.1.6", None)
+        draft = dict(hermetic_release("23.1.8", 2), draft=True)
+        prerelease = dict(hermetic_release("23.1.8", 3), prerelease=True)
+        older_major = hermetic_release("22.1.8", 5)
+        unsupported = hermetic_release("23.1.8", 4)
+        for asset in unsupported["assets"]:
+            asset["name"] = asset["name"].replace(".tar.zst", "-resource-dir.tar.zst")
+        catalogue = update.collect_hermetic_catalogue(
+            [stable, legacy, draft, prerelease, older_major, unsupported, {"tag_name": "0.9.0"}], {"_meta": {}},
+        )
+        self.assertEqual(len(catalogue) - 1, 8)
+        self.assertEqual(
+            set(catalogue) - {"_meta"},
+            {asset["browser_download_url"] for release in [stable, legacy] for asset in release["assets"]},
+        )
+        self.assertEqual(
+            update.render_hermetic_jsonc(catalogue),
+            update.render_hermetic_jsonc(update.collect_hermetic_catalogue([legacy, stable], catalogue)),
+        )
+
     def test_llvm_catalogue_keeps_all_compressions_and_checksums(self):
         expected = {
             "LLVM-23.1.2-Linux-X64.tar." + suffix: format(index, "064x")

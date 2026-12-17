@@ -12,14 +12,13 @@
 """Release-qualified identities must survive catalog loading and selection."""
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
-load(":distributions_repo.bzl", "archive_version", "load_distribution_files")
-load(":llvm_distributions.bzl", "testing")
+load(":distributions_repo.bzl", "archive_version", "archive_versions", "compiler_version", "load_distribution_files")
+load(":llvm_distributions.bzl", "required_llvm_version_rctx", "testing")
 
 _ARCHIVE = "llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst"
 _OLD = "https://example.test/releases/llvm-23.1.6-9/" + _ARCHIVE
 _NEW = "https://example.test/releases/llvm-23.1.6-10/" + _ARCHIVE
 _META = {
-    "package_name": "test-llvm",
     "platforms": {"linux-x86_64": "llvm-toolchain-minimal-{version}-linux-amd64-musl.tar.zst"},
     "strip_prefix": "",
     "runtime_requirements": {"features": ["-asan"]},
@@ -29,7 +28,7 @@ _META = {
 _HOST = struct(os = "linux", arch = "x86_64", dist = struct(name = "linux", version = ""))
 
 def _data(reverse = False):
-    entries = [(_OLD, {"sha256": "1" * 64, "package_revision": 9}), (_NEW, {"sha256": "2" * 64, "package_revision": 10})]
+    entries = [(_OLD, "1" * 64), (_NEW, "2" * 64)]
     return dict(reversed(entries) if reverse else entries, _meta = _META)
 
 def _rctx(data, distribution = "auto", llvm_version = "23.1.6", sha256 = ""):
@@ -71,28 +70,41 @@ def _identity_test_impl(ctx):
             asserts.equals(env, digest, entries[identity].sha256)
             asserts.equals(env, identity, entries[identity].distribution)
             asserts.equals(env, identity, entries[identity].metadata["distribution"])
-            asserts.equals(env, revision, entries[identity].metadata["package_revision"])
+            asserts.equals(env, "23.1.6." + str(revision), entries[identity].package_version)
             asserts.equals(env, _META["runtime_requirements"], entries[identity].metadata["runtime_requirements"])
+    return unittest.end(env)
+
+def _parsing_test_impl(ctx):
+    env = unittest.begin(ctx)
+    for identity, package, llvm in [
+        (_NEW, "23.1.6.10", "23.1.6"),
+        ("LLVM-23.1.6.10-Linux-X64.tar.xz", "23.1.6.10", "23.1.6"),
+        ("LLVM-23.1.6-10-Linux-X64.tar.xz", "23.1.6.10", "23.1.6"),
+        ("clang+llvm-23.1.0-rc2-x86_64-linux-gnu.tar.xz", "23.1.0-rc2", "23.1.0-rc2"),
+        ("LLVM-23.1.0.2-rc1-Linux-X64.tar.xz", "23.1.0.2-rc1", "23.1.0-rc1"),
+        ("https://example.test/llvm-99.1.0-9/" + _ARCHIVE, "23.1.6", "23.1.6"),
+    ]:
+        parsed = archive_versions(identity)
+        asserts.equals(env, package, parsed.package)
+        asserts.equals(env, llvm, parsed.llvm)
+        asserts.equals(env, llvm, compiler_version(package))
     return unittest.end(env)
 
 def _selection_test_impl(ctx):
     env = unittest.begin(ctx)
     for reverse in [False, True]:
         data = _data(reverse)
-        conventional = "LLVM-23.1.6-Linux-X64.tar.xz"
-        conventional_data = {
-            identity.replace(_ARCHIVE, conventional): descriptor
-            for identity, descriptor in data.items()
-            if identity != "_meta"
-        }
-        conventional_data["_meta"] = {"package_name": "test-llvm"}
-        for catalogue, expected in [(data, _NEW), (conventional_data, _NEW.replace(_ARCHIVE, conventional))]:
+        conventional_data = {"LLVM-23.1.6.9-Linux-X64.tar.xz": "1" * 64, "LLVM-23.1.6.10-Linux-X64.tar.xz": "2" * 64}
+        for catalogue, expected in [(data, _NEW), (conventional_data, "LLVM-23.1.6.10-Linux-X64.tar.xz")]:
             entries, _ = _entries(catalogue)
-            for selector in ["23.1.6", "latest", "first:major==23"]:
+            for selector in ["23.1.6", "23.1.6.10", "latest", "first:major==23", "latest:>=23.1.6,<23.1.7"]:
                 version, identity, error = testing.required_llvm_release_name(version_or_requirements = selector, all_llvm_distributions = entries, host_info = _HOST, bazel_version = "9.3.3")
                 asserts.equals(env, None, error)
                 asserts.equals(env, "23.1.6", version, "package revisions are not LLVM prereleases")
                 asserts.equals(env, expected, identity, "revision 10 must outrank 9 numerically")
+            _, identity, error = testing.required_llvm_release_name(version_or_requirements = "23.1.6.9", all_llvm_distributions = entries, host_info = _HOST, bazel_version = "9.3.3")
+            asserts.equals(env, None, error)
+            asserts.equals(env, _OLD if catalogue == data else "LLVM-23.1.6.9-Linux-X64.tar.xz", identity)
     return unittest.end(env)
 
 def _pin_test_impl(ctx):
@@ -104,16 +116,22 @@ def _pin_test_impl(ctx):
             asserts.equals(env, digest, sha)
             asserts.equals(env, "", strip_prefix)
             asserts.equals(env, identity, metadata["distribution"])
+        package = "23.1.6.9" if identity == _OLD else "23.1.6.10"
+        asserts.equals(env, "23.1.6", required_llvm_version_rctx(_rctx(_data(), llvm_version = package)), "compiler configuration must not receive the package revision")
+        urls, sha, _, metadata = testing.distribution_urls(_rctx(_data(), llvm_version = package), bazel_version = "9.3.3")
+        asserts.equals(env, [identity], urls)
+        asserts.equals(env, digest, sha)
+        asserts.equals(env, package, metadata["package_version"])
     urls, sha, _, metadata = testing.distribution_urls(_rctx(_data()), bazel_version = "9.3.3")
     asserts.equals(env, [_NEW], urls)
     asserts.equals(env, "2" * 64, sha)
-    asserts.equals(env, 10, metadata["package_revision"])
+    asserts.equals(env, "23.1.6.10", metadata["package_version"])
     return unittest.end(env)
 
 def _collision_test_impl(ctx):
     env = unittest.begin(ctx)
     for data in [
-        dict({_OLD: "1" * 64, _NEW: "2" * 64}, _meta = {key: value for key, value in _META.items() if key != "package_name"}),
+        dict({_OLD: "1" * 64, _OLD + "?other": "2" * 64}, _meta = _META),
         {_OLD: "1" * 64, _NEW: "2" * 64},
     ]:
         entries, _ = _entries(data)
@@ -128,6 +146,8 @@ def _collision_test_impl(ctx):
     conventional = "LLVM-23.1.6-Linux-X64.tar.xz"
     for first in [conventional, "https://first.test/" + conventional]:
         entries, _ = _entries({first: "1" * 64, "https://second.test/" + conventional: "2" * 64})
+        for identity, info in entries.items():
+            asserts.equals(env, identity, info.metadata["distribution"], "profiles are optional; archive identity is not")
         identity, error = testing.find_llvm_basename_or_error("23.1.6", entries, _HOST, bazel_version = "9.3.3")
         asserts.equals(env, None, identity)
         asserts.true(env, "Multiple configurations" in error)
@@ -135,20 +155,19 @@ def _collision_test_impl(ctx):
 
 def _families_test_impl(ctx):
     env = unittest.begin(ctx)
-    entries, _ = _entries(_data())
-    other = "https://another.test/release/" + _ARCHIVE
-    entries[other] = struct(version_string = "23.1.6", metadata = dict(_META, platforms = ["linux-x86_64"], package_name = "another-llvm", package_revision = 99))
-    identity, error = testing.find_llvm_basename_or_error("23.1.6", entries, _HOST, bazel_version = "9.3.3")
-    asserts.equals(env, None, identity)
-    asserts.true(env, "Multiple configurations" in error, "revision numbers from unrelated providers are not comparable")
+    for other in [_NEW.replace("example.test", "another.test"), _NEW.replace("/llvm-23.", "/other-23.")]:
+        entries, _ = _entries(dict({_OLD: "1" * 64, other: "2" * 64}, _meta = _META))
+        identity, error = testing.find_llvm_basename_or_error("23.1.6", entries, _HOST, bazel_version = "9.3.3")
+        asserts.equals(env, None, identity)
+        asserts.true(env, "Multiple configurations" in error, "revision numbers from unrelated providers are not comparable")
     return unittest.end(env)
 
 def _invalid_impl(ctx):
     data = json.decode(ctx.attr.catalogue)
-    testing.distribution_urls(_rctx(data, distribution = ctx.attr.distribution, sha256 = ctx.attr.sha256))
+    testing.distribution_urls(_rctx(data, distribution = ctx.attr.distribution, llvm_version = ctx.attr.version, sha256 = ctx.attr.sha256), bazel_version = "9.3.3")
     return []
 
-_invalid = rule(implementation = _invalid_impl, attrs = {"catalogue": attr.string(), "distribution": attr.string(default = _OLD), "sha256": attr.string()})
+_invalid = rule(implementation = _invalid_impl, attrs = {"catalogue": attr.string(), "distribution": attr.string(default = _OLD), "version": attr.string(default = "23.1.6"), "sha256": attr.string()})
 
 def _failure_impl(ctx):
     env = analysistest.begin(ctx)
@@ -161,25 +180,24 @@ _selection_test = unittest.make(_selection_test_impl)
 _pin_test = unittest.make(_pin_test_impl)
 _collision_test = unittest.make(_collision_test_impl)
 _families_test = unittest.make(_families_test_impl)
+_parsing_test = unittest.make(_parsing_test_impl)
 
 def package_identity_test_suite(name):
     """Preserve all revisions, rank numerically, and pin exact package identities."""
-    unittest.suite(name + "_unit", _identity_test, _selection_test, _pin_test, _collision_test, _families_test)
+    unittest.suite(name + "_unit", _identity_test, _parsing_test, _selection_test, _pin_test, _collision_test, _families_test)
     tests = [name + "_unit"]
-    for case, meta, descriptor, identity, sha256, message in [
-        ("negative_revision", _META, {"sha256": "1" * 64, "package_revision": -1}, _OLD, "", "nonnegative integer"),
-        ("string_revision", _META, {"sha256": "1" * 64, "package_revision": "1"}, _OLD, "", "nonnegative integer"),
-        ("boolean_revision", _META, {"sha256": "1" * 64, "package_revision": True}, _OLD, "", "nonnegative integer"),
-        ("missing_family", {}, {"sha256": "1" * 64, "package_revision": 1}, _OLD, "", "requires package_name"),
-        ("empty_family", dict(_META, package_name = ""), {"sha256": "1" * 64, "package_revision": 1}, _OLD, "", "nonempty string"),
-        ("missing_sha", _META, {"package_revision": 1}, _OLD, "", "requires a SHA-256 string"),
-        ("unknown_field", _META, {"sha256": "1" * 64, "typo": 1}, _OLD, "", "only sha256 and package_revision"),
-        ("wrong_sha", _META, {"sha256": "1" * 64, "package_revision": 1}, _OLD, "2" * 64, "different SHA"),
-        ("unqualified_pin", _META, {"sha256": "1" * 64, "package_revision": 1}, _ARCHIVE, "", "complete catalogue identity"),
+    for case, descriptor, identity, version, sha256, message in [
+        ("too_many_components", "1" * 64, "auto", "23.1.6.2.1", "", "at most four numeric"),
+        ("bad_component", "1" * 64, "auto", "23.1.6.no", "", "at most four numeric"),
+        ("missing_revision", "1" * 64, "auto", "23.1.6.8", "", "No matching config"),
+        ("mismatched_pin", "1" * 64, _OLD, "23.1.6.10", "", "does not match requested"),
+        ("wrong_sha", "1" * 64, _OLD, "23.1.6", "2" * 64, "different SHA"),
+        ("unqualified_pin", "1" * 64, _ARCHIVE, "23.1.6", "", "complete catalogue identity"),
+        ("checksum_type", {}, "auto", "23.1.6", "", "checksums must be strings"),
     ]:
         subject = name + "_" + case + "_subject"
         test = name + "_" + case + "_test"
-        _invalid(name = subject, catalogue = json.encode(dict({_OLD: descriptor}, _meta = meta)), distribution = identity, sha256 = sha256, tags = ["manual"])
+        _invalid(name = subject, catalogue = json.encode(dict({_OLD: descriptor}, _meta = _META)), distribution = identity, version = version, sha256 = sha256, tags = ["manual"])
         _failure_test(name = test, target_under_test = subject, message = message)
         tests.append(test)
     native.test_suite(name = name, tests = tests)
