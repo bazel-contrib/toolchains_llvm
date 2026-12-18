@@ -83,8 +83,8 @@ In an existing project, keep your C/C++ targets and use the usual `bazel build
 //...` or `bazel test //...` commands after configuring and registering the
 toolchain.
 
-See the [release notes](https://github.com/bazel-contrib/toolchains_llvm/releases)
-for WORKSPACE installation, the [changelog](CHANGELOG.md) for feature availability,
+Installation uses Bzlmod; legacy WORKSPACE setup is no longer supported.
+See the [changelog](CHANGELOG.md) for feature availability,
 and [rules.bzl](toolchain/rules.bzl) for configuration attributes. To use your own
 LLVM installation or archives, see [Bring Your Own LLVM](#bring-your-own-llvm).
 
@@ -192,6 +192,8 @@ unpack LLVM's large-window zstd archives.
 On macOS, LLVM 23.1.0 to 23.1.2 require a linker override such as
 `linker = {"darwin-aarch64": "auto"}` with current SDKs. Their bundled linker
 is fixed in LLVM 23.1.3.
+Older bundled linkers can also reject newer SDK architectures (for example,
+LLVM 19 with SDK 27.3); select `auto` for native builds in that case.
 
 Set `use_builtin_llvm_distributions = False` only when the bundled distribution
 table must be ignored completely. It removes all bundled checksums and URLs
@@ -289,19 +291,19 @@ Without a separate target runtime root, the supplied runtime profile rejects
 sanitizer features because it provides no sanitizer runtimes. A compatible root
 supplied through `target_toolchain_roots` can provide libc++ and runtime libraries
 instead; the caller must supply the complete matching runtime stack.
-Its zstd archives work with the tested Bazel 7/9 versions. Official
+Its zstd archives work with the tested Bazel 8/9 versions. Official
 LLVM archives retain the Bazel-version-dependent compression selection described
 above.
 
 For complete control over the archive selected for each execution platform,
 use the lower-level `urls`, `sha256`, and `strip_prefix` attributes instead.
 
-The following `WORKSPACE` snippet shows how to add a specific version for a specific target before
+The following module-extension snippet shows how to add an archive for a specific host before
 the version was added to the bundled distribution data under
 [`toolchain/distributions/`](toolchain/distributions).
 
 ```starlark
-llvm_toolchain(
+llvm.toolchain(
     name = "llvm_toolchain",
     llvm_version = "19.1.6",
     sha256 = {"linux-x86_64": "d55dcbb309de7ade4e3073ec3ac3fac4d3ff236d54df3c4de04464fe68bec531"},
@@ -531,9 +533,6 @@ does not inherit the configured LLVM version or options. Resolution fails if no
 compatible toolchain is available. Register `@llvm_toolchain//:all` rather than
 specific toolchain labels, which will not exist on excluded platforms.
 
-For WORKSPACE, set the same attribute on `llvm_toolchain` and use its generated
-`llvm_register_toolchains` macro.
-
 ### Feature-based toolchain overrides
 
 Keep one toolchain name and use its ordinary configuration as the fallback.
@@ -632,11 +631,6 @@ inputs consistent; registration may fetch distributions used by multiple variant
 Convenience targets such as `@llvm_toolchain//:clang-format` retain the fallback's
 distribution.
 
-For WORKSPACE, pass `feature_overrides = [llvm_feature_override(features = [...],
-...)]` to `llvm_toolchain`; load both functions from `//toolchain:rules.bzl` in
-the toolchains_llvm repository and register through its `llvm_register_toolchains`
-macro or `@llvm_toolchain//:all`.
-
 ### Bring Your Own LLVM
 
 The following mechanisms are available for using an LLVM toolchain:
@@ -654,12 +648,11 @@ The following mechanisms are available for using an LLVM toolchain:
    the archive is downloaded and extracted as a separate repository with the
    suffix `_llvm`.
 3. You can also specify your own bazel package paths or local absolute paths
-   for each host os-arch pair through the `toolchain_roots` attribute (without
-   bzlmod) or the `toolchain_root` module extension tags (with bzlmod). Note
+   for each host os-arch pair through `llvm.toolchain_root` extension tags. Note
    that the keys here are different and less granular than the keys in the `urls`
    attribute. When using a bazel package path, each of the values is typically
-   a package in the user's workspace or configured through `local_repository` or
-   `http_archive`; the BUILD file of the package should be similar to
+   a package in the user's module or a repository declared with `use_repo_rule`
+   (`local_repository` or `http_archive`); the BUILD file should be similar to
    `@toolchains_llvm//toolchain:BUILD.llvm_repo`. If using only
    `http_archive`, maybe consider using the `urls` attribute instead to get more
    flexibility if you need.
@@ -667,13 +660,12 @@ The following mechanisms are available for using an LLVM toolchain:
    docker based sandboxed builds or remote execution builds. Such builds will
    need a single distribution version specified through the `distribution`
    attribute, or URLs specified through the `urls` attribute with an empty key, or
-   a toolchain root specified through the `toolchain_roots` attribute with an
-   empty key.
+   a `llvm.toolchain_root` tag with an empty `targets` list.
 
 ### Sysroots
 
-A sysroot can be specified through the `sysroot` attribute (without bzlmod) or
-the `sysroot` module extension tag (with bzlmod). This can be either a path on
+A sysroot can be specified through the `llvm.sysroot` module extension tag.
+This can be either a path on
 the user's system, or a bazel `filegroup` like label. One way to create a
 sysroot is to use `docker export` to get a single archive of the entire
 filesystem for the image you want. Another way is to use the build scripts
@@ -682,9 +674,16 @@ project](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/linux/sysroo
 
 ### Cross-compilation
 
-The toolchain supports cross-compilation if you bring your own sysroot. When
-cross-compiling, we link against the libstdc++ from the sysroot
-(single-platform build behavior is to link against libc++ bundled with LLVM).
+For an experimental, opt-in macOS arm64 SDK and Darwin-on-Linux execution example,
+see [Darwin cross-compilation and execution](docs/darwin-linux.md). It combines
+this toolchain with `apple-sdk-gen` and `rules_kido`; neither is required for
+ordinary LLVM use. A generated SDK and a reduced Darwin guest do not replace
+Xcode, Apple's linker, or native validation of all Apple platform features.
+
+The toolchain supports cross-compilation if you bring your own sysroot. Linux
+cross-compilation defaults to libstdc++ from the sysroot unless a separate
+target runtime root supplies the requested library. Darwin targets use SDK
+libc++; the execution host's standard library is not used for the target.
 The following pairs have been tested to work for some hello-world binaries:
 
 - {linux, x86_64} -> {linux, aarch64}
@@ -713,8 +712,7 @@ clang/lld binaries that run (the _exec_ configuration) and the libraries that
 get linked into the produced binaries (the _target_ configuration). When the
 target needs a different distribution than the exec tools (for example a
 target-arch build of libc++ or compiler-rt), specify it separately through the
-`target_toolchain_roots` attribute (without bzlmod) or the
-`target_toolchain_root` module extension tag (with bzlmod). It is the
+`llvm.target_toolchain_root` module extension tag. It is the
 per-target counterpart of `toolchain_roots` / `toolchain_root`, and falls back
 to the exec toolchain root when unset.
 
@@ -1346,6 +1344,13 @@ Trunk or the repository's Prettier launcher for formatting.
 `sha256sum` (Linux, Git Bash) or `shasum` (macOS).
 
 ## Compatibility and migration notes
+
+### 2.0.0: Bzlmod-only installation
+
+WORKSPACE installation and dependency bootstrap are removed. Use `MODULE.bazel`
+and the LLVM extension, including its root/sysroot and feature-override tags.
+Read the [2.0.0 migration guide](docs/migration-2.0.0.md). CI verifies Bazel 8/9
+and a distinct `latest` release; Bazel 7 is no longer tested.
 
 ### 1.13.0: prerelease selection
 

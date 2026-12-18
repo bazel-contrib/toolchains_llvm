@@ -406,10 +406,8 @@ def cc_toolchain_config(
     stdlib_link_flags = []
     stdlib_link_libs = []
 
-    is_darwin_exec_and_target = exec_os == "darwin" and target_os == "darwin"
-
     # Linker flags:
-    if is_darwin_exec_and_target:
+    if target_os == "darwin":
         link_flags.extend([
             "-headerpad_max_install_names",
             "-fobjc-link-runtime",
@@ -431,7 +429,7 @@ def cc_toolchain_config(
     # Pre-installed libtool on macOS has -static as default, but llvm-libtool-darwin needs it
     # explicitly. cc_common.create_link_variables does not automatically add this either if
     # output_file arg to it is None.
-    archive_flags = ["-static"] if is_darwin_exec_and_target else []
+    archive_flags = ["-static"] if target_os == "darwin" else []
 
     # Flags related to C++ standard.
     # The linker has no way of knowing if there are C++ objects; so we
@@ -527,7 +525,7 @@ def cc_toolchain_config(
         # cpp_system_includes / _cxx_isystem). Passing it therefore has no effect
         # and triggers -Wunused-command-line-argument on every object file.
         system_includes.append(toolchain_builtin_include)
-        if is_darwin_exec_and_target:
+        if target_os == "darwin":
             # On macOS, use the SDK's libc++ entirely (headers + linking).
             # Clang's driver would otherwise auto-include the toolchain's
             # bundled libc++ headers (the LLVM version we built), creating an

@@ -229,7 +229,9 @@ def archive_versions(distribution, version = None):
     if not package:
         fail("No LLVM version in archive '{}'; set _meta.version explicitly".format(distribution))
     llvm = compiler_version(package)
-    path = distribution.replace("\\", "/").split("/")
+    url_path = distribution.split("?", 1)[0].split("#", 1)[0]
+    url_suffix = distribution[len(url_path):]
+    path = url_path.replace("\\", "/").split("/")
     family = list(path)
     if file_token:
         family[-1] = family[-1].replace(file_token, "{version}")
@@ -241,7 +243,7 @@ def archive_versions(distribution, version = None):
             # An explicitly configured fourth component is authoritative.
             if package == llvm:
                 package = directory_version
-    return struct(llvm = llvm, package = package, family = archive_stem("/".join(family)), filename = basename.replace(file_token, llvm) if file_token else basename)
+    return struct(llvm = llvm, package = package, family = archive_stem("/".join(family) + url_suffix), filename = basename.replace(file_token, llvm) if file_token else basename)
 
 def archive_version(distribution):
     """Read the compiler version, excluding an optional package revision."""

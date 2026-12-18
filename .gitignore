@@ -1,5 +1,6 @@
 /bazel-*
 /tests/bazel-*
+/tests/*/bazel-*
 /tests/feature_overrides/bazel-*
 /tests/hermetic_llvm/bazel-*
 /tests/msan_catalogue/bazel-*
@@ -9,3 +10,4 @@
 MODULE.bazel.lock
 /.bazelrc.user
 /.trunk/out
+/ci-results/

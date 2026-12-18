@@ -114,13 +114,24 @@ templates may use `{package_version}`, `{llvm_version}` (compiler version),
 `{basename}` and `{distribution}` (complete canonical identity). Local path
 identities remain direct local inputs.
 
-Explicit `urls` pointing at a mirror retain a catalog's requirements and companion
-runtimes only when its checksum identifies the cataloged archive. A complete
-`distribution` identity can disambiguate matching entries and supply the pinned
-checksum. An unverified mirror association is rejected rather than silently
-dropping the catalog's compatibility checks; different bytes require their own
-catalog entry/profile. Recorded metadata retains the canonical identity even
-when the archive is fetched from a mirror.
+Explicit `urls`, or a mirror URL supplied through `distribution`, retain a
+catalog's requirements and companion runtimes when the supplied SHA-256 uniquely
+identifies its archive. Recorded metadata retains the canonical catalog identity;
+the mirror remains the download location. Query strings and fragments are
+preserved verbatim and do not participate in package-version parsing.
+
+A matching host entry in `urls` overrides `distribution`, `llvm_version`,
+`llvm_mirror` and `alternative_llvm_sources`. Both compiler configuration and
+download policy follow that selected archive, not the unused fallback settings.
+A complete catalog URL in `urls` also supplies its pinned checksum and resolves
+otherwise ambiguous checksum matches. Its checksum cannot be changed in place.
+
+For a private URL, a new checksum that matches no catalog entry selects a
+caller-managed archive, even if its filename resembles a cataloged package.
+It does not inherit that package's policies; `llvm_version` remains the compiler
+configuration hint. Add a distinct catalog entry/profile to describe its layout,
+requirements or companion runtimes. A mirror with a cataloged filename but no
+checksum is rejected rather than assigned unverified catalog policies.
 
 Metadata is recorded alongside the extracted compiler and follows shared-archive
 feature overrides. Requirements are checked against the selected variant's

@@ -35,7 +35,7 @@ def _mock_download(downloads, urls, **kwargs):
     downloads.append(struct(urls = urls, sha256 = kwargs["sha256"]))
     return struct(sha256 = kwargs["sha256"])
 
-def _rctx(data, distribution = "auto", llvm_version = "23.1.6", sha256 = "", mirror = "", alternatives = [], urls = {}, files = None, downloads = None):
+def _rctx(data, distribution = "auto", llvm_version = "23.1.6", sha256 = "", mirror = "", alternatives = [], urls = {}, files = None, downloads = None, toolchain_roots = {}):
     files = {} if files == None else files
     downloads = [] if downloads == None else downloads
     return struct(
@@ -49,6 +49,7 @@ def _rctx(data, distribution = "auto", llvm_version = "23.1.6", sha256 = "", mir
             name = "package_identity_test",
             llvm_version = llvm_version,
             llvm_versions = {"": llvm_version},
+            toolchain_roots = toolchain_roots,
             extra_llvm_distribution_files = ["catalogue"],
             extra_llvm_distributions = {},
             use_builtin_llvm_distributions = False,
@@ -56,7 +57,7 @@ def _rctx(data, distribution = "auto", llvm_version = "23.1.6", sha256 = "", mir
             exec_os = "linux",
             exec_arch = "x86_64",
             urls = urls,
-            sha256 = {"": sha256},
+            sha256 = sha256 if type(sha256) == "dict" else {"": sha256},
             strip_prefix = {},
             distribution = distribution,
             llvm_mirror = mirror,
@@ -246,9 +247,8 @@ def _mirror_test_impl(ctx):
             asserts.equals(env, digest, downloads[0].sha256)
             asserts.equals(env, [mirror], downloads[0].urls)
 
-        # A complete identity supplies its checksum even for a mirror whose
-        # endpoint does not contain an identifiable archive filename.
-        metadata, sha = testing.explicit_distribution_metadata(_rctx(_data(), distribution = identity, llvm_version = package), ["https://private.test/download"], "")
+        # Mirror policy follows proven bytes, not the unused distribution hint.
+        metadata, sha = testing.explicit_distribution_metadata(_rctx(_data(), distribution = identity, llvm_version = package), ["https://private.test/download"], digest)
         asserts.equals(env, identity, metadata["distribution"])
         asserts.equals(env, digest, sha)
         metadata, sha = testing.explicit_distribution_metadata(_rctx(_data(), llvm_version = package), ["https://private.test/download"], digest)
@@ -258,6 +258,86 @@ def _mirror_test_impl(ctx):
     metadata, sha = testing.explicit_distribution_metadata(_rctx({}), ["https://private.test/custom-archive.tar.xz"], "3" * 64)
     asserts.equals(env, "3" * 64, sha)
     asserts.equals(env, {"distribution": "https://private.test/custom-archive.tar.xz"}, metadata)
+    return unittest.end(env)
+
+def _signed_url_test_impl(ctx):
+    env = unittest.begin(ctx)
+    plain = archive_versions(_NEW)
+    for suffix in ["?token=ab", "?token=a/b", "#fragment/a", "?token=/llvm-23.1.6-99/fake#part/a", "?token=23.1.6/a#23.1.6/b"]:
+        identity = _NEW + suffix
+        version = archive_versions(identity)
+        asserts.equals(env, "23.1.6.10", version.package)
+        asserts.equals(env, "23.1.6", version.llvm)
+        asserts.equals(env, plain.filename, version.filename)
+        asserts.equals(env, plain.family + suffix, version.family, "URL parameters remain verbatim; only real path versions are normalized")
+        data = dict({identity: "2" * 64}, _meta = _META)
+        urls, sha, _, metadata = testing.distribution_urls(_rctx(data, llvm_version = "23.1.6.10"), bazel_version = "9.3.3")
+        asserts.equals(env, [identity], urls)
+        asserts.equals(env, "2" * 64, sha)
+        asserts.equals(env, identity, metadata["distribution"])
+    return unittest.end(env)
+
+def _distribution_mirror_test_impl(ctx):
+    env = unittest.begin(ctx)
+    mirror = "https://private.test/" + _ARCHIVE + "?token=a/b"
+    data = dict(_data(), _meta = dict(_META, target_runtimes = {"linux-x86_64": _NEW}))
+    data[_NEW.replace("23.1.6", "24.1.0")] = "3" * 64
+    for selection in ["23.1.6", "23.1.6.9", "getenv(PIN, 23.1.6.9)", "latest"]:
+        files = {}
+        downloads = []
+        rctx = _rctx(data, distribution = mirror, llvm_version = selection, sha256 = "1" * 64, files = files, downloads = downloads)
+        asserts.equals(env, "23.1.6", required_llvm_version_rctx(rctx), "configuration follows the mirrored compiler, not the newest unrelated catalogue entry")
+        download_llvm(rctx)
+        metadata = files["distribution_metadata.json"]
+        asserts.equals(env, _OLD, metadata["distribution"], "the canonical catalogue identity survives relocation")
+        asserts.equals(env, "23.1.6.9", metadata["package_version"])
+        asserts.equals(env, _META["runtime_requirements"], metadata["runtime_requirements"])
+        asserts.equals(env, _NEW, metadata["target_runtimes"]["linux-x86_64"]["distribution"])
+        asserts.equals(env, "2" * 64, metadata["target_runtimes"]["linux-x86_64"]["sha256"])
+        asserts.equals(env, [mirror], downloads[0].urls)
+        asserts.equals(env, "1" * 64, downloads[0].sha256)
+    return unittest.end(env)
+
+def _urls_precedence_test_impl(ctx):
+    env = unittest.begin(ctx)
+    for key in ["", "linux-x86_64"]:
+        for identity, fallback, digest, package in [(_OLD, _NEW, "1" * 64, "23.1.6.9"), (_NEW, _OLD, "2" * 64, "23.1.6.10")]:
+            for hint in ["22.1.8", "getenv(PIN, 22.1.8)", "getenv(UNUSED)"]:
+                files = {}
+                downloads = []
+                rctx = _rctx(_data(), distribution = fallback, llvm_version = hint, urls = {key: [identity]}, sha256 = {key: digest}, mirror = "https://unused.test", files = files, downloads = downloads)
+                asserts.equals(env, "23.1.6", required_llvm_version_rctx(rctx), "configuration uses the selected archive, not the overridden hint")
+                download_llvm(rctx)
+                asserts.equals(env, [identity], downloads[0].urls)
+                asserts.equals(env, digest, downloads[0].sha256)
+                metadata = files["distribution_metadata.json"]
+                asserts.equals(env, identity, metadata["distribution"])
+                asserts.equals(env, package, metadata["package_version"])
+                asserts.equals(env, _META["runtime_requirements"], metadata["runtime_requirements"])
+
+    # A checksum-pinned private archive may deliberately differ from every
+    # catalogue entry, even if its filename matches. It owns its configuration.
+    mirror = "https://private.test/" + _ARCHIVE
+    files = {}
+    downloads = []
+    rctx = _rctx(_data(), distribution = _OLD, llvm_version = "getenv(PIN, 23.1.6.999)", urls = {"": [mirror]}, sha256 = "3" * 64, files = files, downloads = downloads)
+    asserts.equals(env, "23.1.6", required_llvm_version_rctx(rctx))
+    download_llvm(rctx)
+    asserts.equals(env, mirror, files["distribution_metadata.json"]["distribution"])
+    asserts.equals(env, "3" * 64, downloads[0].sha256)
+    asserts.equals(env, {}, files["distribution_metadata.json"].get("runtime_requirements", {}))
+
+    # An override for a different host must not affect selection or validate an
+    # unused checksum. Explicit roots bypass archive selection entirely.
+    files = {}
+    downloads = []
+    rctx = _rctx(_data(), distribution = _OLD, llvm_version = "getenv(PIN, 23.1.6.9)", urls = {"darwin-aarch64": [_NEW]}, sha256 = {"darwin-aarch64": "invalid"}, files = files, downloads = downloads)
+    asserts.equals(env, "23.1.6", required_llvm_version_rctx(rctx))
+    download_llvm(rctx)
+    asserts.equals(env, [_OLD], downloads[0].urls)
+    asserts.equals(env, "1" * 64, downloads[0].sha256)
+    rctx = _rctx(_data(), llvm_version = "22.1.8", urls = {"": [_NEW]}, toolchain_roots = {"": "/manual/llvm"})
+    asserts.equals(env, "22.1.8", required_llvm_version_rctx(rctx), "inactive archive URLs must not describe manual roots")
     return unittest.end(env)
 
 def _invalid_impl(ctx):
@@ -286,10 +366,13 @@ _parsing_test = unittest.make(_parsing_test_impl)
 _override_test = unittest.make(_override_test_impl)
 _compression_test = unittest.make(_compression_test_impl)
 _mirror_test = unittest.make(_mirror_test_impl)
+_signed_url_test = unittest.make(_signed_url_test_impl)
+_distribution_mirror_test = unittest.make(_distribution_mirror_test_impl)
+_urls_precedence_test = unittest.make(_urls_precedence_test_impl)
 
 def package_identity_test_suite(name):
     """Preserve all revisions, rank numerically, and pin exact package identities."""
-    unittest.suite(name + "_unit", _identity_test, _parsing_test, _selection_test, _pin_test, _collision_test, _families_test, _override_test, _compression_test, _mirror_test)
+    unittest.suite(name + "_unit", _identity_test, _parsing_test, _selection_test, _pin_test, _collision_test, _families_test, _override_test, _compression_test, _mirror_test, _signed_url_test, _distribution_mirror_test, _urls_precedence_test)
     tests = [name + "_unit"]
     for case, descriptor, identity, version, sha256, message in [
         ("too_many_components", "1" * 64, "auto", "23.1.6.2.1", "", "at most four numeric"),
@@ -299,6 +382,7 @@ def package_identity_test_suite(name):
         ("environment_pin_mismatch", "1" * 64, _OLD, "getenv(PIN, 23.1.6.10)", "", "does not match requested"),
         ("compiler_pin_mismatch", "1" * 64, _OLD, "23.1.5", "1" * 64, "does not match requested"),
         ("selector_pin_mismatch", "1" * 64, _OLD, "latest:major==22", "", "does not match requested"),
+        ("distribution_mirror_mismatch", "1" * 64, "https://private.test/" + _ARCHIVE, "23.1.6.10", "1" * 64, "does not match requested"),
         ("wrong_sha", "1" * 64, _OLD, "23.1.6", "2" * 64, "different SHA"),
         ("unqualified_pin", "1" * 64, _ARCHIVE, "23.1.6", "", "complete catalogue identity"),
         ("checksum_type", {}, "auto", "23.1.6", "", "checksums must be strings"),
@@ -311,10 +395,7 @@ def package_identity_test_suite(name):
     mirror = "https://private.test/" + _ARCHIVE
     for case, data, distribution, version, url, sha, message in [
         ("unverified_mirror", _data(), "auto", "23.1.6", mirror, "", "Cannot associate explicit archive"),
-        ("wrong_mirror_sha", _data(), "auto", "23.1.6", mirror, "3" * 64, "Cannot associate explicit archive"),
         ("changed_identity_sha", _data(), _OLD, "23.1.6", _OLD, "3" * 64, "differs from its catalogue identity"),
-        ("conflicting_source_identity", _data(), _NEW, "23.1.6", _OLD, "1" * 64, "conflicts with the pinned distribution identity"),
-        ("mirror_pin_mismatch", _data(), "auto", "getenv(PIN, 23.1.6.10)", mirror, "1" * 64, "does not match requested"),
         ("invalid_mirror_sha", _data(), "auto", "23.1.6", mirror, "z" * 64, "64 hex characters"),
         ("ambiguous_mirror", dict({_OLD: "1" * 64, _NEW: "1" * 64}, _meta = _META), "auto", "23.1.6", mirror, "1" * 64, "Ambiguous catalogue identity"),
     ]:

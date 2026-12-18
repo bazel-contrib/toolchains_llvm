@@ -7,6 +7,42 @@ exhaustive list of fixes, dependency updates, or newly catalogued LLVM archives.
 See the [GitHub releases](https://github.com/bazel-contrib/toolchains_llvm/releases)
 for release artifacts and the [README](README.md) for configuration and requirements.
 
+## 2.0.0
+
+### Bzlmod-only installation
+
+- Remove legacy WORKSPACE dependency setup and integration fixtures. Configure
+  LLVM through the module extension; existing compiler, linker, root/sysroot and
+  feature-override controls remain available. See the
+  [migration guide](docs/migration-2.0.0.md).
+- Remove Bazel 7 testing, retaining Bazel 8/9 and testing `latest` separately
+  when it resolves to a different binary. This CI change does not independently
+  raise the module's declared minimum Bazel version.
+
+### CI coverage and resource use
+
+- Consolidate 113 workflow allocations into 31, including three native macOS
+  jobs instead of 38. Preserve unique scenarios, port manual mold configuration
+  to Bzlmod, and retain both pre-Merkle and Merkle runtime/header input checks.
+- Execute GNU/Linux cross-built binaries under the matching sysroot loader and
+  QEMU where needed, rather than checking only ELF architecture in CI.
+- Record results and logs per scenario, continue independent checks after a
+  failure, and validate required-gate wiring and the native macOS job budget.
+- Bound Bazel resources, reclaim task-owned extractions after each scenario,
+  share checksum-keyed compressed downloads within a group, and remove the
+  Wasm test's global repository-cache deletion.
+
+### Darwin cross-compilation and execution
+
+- Add an optional, checksum-pinned macOS arm64 SDK and Kido execution example,
+  exercised on both native macOS and Linux. Verify C/C++ static archives,
+  exceptions, output/exit behavior and a source-built Darwin generator whose
+  output is consumed by a host C++ build. No guest/SDK dependency is added to
+  ordinary toolchain use. See the [guide](docs/darwin-linux.md).
+- Select SDK libc++, Mach-O linker flags and the bundled Darwin archiver by
+  target platform, including Linux-to-Darwin cross-compilation. Retain all
+  existing native macOS scenarios while adding Linux guest coverage.
+
 ## 1.15.0
 
 ### Distribution profiles

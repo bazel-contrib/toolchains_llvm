@@ -33,16 +33,57 @@ readonly arch
 # Use bazelisk to catch migration problems.
 readonly bazelisk_version="v1.28.0"
 readonly url="https://github.com/bazelbuild/bazelisk/releases/download/${bazelisk_version}/bazelisk-${os}-${arch}"
-bazel="${TMPDIR:-/tmp}/bazelisk"
+bazelisk="${TMPDIR:-/tmp}/bazelisk-${bazelisk_version}-${os}-${arch}"
+readonly bazelisk
+case "${os}-${arch}" in
+darwin-amd64) bazelisk_sha=8544859ba2420691c17ba8a5dd737afbe4a9c7914e8d9bb74c7813430b8ae6d9 ;;
+darwin-arm64) bazelisk_sha=805ce588778f5b48a6c3e4326061ce1ca2815a13172c47b97a1351bc6712c7cf ;;
+linux-amd64) bazelisk_sha=1d03e564dab205d7da72fbbf506679931ab2b33bc2bc92d1dc886dfedb6ef8a7 ;;
+linux-arm64) bazelisk_sha=534875f42090b9cb04742c37386585eb8ac1abda114285bcdcd825de54cfb9f5 ;;
+*)
+  echo >&2 "Unsupported Bazelisk host: ${os}-${arch}"
+  return 1
+  ;;
+esac
+readonly bazelisk_sha
+
+if [[ ! -x ${bazelisk} ]]; then
+  curl -L -sSf -o "${bazelisk}.download" "${url}"
+  mv "${bazelisk}.download" "${bazelisk}"
+  chmod a+x "${bazelisk}"
+fi
+if command -v sha256sum >/dev/null; then
+  checksum_output="$(sha256sum "${bazelisk}")"
+else
+  checksum_output="$(shasum -a 256 "${bazelisk}")"
+fi
+actual_sha="${checksum_output%% *}"
+if [[ ${actual_sha} != "${bazelisk_sha}" ]]; then
+  echo >&2 "Bazelisk checksum mismatch: ${bazelisk}"
+  return 1
+fi
+
+if [[ ${BAZEL_BATCH:-0} == 1 ]]; then
+  export BAZELISK_BINARY="${bazelisk}"
+  bazel="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bazel_batch.sh"
+else
+  bazel="${bazelisk}"
+fi
+# Used by the scripts sourcing this helper.
+# shellcheck disable=SC2034
 readonly bazel
 
 common_args=(
   # Also apply when a test deliberately runs with --bazelrc=/dev/null.
   "--http_connector_attempts=10"
   "--http_timeout_scaling=1.5"
-  "--enable_bzlmod=${USE_BZLMOD:-true}"
-  "--enable_workspace"
+  "--enable_bzlmod=true"
 )
+if [[ -n ${TEST_REPOSITORY_CACHE:-} ]]; then
+  # Bazel otherwise stores extracted repositories under this shared cache too,
+  # retaining several compiler copies after their scenario output roots expire.
+  common_args+=("--repository_cache=${TEST_REPOSITORY_CACHE}" "--repo_contents_cache=")
+fi
 
 # shellcheck disable=SC2034
 common_test_args=(
@@ -52,12 +93,30 @@ common_test_args=(
   "--show_progress_rate_limit=30"
   "--keep_going"
   "--test_output=errors"
+  # Exercise runtime tests on every invocation, including expected-failure probes.
+  "--nocache_test_results"
+  "--jobs=${TEST_JOBS:-4}"
+  "--local_resources=memory=${TEST_MEMORY_MB:-4096}"
   "--features=layering_check"
   "--process_headers_in_dependencies"
 )
 
+# The ordinary test compiler is LLVM 19, whose LLD predates this SDK format.
+# An explicit test-only feature keeps the base/packaged-linker configuration
+# available for older SDKs and the negative compatibility probe.
+native_sdk_linker_override=0
+if [[ ${short_uname} == Darwin ]] && command -v xcrun >/dev/null; then
+  # shellcheck source=tests/scripts/native_sdk_linker.sh
+  source "${BASH_SOURCE[0]%/*}/native_sdk_linker.sh"
+  # Version resolution and pure logic tests do not themselves need an SDK.
+  if native_test_sdk="$(xcrun --show-sdk-path 2>/dev/null)" && native_sdk_requires_linker_override "${native_test_sdk}"; then
+    native_sdk_linker_override=1
+    common_test_args+=("--features=test_native_darwin_linker" "--host_features=test_native_darwin_linker")
+  fi
+fi
+# Used by the explicit packaged-linker compatibility probe.
+# shellcheck disable=SC2034
+readonly native_sdk_linker_override
+
 # Do not run autoconf to configure local CC toolchains.
 export BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
-
-curl -L -sSf -o "${bazel}" "${url}"
-chmod a+x "${bazel}"

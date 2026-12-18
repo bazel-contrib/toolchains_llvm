@@ -22,16 +22,36 @@ if [[ ${system_name}-${machine} != "Linux-x86_64" ]]; then
   exit 1
 fi
 
-scripts_dir="${BASH_SOURCE[0]%/*}"
-if [[ ${USE_BZLMOD:-true} == "true" ]]; then
-  source "${scripts_dir}/bazel.sh"
-  "${bazel}" version
+scripts_dir="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
+source "${scripts_dir}/bazel.sh"
+"${bazel}" version
+# These are independent named CI scenarios. One failing must not skip the
+# other, nor retain two copies of the full compiler archive simultaneously.
+fixture="${1:-mold_module}"
+case "${fixture}" in
+mold_module | mold_manual) ;;
+*)
+  echo >&2 "Expected mold_module or mold_manual"
+  exit 1
+  ;;
+esac
+if [[ ${fixture} == mold_manual ]]; then
+  # Port the full former WORKSPACE test, not merely an empty link smoke test.
+  # tests/MODULE.bazel deliberately has no mold dependency or inject_repo.
+  "${scripts_dir}/run_tests.sh" -O -T -W -t @llvm_toolchain_mold//:cc-toolchain-x86_64-linux
+  cd "${scripts_dir}/.."
+  target=//:stdlib_bin
+else
   cd "${scripts_dir}/../mold_module"
   "${bazel}" --bazelrc=/dev/null test \
     "${common_test_args[@]}" \
     --extra_toolchains=@llvm_toolchain_mold//:cc-toolchain-x86_64-linux \
     --linkopt=-Wl,-v \
     //:mold_test
-else
-  "${scripts_dir}/run_tests.sh" -O -T -W -t "@llvm_toolchain_mold//:cc-toolchain-x86_64-linux"
+  target=//:mold_test
 fi
+binary="$("${bazel}" --bazelrc=/dev/null cquery "${common_args[@]}" \
+  --extra_toolchains=@llvm_toolchain_mold//:cc-toolchain-x86_64-linux \
+  --output=files "${target}")"
+execution_root="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" execution_root)"
+readelf -p .comment "${execution_root}/${binary}" | grep -E 'mold [0-9]'

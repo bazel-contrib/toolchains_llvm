@@ -74,7 +74,7 @@ targets=(
 # rules_rust bzlmod support is unreliable on older Bazel versions;
 # only run rust-related prep and tests on bazel 9+ with bzlmod enabled.
 _use_bazel_version="${USE_BAZEL_VERSION:-latest}"
-if [[ "${_use_bazel_version}" != "8."* ]] && [[ "${USE_BZLMOD:-true}" == "true" ]]; then
+if [[ "${_use_bazel_version}" != "8."* ]]; then
   echo "------------------------------------------------------"
   echo "Running extra prep steps for rules_rust tests (bazel ${_use_bazel_version} with bzlmod)..."
   # Generate files needed for rules_go cgo tests.
@@ -84,13 +84,9 @@ if [[ "${_use_bazel_version}" != "8."* ]] && [[ "${USE_BZLMOD:-true}" == "true" 
   echo "Output base: ${output_base}"
 
   # As of rules_go 0.51.0 the 'generate_imported_dylib.sh' expects 'cc' to be available through PATH.
-  if [[ ${USE_BZLMOD:-true} == "true" ]]; then
-    generate_imported_dylib_sh="${output_base}/external/rules_go~/tests/core/cgo/generate_imported_dylib.sh"
-    if [[ ! -f ${generate_imported_dylib_sh} ]]; then
-      generate_imported_dylib_sh="${output_base}/external/rules_go+/tests/core/cgo/generate_imported_dylib.sh"
-    fi
-  else
-    generate_imported_dylib_sh="${output_base}/external/io_bazel_rules_go/tests/core/cgo/generate_imported_dylib.sh"
+  generate_imported_dylib_sh="${output_base}/external/rules_go~/tests/core/cgo/generate_imported_dylib.sh"
+  if [[ ! -f ${generate_imported_dylib_sh} ]]; then
+    generate_imported_dylib_sh="${output_base}/external/rules_go+/tests/core/cgo/generate_imported_dylib.sh"
   fi
   echo "Script: '${generate_imported_dylib_sh}'"
   # The script compiles the `imported.c` next to it into the dylibs expected by
@@ -113,10 +109,6 @@ fi
 test_args=(
   "${common_test_args[@]}"
   "--copt=-Wno-deprecated-builtins" # https://github.com/abseil/abseil-cpp/issues/1201
-  # Disable the "hermetic sandbox /tmp" behavior of Bazel 7 as it results in broken symlinks when
-  # rules_foreign_cc builds pcre.
-  # TODO: Remove this once rules_foreign_cc is fully compatible with Bazel 7.
-  "--sandbox_add_mount_pair=/tmp"
 )
 
 # shellcheck disable=SC2250

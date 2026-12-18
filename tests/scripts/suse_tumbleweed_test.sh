@@ -19,7 +19,7 @@ images=(
   "opensuse/tumbleweed:latest"
 )
 
-# See note next to the definition of this toolchain in the WORKSPACE file.
+# See the definition of this toolchain in tests/MODULE.bazel.
 toolchain="@llvm_toolchain_13_0_0//:cc-toolchain-x86_64-linux"
 
 git_root=$(git rev-parse --show-toplevel)
@@ -29,7 +29,7 @@ echo "git root: ${git_root}"
 
 for image in "${images[@]}"; do
   docker pull "${image}"
-  docker run --rm --entrypoint=/bin/bash --env USE_BZLMOD --volume="${git_root}:/src" "${image}" -c """
+  docker run --rm --entrypoint=/bin/bash --env BAZEL_BATCH=1 --volume="${git_root}:/src" "${image}" -c """
 set -exuo pipefail
 
 # Common setup

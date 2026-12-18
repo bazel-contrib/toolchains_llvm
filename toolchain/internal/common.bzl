@@ -270,9 +270,9 @@ def attr_dict(attr):
 
     return dict(tuples)
 
-def toolchain_tools(os, llvm_bin = None):
+def toolchain_tools(os, llvm_bin = None, *, darwin_target = False):
     tools = dict(_toolchain_tools)
-    if os == "darwin":
+    if os == "darwin" or darwin_target:
         tools.update(_toolchain_tools_darwin)
     if llvm_bin != None:
         # Missing auxiliary tools must not prevent ordinary C/C++ builds.

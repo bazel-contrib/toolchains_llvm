@@ -1,0 +1,39 @@
+diff --git a/gnulib/m4/posix_spawn_faction_addchdir/BUILD.bazel b/gnulib/m4/posix_spawn_faction_addchdir/BUILD.bazel
+--- a/gnulib/m4/posix_spawn_faction_addchdir/BUILD.bazel
++++ b/gnulib/m4/posix_spawn_faction_addchdir/BUILD.bazel
+@@ -25,25 +25,13 @@
+-    ] + select({
+-        # macOS: header-based probes for posix_spawn_file_actions_addchdir
+-        # consistently fail under Bazel's macOS toolchain even on macOS 13+
+-        # (where the symbol is in libSystem). <spawn.h> hides the decl
+-        # behind _DARWIN_C_SOURCE / __DARWIN_C_LEVEL, and the framework's
+-        # `compile_defines` only prepends `#define` text — equivalent to
+-        # an inline `#define` and not sufficient because <sys/cdefs.h>
+-        # may already have computed __DARWIN_C_LEVEL by the time we get
+-        # to <spawn.h>. Substitute the SDK-version compile probe.
+-        "@platforms//os:macos": [
+-            checks.AC_TRY_COMPILE(
+-                name = "ac_cv_func_posix_spawn_file_actions_addchdir",
+-                code = """\
+-#include <Availability.h>
+-#if !defined(__MAC_OS_X_VERSION_MIN_REQUIRED) \\
+-    || __MAC_OS_X_VERSION_MIN_REQUIRED < 110000
+-#error "macOS deployment target is older than 11.0 (Big Sur)"
+-#endif
+-int main(void) { return 0; }
+-""",
+-            ),
+-        ],
++    ] + select({
++        # Match gnulib's AC_CHECK_FUNCS_ONCE: link the SDK symbol instead
++        # of guessing availability from the deployment target. The latter
++        # can leave a system declaration using gnulib's replacement type.
++        "@platforms//os:macos": [
++            checks.AC_CHECK_FUNC(
++                "posix_spawn_file_actions_addchdir",
++                name = "ac_cv_func_posix_spawn_file_actions_addchdir",
++            ),
++        ],
+         # AC_CHECK_FUNCS_ONCE([posix_spawn_file_actions_addchdir]). The POSIX
+         # name was added in macOS 13 / glibc 2.29.
+         "//conditions:default": [
