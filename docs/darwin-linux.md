@@ -63,6 +63,8 @@ The SDK repository exposes its extracted files through a filegroup; see
 must provide `ld64.lld` and `llvm-libtool-darwin`. The Linux host build uses
 host libstdc++, while the transitioned Darwin build uses SDK libc++; a sysroot
 is selected by target, not the machine executing Clang.
+The Darwin cross-archiver binary is an input to Darwin archive actions, not unrelated
+native Linux actions, even when both targets share one configured compiler.
 Pass `--macos_minimum_os=13.0` (or set it in `.bazelrc`) to match the configured
 triple; the comparison script does this explicitly.
 
@@ -83,7 +85,8 @@ USE_BAZEL_VERSION=9.3.3 BAZEL_BATCH=1 TEST_JOBS=2 \
   bash tests/scripts/run_darwin_linux_tests.sh
 ```
 
-Use `TEST_JOBS=1` to serialize guest work on a constrained host. The pinned
+The script serializes Linux guest work even when `TEST_JOBS` is higher; the
+guest test is also tagged `exclusive` for direct Bazel invocation. The pinned
 Kido rules require Bazel 8.5 or newer; this fixture does not imply that the
 entire project now requires that minimum. CI runs Bazel 8/9/latest sequentially
 within one Linux allocation and one of the three native macOS groups.
