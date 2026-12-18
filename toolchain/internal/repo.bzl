@@ -603,9 +603,6 @@ llvm_config_attrs.update({
     "_cc_toolchain_config_bzl": attr.label(
         default = "//toolchain:cc_toolchain_config.bzl",
     ),
-    "_toolchains_bzl_tpl": attr.label(
-        default = "//toolchain:toolchains.bzl.tpl",
-    ),
     "_build_toolchain_tpl": attr.label(
         default = "//toolchain:BUILD.toolchain.tpl",
     ),

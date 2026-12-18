@@ -173,9 +173,8 @@ llvm = module_extension(
 Selects the LLVM distribution (the "toolchain root") used for the build's
 *exec* configuration, i.e. the clang/lld binaries that actually run.
 
-This is the bzlmod equivalent of the `toolchain_roots` attribute of the
-`llvm_toolchain` repository rule. Specify the root with exactly one of
-`label` or `path`:
+This tag supplies the toolchain's execution-root map. Specify the root with
+exactly one of `label` or `path`:
 
 - `label`: a label whose *package* is the toolchain root. The label target
   itself is not used; only its package path is read (e.g.
@@ -200,9 +199,8 @@ Selects the LLVM distribution (the "toolchain root") used for the build's
 *target* configuration when cross-compiling, i.e. the libraries and headers
 that get linked into the produced binaries.
 
-This is the bzlmod equivalent of the `target_toolchain_roots` attribute of
-the `llvm_toolchain` repository rule, and the per-target counterpart of the
-`toolchain_root` tag. When unset for a given target, the toolchain falls
+This is the per-target counterpart of the `toolchain_root` tag.
+When unset for a given target, the toolchain falls
 back to the (exec) `toolchain_root`, which is the common single-distribution
 case. Set this when the target needs a different LLVM distribution than the
 exec tools, e.g. a target-arch build of libc++/compiler-rt.

@@ -22,8 +22,7 @@
 # The C detection test additionally requires a specific MSan diagnostic and
 # exit code. Both test sources refuse to compile without instrumentation.
 #
-# This MSan overlay is Linux/x86_64 only and is defined via bzlmod, so this is
-# only run with USE_BZLMOD=true.
+# This MSan overlay is Linux/x86_64 only.
 
 set -euo pipefail
 
