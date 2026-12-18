@@ -1,0 +1,51 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_kido//kido:darwin_binary.bzl", "darwin_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load(":actions.bzl", "darwin_generate")
+
+exports_files(["sdk.BUILD.bazel"])
+
+cc_binary(
+    name = "payload",
+    srcs = ["payload.cc"],
+    deps = [":c_part"],
+)
+
+cc_library(
+    name = "c_part",
+    srcs = ["sum.c"],
+)
+
+darwin_binary(
+    name = "run_payload",
+    binary = ":payload",
+)
+
+sh_test(
+    name = "execution_test",
+    srcs = ["execution_test.sh"],
+    args = ["$(rootpath :run_payload)"],
+    data = [":run_payload"],
+)
+
+cc_binary(
+    name = "generator",
+    srcs = ["generator.cc"],
+)
+
+darwin_generate(
+    name = "generated",
+    src = "numbers.txt",
+    tool = ":generator",
+)
+
+cc_library(
+    name = "generated_header",
+    hdrs = [":generated"],
+)
+
+cc_test(
+    name = "host_consumer_test",
+    srcs = ["host_consumer.cc"],
+    deps = [":generated_header"],
+)

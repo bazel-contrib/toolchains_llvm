@@ -1111,8 +1111,8 @@ config_setting(
         cxx_builtin_include_directories = _list_to_string(filtered_cxx_builtin_include_directories),
         cxx_builtin_include_label = "cxx_builtin_include" if bazel_features.rules.merkle_cache_v2 else "include",
         lib_label = "lib" if bazel_features.rules.merkle_cache_v2 else "lib_legacy",
-        # Darwin-to-Darwin archives with llvm-libtool-darwin; see use_libtool in cc_toolchain_config.bzl.
-        ar_label = "bin/llvm-libtool-darwin" if exec_os == "darwin" and target_os == "darwin" else "ar",
+        # Mach-O archives use libtool syntax, including when cross-compiling on Linux.
+        ar_label = "bin/llvm-libtool-darwin" if target_os == "darwin" else "ar",
         extra_compiler_files = ("\"%s\"," % _extra_compiler_label) if _extra_compiler_label else "",
         llvm_version = llvm_version,
         linker_path = repr(linker.path),

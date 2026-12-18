@@ -104,6 +104,9 @@ def _stdlib_test_impl(ctx):
             asserts.equals(env, stdlib, select_target_stdlib(stdlib, exec_os, exec_arch, target_os, target_arch, "exec/", "target/"))
     asserts.equals(env, "builtin-libc++", select_target_stdlib("builtin-libc++", "linux", "x86_64", "linux", "x86_64"))
     asserts.equals(env, "builtin-libc++", select_target_stdlib("builtin-libc++", "darwin", "aarch64", "darwin", "x86_64"))
+    for exec_arch in ["x86_64", "aarch64"]:
+        for exec_root, target_root in [("exec/", "exec/"), ("exec/", "sdk/")]:
+            asserts.equals(env, "builtin-libc++", select_target_stdlib("builtin-libc++", "linux", exec_arch, "darwin", "aarch64", exec_root, target_root), "Darwin targets use SDK libc++, never a Linux libstdc++ fallback")
     return unittest.end(env)
 
 _valid_test = unittest.make(_valid_test_impl)

@@ -31,7 +31,7 @@ def _full_distribution_test_impl(ctx):
     for os in ["linux", "darwin"]:
         asserts.equals(
             env,
-            toolchain_tools(os),
+            dict(toolchain_tools(os), **{"llvm-libtool-darwin": "libtool"}),
             toolchain_tools(os, struct(get_child = _present_tool)),
         )
     return unittest.end(env)

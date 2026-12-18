@@ -1,0 +1,7 @@
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "sysroot",
+    # Explicit files also work with Bazel 8's pre-Merkle action inputs.
+    srcs = glob(["usr/**", "System/**", "SDKSettings.*"]),
+)
