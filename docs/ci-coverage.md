@@ -1,0 +1,65 @@
+# CI scenarios and runner allocation
+
+The Bzlmod-only workflow has 36 allocations, including its required gate:
+nine native macOS groups, thirteen Linux groups, three extra Linux standard-
+library groups, nine Linux distribution/container cases, lint and the gate.
+Previously it had 113 allocations, including 38 macOS and 41 WORKSPACE legs.
+These are allocation counts, not measured runner-minute savings.
+
+## Scenario mapping
+
+The executable inventory is [ci_suites.py](../tests/scripts/ci_suites.py).
+`python3 tests/scripts/run_ci.py macos linkers --list` prints a group's exact
+commands without executing or downloading anything.
+
+| Previous job family                        | New required group / retained behavior                                                                                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| distribution_scripts_test, cc_wrapper_test | quick on Linux and macOS; preserve native shell/Python parity                                                                                                       |
+| toolchain_test                             | Linux quick on 8/9/latest, macOS quick on 9; Darwin values remain in the shared logic tests                                                                         |
+| test                                       | core8 and core9 on both hosts; separate Wasm scenario on each supported Bazel binary                                                                                |
+| lsan_macos_test, cpp_modules_test          | llvm22; modules on both hosts, native macOS LSan                                                                                                                    |
+| llvm_23_archive_test                       | distributions on both hosts, exact 9.2/xz and 9.3/zstd cases                                                                                                        |
+| hermetic_llvm_test                         | distributions on both hosts, including Bazel 8's legacy input layout, package revisions and negative policies                                                       |
+| darwin_thin_lto_test                       | macOS linkers, 8/9/latest; retain positive/negative and target/exec tests                                                                                           |
+| feature_override_test                      | features on both hosts, including the former 8/WORKSPACE case ported to Bzlmod                                                                                      |
+| local_linker_test, unsupported_msan_test   | linkers; unsupported MSan remains a native macOS failure test                                                                                                       |
+| target_system_name_test                    | Linux musl; retain separate compile/link checks, ABI metadata and runtime roots                                                                                     |
+| mold_linker_test                           | Linux linkers; both optional module inference and explicit manual catalog selection without a mold dependency                                                       |
+| external_test                              | external on both hosts and all three additional Linux stdlib variants                                                                                               |
+| container_test                             | Same nine distribution/sysroot scripts, without the repeated dependency-mode axis                                                                                   |
+| xcompile_test                              | cross on both hosts; retain dynamic/static and x86_64/AArch64 target cases; additionally execute outputs on Linux using native/QEMU and the declared sysroot loader |
+| abs_paths_test, sys_paths_test             | Linux absolute/system groups                                                                                                                                        |
+| msan_test                                  | Linux msan, including C and C++ execution/instrumentation checks                                                                                                    |
+| msan_catalogue_test                        | cross; native/cross/negative cases, former 7/WORKSPACE legacy-layout checks moved to 8/Bzlmod                                                                       |
+| required_checks_done                       | Same branch-protection check name; every new group is required                                                                                                      |
+
+Only WORKSPACE/Bazel 7 repetitions and identical resolved-version aliases are
+removed. Different standard libraries, operating systems, input layouts and
+fixed extraction-version boundaries are not interchangeable scenarios.
+
+## Failure handling and resource policy
+
+Groups run sequentially and continue independent scenarios after failure. Each
+scenario has a complete log, resolved Bazel version, exit status and duration.
+JSON results and logs are uploaded even if the group fails. Cancelled workflows
+stop the child process group rather than continuing the suite. The gate rejects
+failures/cancellations/skipped required groups, missing dependencies, and ten or
+more native macOS allocations. Python regressions exercise these contracts.
+
+The default runner uses a 1 GiB batch JVM, four jobs and a 4 GiB local action-
+memory budget. Every scenario owns a temporary Bazel output root, reclaimed on
+completion; compressed checksum-keyed downloads are shared for that group only.
+It does not erase a user's global Bazel cache or leave idle servers in several
+fixture workspaces. Bazelisk is version/checksum pinned and reused locally.
+
+Measure actual durations, peak disk/memory and download volume from CI before
+claiming a performance improvement. BCR presubmits remain a separate release
+validation matrix and are not hidden within the nine-job macOS budget.
+
+## Separate Darwin-on-Linux work
+
+Apple SDK cross-compilation and Kido execution will be introduced separately.
+Native tests are not replaced by compile-only/emulated checks in this cleanup.
+The later goal is two or three native macOS groups, subject to demonstrated
+equivalence. `darwin-*` currently means macOS in this project; other Apple target
+SDKs and a reduced Darwin guest are distinct configurations.

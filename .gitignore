@@ -9,3 +9,5 @@
 MODULE.bazel.lock
 /.bazelrc.user
 /.trunk/out
+/ci-results/
+/tests/mold_manual/bazel-*

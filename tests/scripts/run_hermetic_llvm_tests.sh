@@ -6,7 +6,7 @@ scripts_dir="${BASH_SOURCE[0]%/*}"
 source "${scripts_dir}/bazel.sh"
 cd "${scripts_dir}/../hermetic_llvm"
 
-# Match the WORKSPACE compatibility proxy used by the other focused suites.
+# Keep rules_cc's Bazel 8 compatibility proxy consistent with the focused suites.
 common_test_args+=("--repositories_without_autoloads=cc_compatibility_proxy" "--lockfile_mode=off")
 # Exercise compiler versions, exact fourth-component pins and automatic upgrades. Checking
 # Clang's patch version in the source prevents a silent fallback to an older
