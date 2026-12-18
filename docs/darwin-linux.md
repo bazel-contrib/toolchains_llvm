@@ -7,6 +7,11 @@ result with [rules_kido](https://github.com/hermeticbuild/rules_kido), including
 a Darwin executable used as a build tool inside a sandboxed Bazel action.
 The same fixture runs directly on native macOS arm64 for comparison.
 
+This integration is experimental. Functional comparison runs have passed, but
+intermittent guest boot failures on hosted Linux runners remain unresolved.
+Existing native coverage is retained; this example is not evidence that native
+macOS testing can be replaced.
+
 This is not an Apple virtual machine with a full macOS installation. Kido runs
 a reduced Darwin userspace through QEMU TCG on Linux x86_64/arm64; it does not
 require `/dev/kvm`, Docker, Colima, or a privileged daemon. The generated SDK
@@ -116,6 +121,19 @@ execution test took about 69 seconds on Drogon versus under one second natively;
 the generator action also ran in the guest. These are small-fixture observations,
 not workflow-wide timing claims. Native SDK/Apple-linker and sanitizer tests
 remain required; do not infer full macOS equivalence from a reduced guest.
+
+Hosted guest boot stability is still an open acceptance item. A complete
+[Ubuntu 24.04 comparison](https://github.com/helly25/toolchains_llvm/actions/runs/50328195803)
+passed on all three tested Bazel versions, but
+[controlled runs](https://github.com/helly25/toolchains_llvm/actions/runs/50330273438)
+also failed on both Ubuntu 24.04 and 26.04. Captured guest consoles show VirtIO
+disk timeouts before the guest's own system libraries or `launchd` can load,
+not missing compiler runtimes or failed payload assertions. Neither serializing
+guests, pinning the host distribution nor changing host ASLR alone establishes
+a fix. Passing observations in the table are not a green full-matrix claim.
+
+The `13.0` deployment setting does not establish execution compatibility with
+macOS 13: these comparisons use the pinned newer SDK and guest/native systems.
 
 Each guest has one virtual CPU; actions stage declared inputs, have no guest
 network access, and copy declared outputs back. Bound parallel guest operations
