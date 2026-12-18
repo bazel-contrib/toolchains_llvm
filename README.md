@@ -674,7 +674,7 @@ project](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/linux/sysroo
 
 ### Cross-compilation
 
-For an opt-in, pinned macOS arm64 SDK and Darwin-on-Linux execution example,
+For an experimental, opt-in macOS arm64 SDK and Darwin-on-Linux execution example,
 see [Darwin cross-compilation and execution](docs/darwin-linux.md). It combines
 this toolchain with `apple-sdk-gen` and `rules_kido`; neither is required for
 ordinary LLVM use. A generated SDK and a reduced Darwin guest do not replace
