@@ -22,6 +22,14 @@
     }
   },
 
+  // 23.1.8
+  "LLVM-23.1.8-Linux-ARM64.tar.xz": "958455419baa6365f0cf410432cc909787a39a23ad36a94b1feef65fef7f5b2b",
+  "LLVM-23.1.8-Linux-ARM64.tar.zst": "788ba56506544d98bb5a29e59ac1c80055d879faeb5b1c6c74c199a39ad68f38",
+  "LLVM-23.1.8-Linux-X64.tar.xz": "086f7f95f2273575072ad9adaabb5336eaa81ea3a9636543c08ef956de4e3d9e",
+  "LLVM-23.1.8-Linux-X64.tar.zst": "d14d3b1a4aa77813d489e79ea27c9dd8f9d560f6be416ece307dffaf8e3a4c0b",
+  "clang+llvm-23.1.8-aarch64-pc-windows-msvc.tar.xz": "1c2350c8fee3bfc566683404e48f8c6362cf7c708c7024a4f3dde231dadc5514",
+  "clang+llvm-23.1.8-aarch64-pc-windows-msvc.tar.zst": "02537cf4e3c6b1f91ab8f7497f5a564ca63095975ced84002b349d4210179eb7",
+
   // 23.1.7
   "LLVM-23.1.7-Linux-ARM64.tar.xz": "66cef051e42dd9b131130495079886549a51c6c03766636a7ec3d505c04ff153",
   "LLVM-23.1.7-Linux-ARM64.tar.zst": "c857d14fc85529a275f37299592886b6e15054200c33694527a07f34fc216260",

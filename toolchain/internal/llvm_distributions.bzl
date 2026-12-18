@@ -27,7 +27,7 @@ load(
     "host_info",
 )
 load("//toolchain/internal:distribution_metadata.bzl", "resolve_distribution_overlays", "resolve_target_runtime_archives")
-load("//toolchain/internal:distributions_repo.bzl", "archive_version", "load_distribution_files")
+load("//toolchain/internal:distributions_repo.bzl", "archive_stem", "archive_version", "archive_versions", "compiler_version", "load_distribution_files", _distribution_basename = "distribution_basename")
 load("//toolchain/internal:version_selectors.bzl", "version_selectors")
 
 # The merged distribution table is built at module-load time by the
@@ -66,14 +66,11 @@ _llvm_distribution_urls = LLVM_DISTRIBUTION_URLS
 _DEFAULT_URL_TEMPLATE = "https://github.com/llvm/llvm-project/releases/download/llvmorg-{version}/"
 
 def _parse_version(v):
-    return tuple(_semver.parse(v))
-
-def _distribution_basename(distribution):
-    return distribution.split("?", 1)[0].split("#", 1)[0].split("/")[-1].split("\\")[-1].replace("%2B", "+")
+    return tuple(_semver.parse(compiler_version(v)))
 
 def _distribution_version_string(distribution):
     # Conventional LLVM names and custom provider names share version parsing.
-    return archive_version(_distribution_basename(distribution))
+    return archive_version(distribution)
 
 def _get_auth(ctx, urls):
     """
@@ -111,9 +108,9 @@ def _full_url(url):
 def _normalize_and_check_sha256(sha256):
     if sha256:
         sha256 = sha256.removeprefix("sha256:")
-        if len(sha256) != 64:
+        if len(sha256) != 64 or any([c not in "0123456789abcdef" for c in sha256.lower().elems()]):
             return None, "Attribute sha256 needs exactly 64 hex characters."
-    return sha256, None
+    return sha256.lower() if sha256 else sha256, None
 
 def download_llvm(rctx):
     """Download the LLVM distribution for the given context."""
@@ -126,8 +123,9 @@ def download_llvm(rctx):
     if rctx.attr.urls:
         urls, sha256, strip_prefix, key = _urls(rctx)
         if urls:
-            _, _, _, all_metadata = _configured_distribution_data(rctx)
-            metadata = all_metadata.get(_distribution_basename(urls[0]), {})
+            metadata, sha256 = _explicit_distribution_metadata(rctx, urls, sha256)
+            if not strip_prefix and "strip_prefix" in metadata:
+                strip_prefix = metadata["strip_prefix"]
         if not sha256:
             update_sha256 = True
     if not urls:
@@ -146,7 +144,7 @@ def download_llvm(rctx):
     if shaerr:
         fail("ERROR: " + shaerr)
 
-    metadata = _target_runtime_metadata(rctx, metadata, _distribution_basename(urls[0]))
+    metadata = _target_runtime_metadata(rctx, metadata, metadata.get("distribution", _distribution_basename(urls[0])))
     host = host_info(rctx)
     overlays = resolve_distribution_overlays(metadata, "{}-{}".format(host.os, host.arch), rctx.attr.libcxx_url)
 
@@ -156,7 +154,7 @@ def download_llvm(rctx):
         stripPrefix = strip_prefix,
         auth = _get_auth(rctx, urls),
     )
-    rctx.file("distribution_metadata.json", json.encode(dict(metadata, archive = _distribution_basename(urls[0]))))
+    rctx.file("distribution_metadata.json", json.encode(dict(metadata, archive = _distribution_basename(metadata.get("distribution", urls[0])))))
 
     for output, entry in overlays.items():
         rctx.download_and_extract(
@@ -221,25 +219,44 @@ def _get_llvm_version(rctx):
 
 def _get_all_llvm_distributions(*, llvm_distributions, extra_llvm_distributions, parsed_llvm_version, metadata = {}):
     distributions = {}
-    for dist, sha256 in llvm_distributions.items() + (extra_llvm_distributions.items() if extra_llvm_distributions else []):
-        basename = _distribution_basename(dist)
-        entry_metadata = metadata.get(basename, {})
-        version_string = entry_metadata.get("version") or _distribution_version_string(basename)
+    filename_index = {}
+    merged = dict(llvm_distributions)
+    for identity in extra_llvm_distributions or {}:
+        basename = _distribution_basename(identity)
+
+        # Retain the documented user-URL override of a bare bundled filename.
+        # Never collapse distinct release-qualified identities into one entry.
+        if identity != basename and basename in llvm_distributions:
+            merged.pop(basename, None)
+    merged.update(extra_llvm_distributions or {})
+    for dist, sha256 in merged.items():
+        entry_metadata = metadata.get(dist, {})
+        package = archive_versions(dist, entry_metadata.get("version"))
+        entry_metadata = dict(entry_metadata, distribution = dist, package_version = package.package)
+        version_string = package.llvm
         version = _parse_version(version_string)
         if parsed_llvm_version and parsed_llvm_version != version:
             continue
 
-        # `distribution` carries the original key verbatim so the runtime can
-        # detect URL/path keys (basename != distribution) and use them
-        # directly. For bundled entries the key is always the basename, so
-        # `distribution == basename`.
-        distributions[basename] = struct(
+        # A filename is not an artifact identity: distinct release directories
+        # can publish different archives with the same filename. Keep the whole
+        # key, including URL/path and package revision, throughout selection.
+        distributions[dist] = struct(
             distribution = dist,
             sha256 = sha256,
             version = version,
             version_string = version_string,
             metadata = entry_metadata,
+            package_version = package.package,
+            package_family = package.family,
+            filename = package.filename,
+            basename = _distribution_basename(dist),
+            filename_index = filename_index,
         )
+
+        # Share the index rather than scanning every entry for each platform
+        # probe; the index contains only identities, not recursive info structs.
+        filename_index.setdefault(package.filename, []).append(dist)
     return distributions
 
 def _configured_distribution_data(rctx):
@@ -266,6 +283,48 @@ def _configured_distribution_url(*, basename, use_builtin_llvm_distributions, us
     if use_builtin_llvm_distributions:
         return _llvm_distribution_urls.get(basename)
     return None
+
+def _explicit_distribution_metadata(rctx, urls, sha256):
+    """Associate mirrors with catalogue policy only through a pinned checksum."""
+    sha256, error = _normalize_and_check_sha256(sha256)
+    if error:
+        fail(error)
+    builtins, extras, configured_urls, profiles = _configured_distribution_data(rctx)
+    entries = _get_all_llvm_distributions(llvm_distributions = builtins, extra_llvm_distributions = extras, parsed_llvm_version = None, metadata = profiles)
+    exact = [info for identity, info in entries.items() if identity in urls or _configured_distribution_url(basename = identity, use_builtin_llvm_distributions = rctx.attr.use_builtin_llvm_distributions, user_distribution_urls = configured_urls) in urls]
+    pinned = entries.get(rctx.attr.distribution)
+    if pinned:
+        if any([_normalize_and_check_sha256(info.sha256)[0] != _normalize_and_check_sha256(pinned.sha256)[0] for info in exact]):
+            fail("ERROR: Explicit archive conflicts with the pinned distribution identity; different bytes require a different identity.")
+        exact = [pinned]
+    if exact:
+        if sha256 and any([_normalize_and_check_sha256(info.sha256)[0] != sha256 for info in exact]):
+            fail("ERROR: Explicit archive SHA256 differs from its catalogue identity; use a distinct catalogue entry for different bytes.")
+        candidates = exact
+    else:
+        filenames = [_distribution_basename(url) for url in urls]
+        named = [info for info in entries.values() if info.basename in filenames]
+
+        # Mirrors may rename files (e.g. a content-addressed /download endpoint).
+        # The digest, not the spelling of the filename, proves byte identity.
+        candidates = [info for info in entries.values() if sha256 and info.sha256.removeprefix("sha256:").lower() == sha256]
+        if not candidates:
+            if any([any([field in info.metadata for field in ["version", "platforms", "strip_prefix", "requirements", "runtime_requirements", "target_runtimes", "overlays"]]) for info in named]):
+                fail("ERROR: Cannot associate explicit archive with catalogue policy: provide the matching SHA256 and distribution identity, or add a distinct checksum-pinned catalogue entry.")
+            return {"distribution": urls[0]}, sha256
+
+    selection = version_selectors.resolve_environment(rctx, _get_llvm_version(rctx))
+    if not _is_requirement(selection) and compiler_version(selection) != selection:
+        candidates = [info for info in candidates if _semver.eq(info.package_version, selection)]
+        if not candidates:
+            fail("ERROR: Explicit archive package version does not match requested {}.".format(selection))
+    if len(candidates) != 1:
+        fail("ERROR: Ambiguous catalogue identity for explicit archive; set distribution to a complete release-qualified identity.")
+    info = candidates[0]
+    digest, error = _normalize_and_check_sha256(info.sha256)
+    if error or not digest:
+        fail("ERROR: Invalid catalogue SHA256 for {}: {}".format(info.distribution, error))
+    return info.metadata, digest
 
 _UBUNTU_NAMES = [
     "arch",
@@ -393,33 +452,80 @@ def _llvm_archive_suffixes(bazel_version):
         return [".tar.zst"] + suffixes
     return suffixes
 
+def _matching_stem(stem, filename_index, distributions, suffixes):
+    return [identity for suffix in suffixes for identity in filename_index.get(stem + suffix, []) if identity in distributions]
+
 def _find_llvm_basenames_by_stem(*, prefixes, all_llvm_distributions, bazel_version, is_prefix = False, return_first_match = False):
     basenames = []
-    matched_stems = {}
+    seen = {}
+    filename_index = None
+    for info in all_llvm_distributions.values():
+        filename_index = getattr(info, "filename_index", None)
+        break
+    if filename_index == None:
+        filename_index = {}
+        for identity in all_llvm_distributions:
+            filename_index.setdefault(_distribution_basename(identity), []).append(identity)
     suffixes = _llvm_archive_suffixes(bazel_version)
     for prefix in prefixes:
-        for suffix in suffixes:
-            basename = prefix + suffix
-            if basename in all_llvm_distributions:
-                return [basename]
+        identities = _matching_stem(prefix, filename_index, all_llvm_distributions, suffixes)
+        if identities:
+            return identities
         if not is_prefix:
             continue
         for suffix in suffixes:
-            for basename in all_llvm_distributions.keys():
+            for identity in all_llvm_distributions.keys():
+                basename = getattr(all_llvm_distributions[identity], "filename", _distribution_basename(identity))
                 if not basename.startswith(prefix):
                     continue
-                stem = basename.removesuffix(suffix)
-                if basename.endswith(suffix) and stem not in matched_stems:
-                    # Different compressions of one archive are alternatives,
-                    # not ambiguous platform matches.
-                    matched_stems[stem] = True
-                    basenames.append(basename)
+                if basename.endswith(suffix) and identity not in seen:
+                    seen[identity] = True
                     if return_first_match:
-                        return basenames
+                        return _matching_stem(archive_stem(basename), filename_index, all_llvm_distributions, suffixes)
+                    basenames.append(identity)
     return basenames
+
+def _preferred_package_versions(candidates, version):
+    """Prefer the fourth numeric component within the same archive family."""
+    if compiler_version(version) != version:
+        return [name for name, info in candidates if getattr(info, "package_version", None) and _semver.eq(info.package_version, version)]
+    versions = {}
+    for _, info in candidates:
+        family = getattr(info, "package_family", None)
+        package = getattr(info, "package_version", None)
+        if family and (family not in versions or _semver.gt(package, versions[family])):
+            versions[family] = package
+    return [
+        name
+        for name, info in candidates
+        if not getattr(info, "package_family", None) or _semver.eq(info.package_version, versions[info.package_family])
+    ]
 
 def _find_llvm_basename_list(llvm_version, all_llvm_distributions, host_info, *, bazel_version, platform_distributions = None):
     """Lookup (llvm_version, host_info) in `all_llvm_distributions.`"""
+    if compiler_version(llvm_version) != llvm_version:
+        # Exact pins must not be hidden by a different revision's preferred
+        # compression, naming convention or platform mapping.
+        all_llvm_distributions = {name: info for name, info in all_llvm_distributions.items() if getattr(info, "package_version", None) and _semver.eq(info.package_version, llvm_version)}
+        if platform_distributions != None:
+            platform_distributions = [(name, info) for name, info in platform_distributions if name in all_llvm_distributions]
+    candidates = _find_llvm_candidates(compiler_version(llvm_version), all_llvm_distributions, host_info, bazel_version = bazel_version, platform_distributions = platform_distributions)
+    candidates = _preferred_package_versions([(name, all_llvm_distributions[name]) for name in candidates], llvm_version)
+
+    # Discovery retains every supported compression until revision selection.
+    # Distinct full identities remain distinct; only compression alternatives
+    # within the selected package and release directory are interchangeable.
+    suffixes = _llvm_archive_suffixes(bazel_version) + [".tar.zst"]
+    selected = {}
+    for identity in candidates:
+        stem = archive_stem(identity)
+        basename = _distribution_basename(identity)
+        rank = min([index for index, suffix in enumerate(suffixes) if basename.endswith(suffix)] or [len(suffixes)])
+        if stem not in selected or rank < selected[stem][0]:
+            selected[stem] = (rank, identity)
+    return [entry[1] for entry in selected.values()]
+
+def _find_llvm_candidates(llvm_version, all_llvm_distributions, host_info, *, bazel_version, platform_distributions):
     arch = host_info.arch
     os = host_info.os
     dist = host_info.dist
@@ -618,7 +724,7 @@ def _is_requirement(version_or_requirements):
 def _required_llvm_release_name(*, version_or_requirements, all_llvm_distributions, host_info, bazel_version, allow_prereleases = False):
     if not _is_requirement(version_or_requirements):
         basename, error = _find_llvm_basename_or_error(version_or_requirements, all_llvm_distributions, host_info, bazel_version = bazel_version)
-        return version_or_requirements, basename, error
+        return compiler_version(version_or_requirements), basename, error
 
     # Restrict to unambiguous host-compatible archives before selecting a version.
     available = {}
@@ -644,9 +750,13 @@ def _required_llvm_release_name_rctx(rctx, llvm_version):
     all_llvm_distributions = _get_all_llvm_distributions(
         llvm_distributions = builtin_distributions,
         extra_llvm_distributions = user_distributions,
-        parsed_llvm_version = _parse_version(llvm_version) if not _is_requirement(llvm_version) else None,
+        parsed_llvm_version = _parse_version(llvm_version) if rctx.attr.distribution == "auto" and not _is_requirement(llvm_version) else None,
         metadata = metadata,
     )
+    info = all_llvm_distributions.get(rctx.attr.distribution)
+    if info:
+        _check_distribution_selection(info, llvm_version, rctx.attr.llvm_version_allow_prereleases)
+        return info.version_string, info.distribution, None
     return _required_llvm_release_name(
         version_or_requirements = llvm_version,
         all_llvm_distributions = all_llvm_distributions,
@@ -667,71 +777,84 @@ def required_llvm_version_rctx(rctx):
                 distribution = distribution,
                 llvm_version = llvm_version,
             ))  # buildifier: disable=print
-    return llvm_version
+    return compiler_version(llvm_version)
 
 def _filter_llvm_distributions(*, llvm_version, all_llvm_distributions):
     """Return (distribution: sha) entries from `all_llvm_distributions` that match `llvm_version`."""
     result = {}
     for k, v in all_llvm_distributions.items():
-        if _distribution_version_string(k) == llvm_version:
+        version = getattr(v, "version_string", None) or _distribution_version_string(k)
+        if version == compiler_version(llvm_version):
             result[k] = v
     return result
 
-def _distribution_urls(rctx):
+def _distribution_urls(rctx, *, bazel_version = None):
     """Return LLVM `urls`, `sha256` and `strip_prefix` for the given context."""
-    llvm_version = _get_llvm_version(rctx)
+    llvm_version = version_selectors.resolve_environment(rctx, _get_llvm_version(rctx))
     builtin_distributions, user_distributions, user_distribution_urls, metadata = _configured_distribution_data(rctx)
     all_llvm_distributions = _get_all_llvm_distributions(
         llvm_distributions = builtin_distributions,
         extra_llvm_distributions = user_distributions,
-        parsed_llvm_version = _parse_version(llvm_version) if not _is_requirement(llvm_version) else None,
+        parsed_llvm_version = _parse_version(llvm_version) if rctx.attr.distribution == "auto" and not _is_requirement(llvm_version) else None,
         metadata = metadata,
     )
     _, sha256, strip_prefix, _ = _key_attrs(rctx)
+    sha256, shaerr = _normalize_and_check_sha256(sha256)
+    if shaerr:
+        fail(shaerr)
 
     if rctx.attr.distribution == "auto":
+        bazel_version = bazel_version if bazel_version != None else native.bazel_version
         rctx_host_info = host_info(rctx)
-        llvm_version = version_selectors.resolve_environment(rctx, llvm_version)
         if _is_requirement(llvm_version):
             llvm_version, basename, error = _required_llvm_release_name(
                 version_or_requirements = llvm_version,
                 all_llvm_distributions = all_llvm_distributions,
                 host_info = rctx_host_info,
-                bazel_version = native.bazel_version,
+                bazel_version = bazel_version,
                 allow_prereleases = rctx.attr.llvm_version_allow_prereleases,
             )
         else:
-            basename, error = _find_llvm_basename_or_error(llvm_version, all_llvm_distributions, rctx_host_info, bazel_version = native.bazel_version)
+            basename, error = _find_llvm_basename_or_error(llvm_version, all_llvm_distributions, rctx_host_info, bazel_version = bazel_version)
         if error:
             fail(error)
         dist_info = all_llvm_distributions[basename]
-        if sha256 and sha256 != dist_info.sha256:
+        if sha256 and sha256 != _normalize_and_check_sha256(dist_info.sha256)[0]:
             fail("ERROR: Attribute sha256 provided a different SHA256 than the stored one.")
         sha256 = dist_info.sha256
         distribution = dist_info.distribution
     else:
         distribution = rctx.attr.distribution
-        basename = _distribution_basename(distribution)
-        dist_info = all_llvm_distributions.get(basename, None)
+        dist_info = all_llvm_distributions.get(distribution, None)
+        if dist_info:
+            _check_distribution_selection(dist_info, llvm_version, rctx.attr.llvm_version_allow_prereleases)
         if sha256:
-            if dist_info and sha256 != dist_info.sha256:
+            if dist_info and sha256 != _normalize_and_check_sha256(dist_info.sha256)[0]:
                 fail("ERROR: Attribute sha256 provided a different SHA than the stored one.")
         elif dist_info:
             sha256 = dist_info.sha256
         else:
-            fail("ERROR: Unknown LLVM release: %s\nPlease ensure file name is correct." % distribution)
+            fail("ERROR: Unknown LLVM release: %s\nUse the complete catalogue identity, including the release-qualified URL for rebuilt packages." % distribution)
 
+    basename = _distribution_basename(distribution)
     entry_metadata = dist_info.metadata if dist_info else {}
     if not strip_prefix:
         strip_prefix = entry_metadata["strip_prefix"] if "strip_prefix" in entry_metadata else _strip_prefix(basename = basename, strip_suffix = "-rhel86")
-    return _archive_urls(rctx, llvm_version, basename, distribution, user_distribution_urls), sha256, strip_prefix, entry_metadata
+    return _archive_urls(rctx, dist_info.version_string if dist_info else compiler_version(llvm_version), basename, distribution, user_distribution_urls, package_version = dist_info.package_version if dist_info else llvm_version), sha256, strip_prefix, entry_metadata
 
-def _target_runtime_metadata(rctx, metadata, basename):
+def _check_distribution_selection(info, selection, allow_prereleases):
+    if _is_requirement(selection):
+        if version_selectors.select(selection, [info.version_string], allow_prereleases = allow_prereleases) == None:
+            fail("ERROR: Distribution LLVM version {} does not match requested {}.".format(info.version_string, selection))
+    elif not _semver.eq(info.package_version if compiler_version(selection) != selection else info.version_string, selection):
+        fail("ERROR: Distribution package version {} does not match requested {}.".format(info.package_version, selection))
+
+def _target_runtime_metadata(rctx, metadata, distribution):
     if not metadata.get("target_runtimes"):
         return metadata
     builtins, extras, urls, profiles = _configured_distribution_data(rctx)
     distributions = _get_all_llvm_distributions(llvm_distributions = builtins, extra_llvm_distributions = extras, parsed_llvm_version = None, metadata = profiles)
-    compiler = distributions[basename]
+    compiler = distributions[distribution]
     entry_metadata = dict(metadata)
     runtime_archives = resolve_target_runtime_archives(entry_metadata, distributions, compiler.version_string)
     if runtime_archives:
@@ -742,25 +865,29 @@ def _target_runtime_metadata(rctx, metadata, basename):
                 fail("invalid catalogue target runtime '{}': {}".format(runtime.distribution, error))
             entry_metadata["target_runtimes"][target] = dict(
                 archive = _distribution_basename(runtime.distribution),
+                distribution = runtime.distribution,
                 version = runtime.version_string,
                 sha256 = runtime_sha,
-                urls = _archive_urls(rctx, runtime.version_string, _distribution_basename(runtime.distribution), runtime.distribution, urls),
+                urls = _archive_urls(rctx, runtime.version_string, _distribution_basename(runtime.distribution), runtime.distribution, urls, package_version = runtime.package_version),
                 strip_prefix = runtime.metadata.get("strip_prefix", _strip_prefix(basename = _distribution_basename(runtime.distribution), strip_suffix = "-rhel86")),
                 overlays = resolve_distribution_overlays(runtime.metadata, target),
                 runtime_requirements = runtime.metadata.get("runtime_requirements", {}),
             )
     return entry_metadata
 
-def _archive_urls(rctx, llvm_version, basename, distribution, user_distribution_urls):
-    if basename != distribution:
+def _archive_urls(rctx, llvm_version, basename, distribution, user_distribution_urls, *, package_version = None):
+    if basename != distribution and not distribution.startswith("https://") and not distribution.startswith("http://"):
         return [distribution]
     urls = []
-    url_suffix = "{0}/{1}".format(llvm_version, basename).replace("+", "%2B")
+    package_version = package_version or llvm_version
+    url_suffix = "{0}/{1}".format(package_version, basename).replace("+", "%2B")
     if rctx.attr.llvm_mirror:
         urls.append("{0}/{1}".format(rctx.attr.llvm_mirror, url_suffix))
     if rctx.attr.alternative_llvm_sources:
         for pattern in rctx.attr.alternative_llvm_sources:
-            urls.append(pattern.format(llvm_version = llvm_version, basename = basename))
+            urls.append(pattern.format(llvm_version = llvm_version, package_version = package_version, basename = basename, distribution = distribution))
+    if basename != distribution:
+        return urls + [distribution]
     configured_url = _configured_distribution_url(
         basename = basename,
         use_builtin_llvm_distributions = rctx.attr.use_builtin_llvm_distributions,
@@ -792,4 +919,6 @@ testing = struct(
     llvm_archive_suffixes = _llvm_archive_suffixes,
     normalize_and_check_sha256 = _normalize_and_check_sha256,
     required_llvm_release_name = _required_llvm_release_name,
+    distribution_urls = _distribution_urls,
+    explicit_distribution_metadata = _explicit_distribution_metadata,
 )

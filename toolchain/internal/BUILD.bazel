@@ -18,6 +18,7 @@ load(":distribution_metadata_test.bzl", "distribution_metadata_test_suite")
 load(":feature_overrides_test.bzl", "feature_overrides_test_suite")
 load("linker_distributions.bzl", "linker_version_test_writer")
 load(":llvm_distributions_test.bzl", "distributions_test_writer", "prerelease_test_writer", "requirements_test_writer")
+load(":package_identity_test.bzl", "package_identity_test_suite")
 load(":supported_platforms_test.bzl", "supported_platforms_test_suite")
 load(":target_triples_test.bzl", "target_triples_test_suite")
 load(":toolchain_tools_test.bzl", "toolchain_tools_test_suite")
@@ -28,6 +29,8 @@ exports_files(["template.modulemap"])
 archive_selection_test_suite(name = "archive_selection_tests")
 
 distribution_metadata_test_suite(name = "distribution_metadata_tests")
+
+package_identity_test_suite(name = "package_identity_tests")
 
 feature_overrides_test_suite(name = "feature_overrides_tests")
 

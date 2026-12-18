@@ -1,9 +1,9 @@
-0.0.0-aarch64-darwin/darwin/ -> LLVM-0.0.0-macOS-ARM64.tar.xz
+0.0.0-aarch64-darwin/darwin/ -> http://server/foo/bar/LLVM-0.0.0-macOS-ARM64.tar.xz#xyz
 0.0.0-aarch64-linux/linux/ -> LLVM-0.0.0-Linux-ARM64.tar.xz
-0.0.0-aarch64-windows/windows/ -> clang+llvm-0.0.0-aarch64-pc-windows-msvc.tar.xz
-0.0.0-x86_64-darwin/darwin/ -> LLVM-0.0.0-macOS-X64.tar.xz
-0.0.0-x86_64-linux/linux/ -> LLVM-0.0.0-Linux-X64.tar.xz
-0.0.0-x86_64-windows/windows/ -> clang+llvm-0.0.0-x86_64-pc-windows-msvc.tar.xz
+0.0.0-aarch64-windows/windows/ -> http://server/clang%2Bllvm-0.0.0-aarch64-pc-windows-msvc.tar.xz
+0.0.0-x86_64-darwin/darwin/ -> http://server/foo/bar/LLVM-0.0.0-macOS-X64.tar.xz
+0.0.0-x86_64-linux/linux/ -> /foo/bar/LLVM-0.0.0-Linux-X64.tar.xz?xyz
+0.0.0-x86_64-windows/windows/ -> http://server/path-to-file/clang%2Bllvm-0.0.0-x86_64-pc-windows-msvc.tar.xz#bla
 6.0.0-aarch64-linux/amzn/0 -> clang+llvm-6.0.0-aarch64-linux-gnu.tar.xz
 6.0.0-aarch64-linux/arch/0 -> clang+llvm-6.0.0-aarch64-linux-gnu.tar.xz
 6.0.0-aarch64-linux/centos/6 -> clang+llvm-6.0.0-aarch64-linux-gnu.tar.xz
