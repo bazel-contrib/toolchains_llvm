@@ -37,6 +37,13 @@ Only WORKSPACE/Bazel 7 repetitions and identical resolved-version aliases are
 removed. Different standard libraries, operating systems, input layouts and
 fixed extraction-version boundaries are not interchangeable scenarios.
 
+The ordinary native test compiler is LLVM 19. When the active SDK's TAPI stubs
+advertise `arm64e.x1`, a test-only feature override selects Apple ld for both
+target and execution configurations. LLVM 19's packaged LLD cannot parse that
+format. Older SDKs retain the original packaged-linker execution path; one
+additional native linker scenario explicitly verifies the known packaged-LLD
+rejection on newer SDKs. This does not change the library's linker defaults.
+
 ## Failure handling and resource policy
 
 Groups run sequentially and continue independent scenarios after failure. Each

@@ -118,6 +118,12 @@ llvm.toolchain(
     cxx_standard = {"": "c++17"},
     llvm_versions = LLVM_VERSIONS,
 )
+llvm.feature_override(
+    name = "llvm_toolchain",
+    features = ["test_native_darwin_linker"],
+    targets = ["darwin-aarch64", "darwin-x86_64"],
+    linker = {"darwin-aarch64": "auto", "darwin-x86_64": "auto"},
+)
 llvm.extra_target_compatible_with(
     name = "llvm_toolchain",
     constraints = ["@//:cxx17"],
@@ -139,6 +145,12 @@ llvm.toolchain(
     cxx_standard = {"": "c++20"},
     linker = {"": ""},
     llvm_versions = LLVM_VERSIONS,
+)
+llvm.feature_override(
+    name = "llvm_toolchain_cxx20",
+    features = ["test_native_darwin_linker"],
+    targets = ["darwin-aarch64", "darwin-x86_64"],
+    linker = {"darwin-aarch64": "auto", "darwin-x86_64": "auto"},
 )
 llvm.extra_target_compatible_with(
     name = "llvm_toolchain_cxx20",
