@@ -19,6 +19,10 @@ images=(
   "ubuntu:22.04"
 )
 
+# Preserve the legacy LLVM/OpenMP case formerly tested on Ubuntu 20.04.
+# Current LLVM distributions do not include the OpenMP headers/runtime.
+LLVM_VERSION="first:>=15.0.0,<17"
+
 git_root=$(git rev-parse --show-toplevel)
 readonly git_root
 
@@ -30,12 +34,12 @@ set -exuo pipefail
 # Common setup
 export DEBIAN_FRONTEND=noninteractive
 apt-get -qq update
-apt-get -qq -y install curl libtinfo5 libxml2 zlib1g-dev >/dev/null
+apt-get -qq -y install curl libtinfo5 libxml2 pkg-config zlib1g-dev >/dev/null
 # The above command gives some verbose output that can not be silenced easily.
 # https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=288778
 
 # Run tests
 cd /src
-tests/scripts/run_tests.sh -O
+tests/scripts/run_tests.sh -v '${LLVM_VERSION}' -W
 """
 done

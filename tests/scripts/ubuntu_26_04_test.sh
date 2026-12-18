@@ -16,10 +16,13 @@
 set -euo pipefail
 
 images=(
-  "ubuntu:20.04"
+  "ubuntu:26.04"
 )
 
-LLVM_VERSION="first:>=15.0.0,<17"
+# LLVM 19's packaged linker needs libxml2.so.2, which Ubuntu 26.04 no longer
+# supplies. Exercise the current LLVM 23 release line without importing old
+# distribution packages or substituting a system linker.
+LLVM_VERSION="latest:>=23,<24"
 
 git_root=$(git rev-parse --show-toplevel)
 readonly git_root
@@ -32,16 +35,12 @@ set -exuo pipefail
 # Common setup
 export DEBIAN_FRONTEND=noninteractive
 apt-get -qq update
-apt-get -qq -y install apt-utils curl libtinfo5 libxml2 pkg-config zlib1g-dev >/dev/null
+apt-get -qq -y install ca-certificates curl libatomic1 libtinfo6 libxml2-16 zlib1g-dev >/dev/null
 # The above command gives some verbose output that can not be silenced easily.
 # https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=288778
 
-# The WebAssembly tests use an LLVM version that is too new for the GNU libc
-# distributed in Ubuntu 20.04.
-disable_wasm_tests='-W'
-
 # Run tests
 cd /src
-tests/scripts/run_tests.sh -v '${LLVM_VERSION}' \${disable_wasm_tests}
+tests/scripts/run_tests.sh -O -v '${LLVM_VERSION}'
 """
 done
