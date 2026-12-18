@@ -99,5 +99,22 @@ common_test_args=(
   "--process_headers_in_dependencies"
 )
 
+# The ordinary test compiler is LLVM 19, whose LLD predates this SDK format.
+# An explicit test-only feature keeps the base/packaged-linker configuration
+# available for older SDKs and the negative compatibility probe.
+native_sdk_linker_override=0
+if [[ ${short_uname} == Darwin ]] && command -v xcrun >/dev/null; then
+  # shellcheck source=tests/scripts/native_sdk_linker.sh
+  source "${BASH_SOURCE[0]%/*}/native_sdk_linker.sh"
+  # Version resolution and pure logic tests do not themselves need an SDK.
+  if native_test_sdk="$(xcrun --show-sdk-path 2>/dev/null)" && native_sdk_requires_linker_override "${native_test_sdk}"; then
+    native_sdk_linker_override=1
+    common_test_args+=("--features=test_native_darwin_linker" "--host_features=test_native_darwin_linker")
+  fi
+fi
+# Used by the explicit packaged-linker compatibility probe.
+# shellcheck disable=SC2034
+readonly native_sdk_linker_override
+
 # Do not run autoconf to configure local CC toolchains.
 export BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1

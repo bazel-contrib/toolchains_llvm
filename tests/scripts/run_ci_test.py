@@ -106,6 +106,11 @@ class InventoryTest(unittest.TestCase):
             self.assertEqual({c.bazel for c in selected}, {"8.*", "9.*", "latest"})
             self.assertEqual({c.command[-1] for c in selected}, {"mold_" + mode})
 
+    def test_native_sdk_probe_is_an_additional_single_scenario(self):
+        cases = scenarios("macos", "linkers")
+        self.assertEqual(sum(c.name == "packaged-sdk-compatibility" for c in cases), 1)
+        self.assertFalse(any(c.name == "packaged-sdk-compatibility" for c in scenarios("linux", "linkers")))
+
     def test_unknown_suites_fail_instead_of_silently_skipping(self):
         for host, group in (("linux", "typo"), ("macos", "msan"), ("macos", "external-stdc++"), ("windows", "core9")):
             with self.assertRaises(ValueError):

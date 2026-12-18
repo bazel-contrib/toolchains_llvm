@@ -192,6 +192,8 @@ unpack LLVM's large-window zstd archives.
 On macOS, LLVM 23.1.0 to 23.1.2 require a linker override such as
 `linker = {"darwin-aarch64": "auto"}` with current SDKs. Their bundled linker
 is fixed in LLVM 23.1.3.
+Older bundled linkers can also reject newer SDK architectures (for example,
+LLVM 19 with SDK 27.3); select `auto` for native builds in that case.
 
 Set `use_builtin_llvm_distributions = False` only when the bundled distribution
 table must be ignored completely. It removes all bundled checksums and URLs
