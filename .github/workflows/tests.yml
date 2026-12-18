@@ -48,6 +48,9 @@ jobs:
       - run: tests/scripts/ubuntu_install_libtinfo.sh
       - name: Configure sanitizer address space
         run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Reclaim preinstalled SDK space on disposable Linux runner
+        if: matrix.suite != 'quick'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android
       - name: Install cross-execution support
         if: matrix.suite == 'cross' || matrix.suite == 'musl'
         run: |
@@ -113,6 +116,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: tests/scripts/ubuntu_install_libtinfo.sh
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android
       - run: python3 tests/scripts/run_ci.py linux 'external-${{ matrix.stdlib }}'
       - if: always()
         uses: actions/upload-artifact@v6

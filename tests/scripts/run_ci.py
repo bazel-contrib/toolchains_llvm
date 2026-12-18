@@ -47,8 +47,9 @@ def execute_scenario(command, **kwargs):
 def run_group(cases, output, *, resolver=resolve_bazel, execute=execute_scenario, environ=None):
     # Share checksum-keyed compressed downloads, not giant extracted compilers.
     # Everything in this directory belongs to this invocation and is reclaimed.
-    with tempfile.TemporaryDirectory(prefix="llvm-ci-downloads-") as downloads:
-        env = dict(os.environ if environ is None else environ)
+    env = dict(os.environ if environ is None else environ)
+    temporary_root = env.get("CI_BAZEL_TEMP_ROOT") or env.get("RUNNER_TEMP")
+    with tempfile.TemporaryDirectory(prefix="llvm-ci-downloads-", dir=temporary_root) as downloads:
         env["TEST_REPOSITORY_CACHE"] = downloads
         return _run_group(cases, output, resolver=resolver, execute=execute, environ=env)
 
@@ -83,7 +84,8 @@ def _run_group(cases, output, *, resolver, execute, environ):
                 print(json.dumps(record), flush=True)
                 # Isolate output/install/contents caches so completed scenarios
                 # cannot retain several unnecessary multi-GB LLVM extractions.
-                with tempfile.TemporaryDirectory(prefix="llvm-ci-output-") as output_root, logfile.open("w") as log:
+                temporary_root = env.get("CI_BAZEL_TEMP_ROOT") or env.get("RUNNER_TEMP")
+                with tempfile.TemporaryDirectory(prefix="llvm-ci-output-", dir=temporary_root) as output_root, logfile.open("w") as log:
                     case_env["TEST_BAZEL_OUTPUT_ROOT"] = output_root
                     result = execute(case.command, cwd=ROOT, env=case_env, stdout=log, stderr=subprocess.STDOUT)
                 record["exit_code"] = result.returncode

@@ -51,6 +51,9 @@ memory budget. Every scenario owns a temporary Bazel output root, reclaimed on
 completion; compressed checksum-keyed downloads are shared for that group only.
 It does not erase a user's global Bazel cache or leave idle servers in several
 fixture workspaces. Bazelisk is version/checksum pinned and reused locally.
+GitHub Actions uses its disk-backed `RUNNER_TEMP` directory. For local Linux
+hosts with a RAM-backed `/tmp`, set `CI_BAZEL_TEMP_ROOT` to an existing task-owned
+disk directory if needed; LLVM extractions can be several gigabytes.
 
 Measure actual durations, peak disk/memory and download volume from CI before
 claiming a performance improvement. BCR presubmits remain a separate release

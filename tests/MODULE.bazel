@@ -223,6 +223,7 @@ llvm.toolchain(
     stdlib = {"": "libc++"},
 )
 use_repo(llvm, "llvm_toolchain_libcxx")
+llvm.toolchain_root(name = "llvm_toolchain_libcxx", label = "@llvm_toolchain_llvm//:BUILD")
 
 llvm.toolchain(
     name = "llvm_toolchain_stdcpp",
@@ -230,6 +231,7 @@ llvm.toolchain(
     stdlib = {"": "stdc++"},
 )
 use_repo(llvm, "llvm_toolchain_stdcpp")
+llvm.toolchain_root(name = "llvm_toolchain_stdcpp", label = "@llvm_toolchain_llvm//:BUILD")
 
 llvm.toolchain(
     name = "llvm_toolchain_dynamic_stdcpp",
@@ -237,6 +239,7 @@ llvm.toolchain(
     stdlib = {"": "dynamic-stdc++"},
 )
 use_repo(llvm, "llvm_toolchain_dynamic_stdcpp")
+llvm.toolchain_root(name = "llvm_toolchain_dynamic_stdcpp", label = "@llvm_toolchain_llvm//:BUILD")
 
 # Example toolchain with user provided URLs.
 # TODO(siddharthab): Add test.
