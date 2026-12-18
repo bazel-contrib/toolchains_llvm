@@ -99,6 +99,13 @@ class InventoryTest(unittest.TestCase):
             self.assertEqual({c.bazel for c in cases}, {"8.*", "9.*", "latest"})
             self.assertEqual({c.env["TEST_STDLIB"] for c in cases}, {stdlib})
 
+    def test_manual_and_module_mold_are_independent_scenarios(self):
+        cases = scenarios("linux", "linkers")
+        for mode in ("module", "manual"):
+            selected = [c for c in cases if c.name.startswith("mold-" + mode + "-")]
+            self.assertEqual({c.bazel for c in selected}, {"8.*", "9.*", "latest"})
+            self.assertEqual({c.command[-1] for c in selected}, {"mold_" + mode})
+
     def test_unknown_suites_fail_instead_of_silently_skipping(self):
         for host, group in (("linux", "typo"), ("macos", "msan"), ("macos", "external-stdc++"), ("windows", "core9")):
             with self.assertRaises(ValueError):

@@ -165,6 +165,18 @@ llvm.toolchain(
 )
 use_repo(llvm, "llvm_toolchain_local_linker")
 
+# Explicit catalog selection without a mold module dependency. The separate
+# mold_module fixture covers optional module-version inference. Preserve the
+# former WORKSPACE manual-mold case by running the full ordinary C/C++ suite.
+llvm.toolchain(
+    name = "llvm_toolchain_mold",
+    cxx_standard = {"": "c++17"},
+    llvm_versions = LLVM_VERSIONS,
+    linker = {"linux-x86_64": "mold"},
+    linker_version = "latest:>=2.40.0,<3",
+)
+use_repo(llvm, "llvm_toolchain_mold")
+
 # MemorySanitizer end-to-end toolchain. Pinned to the exact LLVM build that the
 # instrumented libc++ overlay was compiled against, so the linked
 # libc++ is itself instrumented and ABI-compatible. Used only by the msan tests

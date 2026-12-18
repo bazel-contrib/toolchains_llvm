@@ -24,7 +24,7 @@ commands without executing or downloading anything.
 | feature_override_test                      | features on both hosts, including the former 8/WORKSPACE case ported to Bzlmod                                                                                      |
 | local_linker_test, unsupported_msan_test   | linkers; unsupported MSan remains a native macOS failure test                                                                                                       |
 | target_system_name_test                    | Linux musl; retain separate compile/link checks, ABI metadata and runtime roots                                                                                     |
-| mold_linker_test                           | Linux linkers; both optional module inference and explicit manual catalog selection without a mold dependency                                                       |
+| mold_linker_test                           | Linux linkers; optional module inference plus the full ordinary C/C++ suite with manual catalog selection and no mold dependency                                    |
 | external_test                              | external on both hosts and all three additional Linux stdlib variants                                                                                               |
 | container_test                             | Same nine distribution/sysroot scripts, without the repeated dependency-mode axis                                                                                   |
 | xcompile_test                              | cross on both hosts; retain dynamic/static and x86_64/AArch64 target cases; additionally execute outputs on Linux using native/QEMU and the declared sysroot loader |
