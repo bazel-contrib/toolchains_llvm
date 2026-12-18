@@ -29,9 +29,9 @@ def bazel_toolchain_dependencies():
     if not native.existing_rule("rules_cc"):
         http_archive(
             name = "rules_cc",
-            urls = ["https://github.com/bazelbuild/rules_cc/releases/download/0.2.30/rules_cc-0.2.30.tar.gz"],
-            sha256 = "ea7344c3751f4dee1487423affa32e7d676095204d55709fcdc27ef78826eda3",
-            strip_prefix = "rules_cc-0.2.30",
+            urls = ["https://github.com/bazelbuild/rules_cc/releases/download/0.2.31/rules_cc-0.2.31.tar.gz"],
+            sha256 = "e1922c18da2a3b8514a45d9c086ed840468c93b8ff1449f25bb837006733729e",
+            strip_prefix = "rules_cc-0.2.31",
         )
 
     # The pinned Darwin configuration uses apple_support's Xcode provider.
