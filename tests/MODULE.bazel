@@ -146,6 +146,11 @@ llvm.extra_target_compatible_with(
 )
 use_repo(llvm, "llvm_toolchain_cxx20")
 
+llvm.toolchain_root(
+    name = "llvm_toolchain_cxx20",
+    label = "@llvm_toolchain_llvm//:BUILD",
+)
+
 register_toolchains("@llvm_toolchain_cxx20//:all")
 
 # Optional toolchain used by the focused linker-selection CI job. `auto`
@@ -165,6 +170,11 @@ llvm.toolchain(
 )
 use_repo(llvm, "llvm_toolchain_local_linker")
 
+llvm.toolchain_root(
+    name = "llvm_toolchain_local_linker",
+    label = "@llvm_toolchain_llvm//:BUILD",
+)
+
 # Explicit catalog selection without a mold module dependency. The separate
 # mold_module fixture covers optional module-version inference. Preserve the
 # former WORKSPACE manual-mold case by running the full ordinary C/C++ suite.
@@ -176,6 +186,13 @@ llvm.toolchain(
     linker_version = "latest:>=2.40.0,<3",
 )
 use_repo(llvm, "llvm_toolchain_mold")
+
+# Only linker policy differs. Reuse the compiler instead of extracting the
+# same multi-GB archive for every registered test configuration on Bazel 8.
+llvm.toolchain_root(
+    name = "llvm_toolchain_mold",
+    label = "@llvm_toolchain_llvm//:BUILD",
+)
 
 # MemorySanitizer end-to-end toolchain. Pinned to the exact LLVM build that the
 # instrumented libc++ overlay was compiled against, so the linked
