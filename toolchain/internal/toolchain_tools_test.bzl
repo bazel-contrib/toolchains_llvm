@@ -31,9 +31,17 @@ def _full_distribution_test_impl(ctx):
     for os in ["linux", "darwin"]:
         asserts.equals(
             env,
-            dict(toolchain_tools(os), **{"llvm-libtool-darwin": "libtool"}),
+            toolchain_tools(os),
             toolchain_tools(os, struct(get_child = _present_tool)),
         )
+    return unittest.end(env)
+
+def _darwin_cross_tools_test_impl(ctx):
+    env = unittest.begin(ctx)
+    for available in [_present_tool, _missing_tool]:
+        distribution = struct(get_child = available)
+        asserts.equals(env, toolchain_tools("darwin", distribution), toolchain_tools("linux", distribution, darwin_target = True))
+        asserts.false(env, "llvm-libtool-darwin" in toolchain_tools("linux", distribution))
     return unittest.end(env)
 
 def _slim_distribution_test_impl(ctx):
@@ -70,6 +78,7 @@ def _partial_distribution_test_impl(ctx):
 _full_distribution_test = unittest.make(_full_distribution_test_impl)
 _slim_distribution_test = unittest.make(_slim_distribution_test_impl)
 _partial_distribution_test = unittest.make(_partial_distribution_test_impl)
+_darwin_cross_tools_test = unittest.make(_darwin_cross_tools_test_impl)
 
 def toolchain_tools_test_suite(name):
     unittest.suite(
@@ -77,4 +86,5 @@ def toolchain_tools_test_suite(name):
         _full_distribution_test,
         _slim_distribution_test,
         _partial_distribution_test,
+        _darwin_cross_tools_test,
     )

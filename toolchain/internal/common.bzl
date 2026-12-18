@@ -270,13 +270,9 @@ def attr_dict(attr):
 
     return dict(tuples)
 
-def toolchain_tools(os, llvm_bin = None):
+def toolchain_tools(os, llvm_bin = None, *, darwin_target = False):
     tools = dict(_toolchain_tools)
-    if os == "darwin":
-        tools.update(_toolchain_tools_darwin)
-    elif os == "linux" and llvm_bin != None and llvm_bin.get_child("llvm-libtool-darwin").exists:
-        # Linux LLVM packages can also supply the Mach-O archiver. Do not
-        # require it for ordinary Linux builds with packages that omit it.
+    if os == "darwin" or darwin_target:
         tools.update(_toolchain_tools_darwin)
     if llvm_bin != None:
         # Missing auxiliary tools must not prevent ordinary C/C++ builds.

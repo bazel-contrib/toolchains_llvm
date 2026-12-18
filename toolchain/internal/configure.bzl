@@ -279,7 +279,10 @@ def llvm_config_impl(rctx):
         wrapper_bin_prefix = "bin/"
         tools_path_prefix = "bin/"
         llvm_bin = rctx.path(Label(toolchain_root + ":BUILD.bazel")).dirname.get_child("bin")
-        tools = _toolchain_tools(os, llvm_bin)
+
+        # Do not add Darwin-only inputs to ordinary Linux toolchains just
+        # because the archive happens to ship the cross-archiver.
+        tools = _toolchain_tools(os, llvm_bin, darwin_target = any([target.startswith("darwin-") for target in rctx.attr.sysroot]))
         for tool_name, wrapper_name in tools.items():
             rctx.template(
                 paths.join(tools_path_prefix, wrapper_name),
@@ -289,7 +292,11 @@ def llvm_config_impl(rctx):
                     "%{tool_name}": tool_name,
                 },
             )
-            tool_inputs.append(llvm_dist_label_prefix + "bin/" + tool_name)
+
+            # Cross-Darwin libtool is declared by Darwin's ar_files below,
+            # not by every native Linux action/all_files group.
+            if os == "darwin" or tool_name != "llvm-libtool-darwin":
+                tool_inputs.append(llvm_dist_label_prefix + "bin/" + tool_name)
         if not rctx.attr.toolchain_roots:
             tool_libraries.append(llvm_dist_label_prefix + "runtime_shared_libraries")
         symlinked_tools_str = "".join([

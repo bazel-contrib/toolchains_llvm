@@ -26,6 +26,8 @@ sh_test(
     srcs = ["execution_test.sh"],
     args = ["$(rootpath :run_payload)"],
     data = [":run_payload"],
+    # Also serialize guest execution for direct `bazel test` users.
+    tags = ["exclusive"],
 )
 
 cc_binary(

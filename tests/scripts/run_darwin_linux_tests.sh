@@ -9,6 +9,11 @@ cd "${scripts_dir}/../darwin_linux"
 # The pinned generated SDK and Kido guest are macOS arm64, not arbitrary Apple
 # platforms. Keep their deployment target consistent with the compiler triple.
 common_test_args+=("--lockfile_mode=off" "--macos_minimum_os=13.0" "--repositories_without_autoloads=cc_compatibility_proxy")
+if [[ ${short_uname} == Linux ]]; then
+  # A generator and test can each boot a heavyweight guest. Match the verified
+  # serial Linux setup instead of overcommitting a small hosted runner.
+  common_test_args+=("--jobs=1" "--local_test_jobs=1")
+fi
 "${bazel}" --bazelrc=/dev/null test "${common_test_args[@]}" \
   //:execution_test //:host_consumer_test
 
@@ -22,4 +27,4 @@ python3 "${scripts_dir}/check_darwin_actions.py" "${actions}"
 payload="$("${bazel}" --bazelrc=/dev/null cquery "${common_test_args[@]}" \
   --output=files 'labels(binary, //:run_payload)')"
 execution_root="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" --lockfile_mode=off execution_root)"
-file "${execution_root}/${payload}" | tee /dev/stderr | grep -Eq 'Mach-O 64-bit (arm64 executable|executable arm64)'
+bash "${scripts_dir}/assert_file_type.sh" "${execution_root}/${payload}" 'Mach-O 64-bit (arm64 executable|executable arm64)'
