@@ -40,6 +40,7 @@ jobs:
             musl,
             absolute,
             system,
+            darwin-guest,
           ]
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -75,25 +76,14 @@ jobs:
             ci-results/**/*.json
             ci-results/**/*.log
   macos:
-    # Nine allocations, not a product of suite, Bazel version and dependency mode.
-    # Each group retains named scenarios and independently recorded failures.
+    # Three allocations; all stage-1 native scenarios remain. Linux guest
+    # coverage is additive, not a replacement for Xcode/Apple-linker checks.
     strategy:
       fail-fast: false
       matrix:
-        suite:
-          [
-            quick,
-            core8,
-            core9,
-            features,
-            linkers,
-            distributions,
-            external,
-            cross,
-            llvm22,
-          ]
+        suite: [compatibility, apple-tooling, consumers]
     runs-on: macos-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
       - name: Test scenarios

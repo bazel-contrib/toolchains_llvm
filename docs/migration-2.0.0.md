@@ -1,6 +1,7 @@
 # Migrating to toolchains_llvm 2.0.0
 
-2.0.0 is the planned post-1.15.0 release. Installation is Bzlmod-only:
+2.0.0 is the planned post-1.15.0 release, targeting January alongside Bazel 10
+without depending on its release date. Installation is Bzlmod-only:
 WORKSPACE setup and `bazel_toolchain_dependencies()` are removed. Compiler,
 linker, catalog, sysroot and feature-override behavior is otherwise retained.
 
@@ -55,6 +56,8 @@ Bazel 7 testing is removed; this does not by itself change the module's declared
 compatibility range. Bazel 8 remains important because its action inputs differ
 from Bazel 9's Merkle directory inputs.
 
-The CI consolidation does not add Apple SDK generation, a Darwin guest, or
-virtualization dependencies. Darwin-on-Linux integration is a separate follow-up.
+The optional [Darwin-on-Linux example](darwin-linux.md) adds pinned SDK/guest
+dependencies only in its own module; normal toolchain users do not acquire them.
+It is not a replacement for Xcode or a promise of compatibility with every Apple
+platform. Bazel 10 compatibility must be verified before the 2.0.0 release.
 See [CI coverage](ci-coverage.md) for the scenario mapping and resource policy.

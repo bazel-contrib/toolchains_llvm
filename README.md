@@ -674,9 +674,16 @@ project](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/linux/sysroo
 
 ### Cross-compilation
 
-The toolchain supports cross-compilation if you bring your own sysroot. When
-cross-compiling, we link against the libstdc++ from the sysroot
-(single-platform build behavior is to link against libc++ bundled with LLVM).
+For an opt-in, pinned macOS arm64 SDK and Darwin-on-Linux execution example,
+see [Darwin cross-compilation and execution](docs/darwin-linux.md). It combines
+this toolchain with `apple-sdk-gen` and `rules_kido`; neither is required for
+ordinary LLVM use. A generated SDK and a reduced Darwin guest do not replace
+Xcode, Apple's linker, or native validation of all Apple platform features.
+
+The toolchain supports cross-compilation if you bring your own sysroot. Linux
+cross-compilation defaults to libstdc++ from the sysroot unless a separate
+target runtime root supplies the requested library. Darwin targets use SDK
+libc++; the execution host's standard library is not used for the target.
 The following pairs have been tested to work for some hello-world binaries:
 
 - {linux, x86_64} -> {linux, aarch64}

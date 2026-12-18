@@ -34,7 +34,7 @@ def validate(workflow):
         macos += sum(str(r.get("os", job.get("runs-on", ""))).startswith("macos") for r in rows)
         if any(r.get("bzlmod") is False or str(r.get("bazel_version", "")).startswith("7.") for r in rows):
             raise ValueError("Removed WORKSPACE/Bazel 7 matrix leg in " + name)
-    if macos >= 10:
+    if macos > 3:
         raise ValueError("Native macOS allocation budget exceeded: " + str(macos))
     return allocations, macos
 

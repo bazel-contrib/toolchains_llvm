@@ -21,7 +21,7 @@ for release artifacts and the [README](README.md) for configuration and requirem
 
 ### CI coverage and resource use
 
-- Consolidate 113 workflow allocations into 36, including nine native macOS
+- Consolidate 113 workflow allocations into 31, including three native macOS
   jobs instead of 38. Preserve unique scenarios, port manual mold configuration
   to Bzlmod, and retain both pre-Merkle and Merkle runtime/header input checks.
 - Execute GNU/Linux cross-built binaries under the matching sysroot loader and
@@ -31,6 +31,17 @@ for release artifacts and the [README](README.md) for configuration and requirem
 - Bound Bazel resources, reclaim task-owned extractions after each scenario,
   share checksum-keyed compressed downloads within a group, and remove the
   Wasm test's global repository-cache deletion.
+
+### Darwin cross-compilation and execution
+
+- Add an optional, checksum-pinned macOS arm64 SDK and Kido execution example,
+  exercised on both native macOS and Linux. Verify C/C++ static archives,
+  exceptions, output/exit behavior and a source-built Darwin generator whose
+  output is consumed by a host C++ build. No guest/SDK dependency is added to
+  ordinary toolchain use. See the [guide](docs/darwin-linux.md).
+- Select SDK libc++, Mach-O linker flags and the bundled Darwin archiver by
+  target platform, including Linux-to-Darwin cross-compilation. Retain all
+  existing native macOS scenarios while adding Linux guest coverage.
 
 ## 1.15.0
 

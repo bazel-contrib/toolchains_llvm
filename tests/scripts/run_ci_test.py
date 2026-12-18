@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from ci_suites import LINUX_GROUPS, MACOS_GROUPS, Scenario, scenarios
+from ci_suites import BASE_GROUPS, LINUX_GROUPS, MACOS_GROUPS, Scenario, scenarios
 from run_ci import run_group
 
 
@@ -75,7 +75,7 @@ class DriverTest(unittest.TestCase):
 class InventoryTest(unittest.TestCase):
     def test_native_macos_job_budget_and_unique_names(self):
         self.assertEqual(len(MACOS_GROUPS), len(set(MACOS_GROUPS)))
-        self.assertLess(len(MACOS_GROUPS), 10)
+        self.assertLessEqual(len(MACOS_GROUPS), 3)
         for host, groups in (("linux", LINUX_GROUPS), ("macos", MACOS_GROUPS)):
             for group in groups:
                 cases = scenarios(host, group)
@@ -83,6 +83,14 @@ class InventoryTest(unittest.TestCase):
                 self.assertEqual(len(cases), len({case.name for case in cases}))
                 self.assertFalse(any(c.bazel.startswith("7.") for c in cases))
                 self.assertFalse(any("USE_BZLMOD" in c.env for c in cases))
+
+    def test_native_regrouping_preserves_every_scenario(self):
+        before = [case for group in BASE_GROUPS for case in scenarios("macos", group)]
+        after = [case for group in MACOS_GROUPS for case in scenarios("macos", group)]
+        retained = [case for case in after if not case.name.startswith("darwin-sdk-execution-")]
+        self.assertCountEqual(before, retained)
+        self.assertEqual(len(after) - len(retained), 3)
+        self.assertEqual({case.bazel for case in scenarios("linux", "darwin-guest")}, {"8.*", "9.*", "latest"})
 
     def test_preserve_archive_boundaries_and_legacy_layout(self):
         for host in ("linux", "macos"):

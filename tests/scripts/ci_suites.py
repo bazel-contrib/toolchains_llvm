@@ -21,14 +21,26 @@ def versions(name, filename, selections=("8.*", "9.*", "latest"), *args, **env):
             for v in selections]
 
 
-MACOS_GROUPS = ("quick", "core8", "core9", "features", "linkers", "distributions", "external", "cross", "llvm22")
-LINUX_GROUPS = MACOS_GROUPS + ("msan", "musl", "absolute", "system")
+BASE_GROUPS = ("quick", "core8", "core9", "features", "linkers", "distributions", "external", "cross", "llvm22")
+# Allocation changes do not remove the native scenarios. Guest coverage is
+# additional until a specific native scenario has demonstrated equivalence.
+MACOS_MEMBERS = {
+    "compatibility": ("quick", "core8", "core9"),
+    "apple-tooling": ("linkers", "distributions", "llvm22"),
+    "consumers": ("features", "external", "cross", "darwin-guest"),
+}
+MACOS_GROUPS = tuple(MACOS_MEMBERS)
+LINUX_GROUPS = BASE_GROUPS + ("msan", "musl", "absolute", "system", "darwin-guest")
 
 
 def scenarios(host, group):
     """Every group is sequential; distinct Bazel aliases are deduplicated at run time."""
     if host not in ("linux", "macos"):
         raise ValueError("Unsupported host: " + host)
+    if host == "macos" and group in MACOS_MEMBERS:
+        return [case for member in MACOS_MEMBERS[group] for case in scenarios(host, member)]
+    if group == "darwin-guest":
+        return versions("darwin-sdk-execution", "run_darwin_linux_tests.sh", ("8.*", "9.*", "latest"))
     if group == "quick":
         return [
             Scenario("distribution-scripts", (sys.executable, "-m", "unittest", "discover", "-s", "utils", "-p", "*_test.py", "-v")),

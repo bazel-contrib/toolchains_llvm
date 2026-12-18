@@ -15,7 +15,7 @@ def workflow():
 
 class WorkflowTest(unittest.TestCase):
     def test_expected_groups_and_budget(self):
-        self.assertEqual(validate(workflow()), (23, 9))
+        self.assertEqual(validate(workflow()), (18, 3))
 
     def test_missing_gate_dependency_fails(self):
         doc = workflow()

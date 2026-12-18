@@ -1,0 +1,51 @@
+module(name = "darwin_linux_tests")
+
+bazel_dep(name = "toolchains_llvm", version = "0.0.0")
+local_path_override(module_name = "toolchains_llvm", path = "../..")
+bazel_dep(name = "rules_cc", version = "0.2.31")
+bazel_dep(name = "rules_shell", version = "0.10.0")
+bazel_dep(name = "rules_kido", version = "0.1.2")
+archive_override(
+    module_name = "rules_kido",
+    integrity = "sha256-h4aqnKpIx8HdH6j4uHzAcOOQh6EWKjTmE0kbtKNa36o=",
+    strip_prefix = "rules_kido-0.1.2",
+    urls = ["https://github.com/hermeticbuild/rules_kido/releases/download/v0.1.2/rules_kido-v0.1.2.tar.gz"],
+)
+archive_override(
+    module_name = "rules_qemu",
+    integrity = "sha256-jRzY4ZESATdrsDgXfIQCsDwfBw5RQxrbLguWsNWptMY=",
+    strip_prefix = "rules_qemu-0.4.0",
+    urls = ["https://github.com/hermeticbuild/rules_qemu/releases/download/v0.4.0/rules_qemu-v0.4.0.tar.gz"],
+)
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+http_archive(
+    name = "macos_sdk",
+    build_file = "//:sdk.BUILD.bazel",
+    sha256 = "3281da9a07dc53fbbdb17f92d3c1bf2f1735a3c1bdbbbbd90880030647afce8d",
+    strip_prefix = "MacOSX.sdk",
+    urls = ["https://github.com/hermeticbuild/apple-sdk-gen/releases/download/0.0.10/MacOSX.sdk.tar.zst"],
+)
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+llvm.toolchain(
+    name = "llvm_darwin",
+    llvm_version = "23.1.6.2",
+    extra_llvm_distribution_files = ["@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc"],
+    use_builtin_llvm_distributions = False,
+    cxx_standard = {"": "c++20"},
+    stdlib = {
+        "linux-x86_64": "stdc++",
+        "linux-aarch64": "stdc++",
+        "darwin-aarch64": "builtin-libc++",
+    },
+    linker = {"darwin-aarch64": ""},
+    target_system_name = {"darwin-aarch64": "arm64-apple-macosx13.0"},
+)
+llvm.sysroot(
+    name = "llvm_darwin",
+    targets = ["darwin-aarch64"],
+    label = "@macos_sdk//:sysroot",
+)
+use_repo(llvm, "llvm_darwin")
+register_toolchains("@llvm_darwin//:all")
