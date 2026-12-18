@@ -27,6 +27,22 @@ _target_pairs = ", ".join(_supported_os_arch_keys())
 
 # Atributes common to both `llvm` and `toolchain` repository rules.
 common_attrs = {
+    "urls": attr.string_list_dict(
+        mandatory = False,
+        doc = ("URLs to LLVM pre-built binary distribution archives, keyed by host OS " +
+               "release name and architecture, e.g. darwin-x86_64, darwin-aarch64, " +
+               "ubuntu-20.04-x86_64, etc., or a less specific OS and arch pair " +
+               "({}). ".format(_target_pairs) +
+               "May also need the `strip_prefix` attribute. " +
+               "Consider also setting the `sha256` attribute. An empty key is " +
+               "used to specify a fallback default for all hosts. This attribute " +
+               "overrides `distribution`, `llvm_version`, `llvm_mirror` and " +
+               "`alternative_llvm_sources` attributes if the host OS key is present."),
+    ),
+    "sha256": attr.string_dict(
+        mandatory = False,
+        doc = "The expected SHA-256 of the file downloaded as per the `urls` attribute.",
+    ),
     "distribution": attr.string(
         default = "auto",
         doc = ("Exact catalogue identity (filename or full release-qualified URL) " +
@@ -99,22 +115,6 @@ llvm_repo_attrs.update({
                "An exact fourth numeric component pins the package revision, e.g. " +
                "23.1.6.2 selects package revision 2 while configuring LLVM 23.1.6. " +
                "Selectors use the pinned catalogue and configured extras, not live release discovery."),
-    ),
-    "urls": attr.string_list_dict(
-        mandatory = False,
-        doc = ("URLs to LLVM pre-built binary distribution archives, keyed by host OS " +
-               "release name and architecture, e.g. darwin-x86_64, darwin-aarch64, " +
-               "ubuntu-20.04-x86_64, etc., or a less specific OS and arch pair " +
-               "({}). ".format(_target_pairs) +
-               "May also need the `strip_prefix` attribute. " +
-               "Consider also setting the `sha256` attribute. An empty key is " +
-               "used to specify a fallback default for all hosts. This attribute " +
-               "overrides `distribution`, `llvm_version`, `llvm_mirror` and " +
-               "`alternative_llvm_sources` attributes if the host OS key is present."),
-    ),
-    "sha256": attr.string_dict(
-        mandatory = False,
-        doc = "The expected SHA-256 of the file downloaded as per the `urls` attribute.",
     ),
     "strip_prefix": attr.string_dict(
         mandatory = False,
