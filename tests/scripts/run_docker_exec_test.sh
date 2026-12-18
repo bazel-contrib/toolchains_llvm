@@ -27,7 +27,7 @@ if "${CI:-false}"; then
   exit 1
 fi
 
-scripts_dir="$(dirname "${BASH_SOURCE[0]}")"
+scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${scripts_dir}/bazel.sh"
 "${bazel}" version
 
@@ -61,6 +61,6 @@ build_args=(
 )
 
 "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" //:stdlib_test
-file "${binpath}" | tee /dev/stderr | grep -q ELF
+bash "${scripts_dir}/assert_file_type.sh" "${binpath}" ELF
 docker run --rm -it --platform=linux/amd64 \
   --mount "type=bind,source=${binpath},target=/stdlib_test" "${base_image}" /stdlib_test

@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-scripts_dir="$(dirname "${BASH_SOURCE[0]}")"
+scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${scripts_dir}/bazel.sh"
 "${bazel}" version
 
@@ -126,7 +126,7 @@ xcompile_test() {
   "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" //:stdlib_test
   local binpath
   binpath="$(binpath_for)"
-  file "${binpath}" | tee /dev/stderr | grep -qE "${arch_regex}"
+  bash "${scripts_dir}/assert_file_type.sh" "${binpath}" "${arch_regex}"
   check_with_image "${docker_platform}" "gcr.io/distroless/cc-debian11" "${binpath}" # Need glibc image for system libraries.
 
   echo ""
@@ -136,7 +136,7 @@ xcompile_test() {
   )
   "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" //:stdlib_test
   binpath="$(binpath_for)"
-  file "${binpath}" | tee /dev/stderr | grep -qE "${arch_regex}"
+  bash "${scripts_dir}/assert_file_type.sh" "${binpath}" "${arch_regex}"
   check_with_image "${docker_platform}" "gcr.io/distroless/static-debian11" "${binpath}"
 }
 
