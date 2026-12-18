@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-scripts_dir="${BASH_SOURCE[0]%/*}"
+scripts_dir="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
 # shellcheck source=tests/scripts/bazel.sh
 source "${scripts_dir}/bazel.sh"
 cd "${scripts_dir}/../msan_catalogue"
@@ -22,7 +22,7 @@ arm_binary="$("${bazel}" --bazelrc=/dev/null cquery "${common_args[@]}" \
   --symlink_prefix=/ --features=msan --platforms=//:linux_arm64 \
   --output=files //:stdlib_test)"
 execution_root="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" execution_root)"
-file "${execution_root}/${arm_binary}" | tee /dev/stderr | grep -F 'ARM aarch64'
+bash "${scripts_dir}/assert_file_type.sh" "${execution_root}/${arm_binary}" 'ARM aarch64'
 
 log="$(mktemp)"
 trap 'rm -f "${log}"' EXIT

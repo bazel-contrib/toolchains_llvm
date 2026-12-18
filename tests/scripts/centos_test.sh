@@ -30,7 +30,7 @@ readonly git_root
 
 for image in "${images[@]}"; do
   docker pull "${image}"
-  docker run --rm --entrypoint=/bin/bash --env USE_BZLMOD --volume="${git_root}:/src:ro" "${image}" -c """
+  docker run --rm --entrypoint=/bin/bash --env BAZEL_BATCH=1 --volume="${git_root}:/src:ro" "${image}" -c """
 set -exuo pipefail
 
 # Need system glibc and headers.

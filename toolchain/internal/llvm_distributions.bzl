@@ -292,11 +292,6 @@ def _explicit_distribution_metadata(rctx, urls, sha256):
     builtins, extras, configured_urls, profiles = _configured_distribution_data(rctx)
     entries = _get_all_llvm_distributions(llvm_distributions = builtins, extra_llvm_distributions = extras, parsed_llvm_version = None, metadata = profiles)
     exact = [info for identity, info in entries.items() if identity in urls or _configured_distribution_url(basename = identity, use_builtin_llvm_distributions = rctx.attr.use_builtin_llvm_distributions, user_distribution_urls = configured_urls) in urls]
-    pinned = entries.get(rctx.attr.distribution)
-    if pinned:
-        if any([_normalize_and_check_sha256(info.sha256)[0] != _normalize_and_check_sha256(pinned.sha256)[0] for info in exact]):
-            fail("ERROR: Explicit archive conflicts with the pinned distribution identity; different bytes require a different identity.")
-        exact = [pinned]
     if exact:
         if sha256 and any([_normalize_and_check_sha256(info.sha256)[0] != sha256 for info in exact]):
             fail("ERROR: Explicit archive SHA256 differs from its catalogue identity; use a distinct catalogue entry for different bytes.")
@@ -309,17 +304,12 @@ def _explicit_distribution_metadata(rctx, urls, sha256):
         # The digest, not the spelling of the filename, proves byte identity.
         candidates = [info for info in entries.values() if sha256 and info.sha256.removeprefix("sha256:").lower() == sha256]
         if not candidates:
-            if any([any([field in info.metadata for field in ["version", "platforms", "strip_prefix", "requirements", "runtime_requirements", "target_runtimes", "overlays"]]) for info in named]):
-                fail("ERROR: Cannot associate explicit archive with catalogue policy: provide the matching SHA256 and distribution identity, or add a distinct checksum-pinned catalogue entry.")
+            if not sha256 and any([any([field in info.metadata for field in ["version", "platforms", "strip_prefix", "requirements", "runtime_requirements", "target_runtimes", "overlays"]]) for info in named]):
+                fail("ERROR: Cannot associate explicit archive with catalogue policy: provide the matching SHA256 or use the complete catalogue URL in urls.")
             return {"distribution": urls[0]}, sha256
 
-    selection = version_selectors.resolve_environment(rctx, _get_llvm_version(rctx))
-    if not _is_requirement(selection) and compiler_version(selection) != selection:
-        candidates = [info for info in candidates if _semver.eq(info.package_version, selection)]
-        if not candidates:
-            fail("ERROR: Explicit archive package version does not match requested {}.".format(selection))
     if len(candidates) != 1:
-        fail("ERROR: Ambiguous catalogue identity for explicit archive; set distribution to a complete release-qualified identity.")
+        fail("ERROR: Ambiguous catalogue identity for explicit archive; use its complete catalogue URL in urls.")
     info = candidates[0]
     digest, error = _normalize_and_check_sha256(info.sha256)
     if error or not digest:
@@ -744,16 +734,23 @@ def _required_llvm_release_name(*, version_or_requirements, all_llvm_distributio
         return selected[0], selected[1], None
     return None, None, "ERROR: No matching distribution found."
 
-def _required_llvm_release_name_rctx(rctx, llvm_version):
+def _required_llvm_release_name_rctx(rctx, llvm_version, *, distribution = None):
     llvm_version = version_selectors.resolve_environment(rctx, llvm_version)
+    distribution = distribution if distribution != None else rctx.attr.distribution
     builtin_distributions, user_distributions, _, metadata = _configured_distribution_data(rctx)
     all_llvm_distributions = _get_all_llvm_distributions(
         llvm_distributions = builtin_distributions,
         extra_llvm_distributions = user_distributions,
-        parsed_llvm_version = _parse_version(llvm_version) if rctx.attr.distribution == "auto" and not _is_requirement(llvm_version) else None,
+        parsed_llvm_version = _parse_version(llvm_version) if distribution == "auto" and not _is_requirement(llvm_version) else None,
         metadata = metadata,
     )
-    info = all_llvm_distributions.get(rctx.attr.distribution)
+    info = all_llvm_distributions.get(distribution)
+    if not info and distribution != "auto" and not getattr(rctx.attr, "toolchain_roots", {}):
+        key, _ = exec_os_arch_dict_value(rctx, "urls")
+        sha256 = rctx.attr.sha256.get(key, "")
+        if sha256:
+            entry_metadata, _ = _explicit_distribution_metadata(rctx, [distribution], sha256)
+            info = all_llvm_distributions.get(entry_metadata["distribution"])
     if info:
         _check_distribution_selection(info, llvm_version, rctx.attr.llvm_version_allow_prereleases)
         return info.version_string, info.distribution, None
@@ -767,8 +764,22 @@ def _required_llvm_release_name_rctx(rctx, llvm_version):
 
 def required_llvm_version_rctx(rctx):
     _, llvm_version = exec_os_arch_dict_value(rctx, "llvm_versions")
+    distribution = rctx.attr.distribution
+    key, urls = exec_os_arch_dict_value(rctx, "urls")
+    if urls and not getattr(rctx.attr, "toolchain_roots", {}):
+        # Configuration must describe the archive actually selected by the
+        # matching host override, not an unused distribution/version fallback.
+        metadata, _ = _explicit_distribution_metadata(rctx, urls, rctx.attr.sha256.get(key, ""))
+        actual_version = metadata.get("package_version") or metadata.get("version")
+        if actual_version:
+            return compiler_version(actual_version)
+
+        # Uncatalogued explicit archives still use llvm_versions as a compiler
+        # configuration hint. Do not validate the overridden distribution.
+        llvm_version = version_selectors.resolve_environment(rctx, llvm_version)
+        distribution = "auto"
     if _is_requirement(llvm_version):
-        llvm_version, distribution, error = _required_llvm_release_name_rctx(rctx, llvm_version)
+        llvm_version, distribution, error = _required_llvm_release_name_rctx(rctx, llvm_version, distribution = distribution)
         if error:
             fail(error)
         if llvm_version:
@@ -802,6 +813,7 @@ def _distribution_urls(rctx, *, bazel_version = None):
     sha256, shaerr = _normalize_and_check_sha256(sha256)
     if shaerr:
         fail(shaerr)
+    entry_metadata = {}
 
     if rctx.attr.distribution == "auto":
         bazel_version = bazel_version if bazel_version != None else native.bazel_version
@@ -826,6 +838,11 @@ def _distribution_urls(rctx, *, bazel_version = None):
     else:
         distribution = rctx.attr.distribution
         dist_info = all_llvm_distributions.get(distribution, None)
+        if not dist_info and sha256:
+            # A distribution-only mirror needs the same digest-proven policy
+            # association as urls, without changing its chosen download URL.
+            entry_metadata, sha256 = _explicit_distribution_metadata(rctx, [distribution], sha256)
+            dist_info = all_llvm_distributions.get(entry_metadata["distribution"])
         if dist_info:
             _check_distribution_selection(dist_info, llvm_version, rctx.attr.llvm_version_allow_prereleases)
         if sha256:
@@ -837,7 +854,7 @@ def _distribution_urls(rctx, *, bazel_version = None):
             fail("ERROR: Unknown LLVM release: %s\nUse the complete catalogue identity, including the release-qualified URL for rebuilt packages." % distribution)
 
     basename = _distribution_basename(distribution)
-    entry_metadata = dist_info.metadata if dist_info else {}
+    entry_metadata = dist_info.metadata if dist_info else entry_metadata
     if not strip_prefix:
         strip_prefix = entry_metadata["strip_prefix"] if "strip_prefix" in entry_metadata else _strip_prefix(basename = basename, strip_suffix = "-rhel86")
     return _archive_urls(rctx, dist_info.version_string if dist_info else compiler_version(llvm_version), basename, distribution, user_distribution_urls, package_version = dist_info.package_version if dist_info else llvm_version), sha256, strip_prefix, entry_metadata

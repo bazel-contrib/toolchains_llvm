@@ -55,10 +55,6 @@ load(
 )
 load("//toolchain/internal:target_triples.bzl", "select_target_stdlib", "target_sysroot_tuple", "target_triple_error")
 
-# When bzlmod is enabled, canonical repos names have @@ in them, while under
-# workspace builds, there is never a @@ in labels.
-BZLMOD_ENABLED = "@@" in str(Label("//:unused"))
-
 def _detect_gcc_cxx_headers(rctx, sysroot_path, target_system_name):
     """Detect GCC C++ header directories in a sysroot.
 
@@ -123,14 +119,9 @@ def _detect_gcc_cxx_headers(rctx, sysroot_path, target_system_name):
 def _empty_repository(rctx):
     # A fallback may be unavailable on this execution platform while an
     # override explicitly supplies a distribution or another execution platform.
-    registrations, names = _variant_registrations(rctx)
+    registrations = _variant_registrations(rctx)
     rctx.file("BUILD.bazel", "exports_files([\"toolchain_manifest.json\"])\n" + registrations)
     rctx.file("toolchain_manifest.json", "[]")
-    rctx.template(
-        "toolchains.bzl",
-        rctx.attr._toolchains_bzl_tpl,
-        {"%{toolchain_labels}": ",\n        ".join([repr(name) for name in names])},
-    )
 
 def _join(path1, path2):
     if path1:
@@ -175,7 +166,7 @@ def llvm_config_impl(rctx):
     if rctx.attr.feature_base_llvm:
         toolchain_root = str(rctx.attr.feature_base_llvm).rsplit(":", 1)[0]
     elif not rctx.attr.toolchain_roots:
-        toolchain_root = ("@" if BZLMOD_ENABLED else "") + "@%s_llvm//" % rctx.attr.name
+        toolchain_root = "@@%s_llvm//" % rctx.attr.name
     else:
         _, toolchain_root = _exec_os_arch_dict_value(rctx, "toolchain_roots")
 
@@ -342,7 +333,6 @@ def llvm_config_impl(rctx):
         use_absolute_paths_sysroot,
     )
 
-    workspace_name = rctx.name
     toolchain_info = struct(
         distribution_metadata = distribution_metadata,
         target_distribution_metadata = target_distribution_metadata,
@@ -407,9 +397,8 @@ def llvm_config_impl(rctx):
         extra_enabled_features = rctx.attr.extra_enabled_features,
     )
     exec_dl_ext = "dylib" if os == "darwin" else "so"
-    cc_toolchains_str, toolchain_labels_str, registrations = _cc_toolchains_str(
+    cc_toolchains_str, registrations = _cc_toolchains_str(
         rctx,
-        workspace_name,
         toolchain_info,
         use_absolute_paths_llvm,
     )
@@ -421,15 +410,6 @@ def llvm_config_impl(rctx):
         llvm_dist_rel_path,
         llvm_dist_label_prefix,
         exec_dl_ext,
-    )
-
-    # Convenience macro to register all generated toolchains.
-    rctx.template(
-        "toolchains.bzl",
-        rctx.attr._toolchains_bzl_tpl,
-        {
-            "%{toolchain_labels}": toolchain_labels_str,
-        },
     )
 
     # BUILD file with all the generated toolchain definitions.
@@ -471,7 +451,6 @@ def llvm_config_impl(rctx):
 
 def _cc_toolchains_str(
         rctx,
-        workspace_name,
         toolchain_info,
         use_absolute_paths_llvm):
     # Since all the toolchains rely on downloading the right LLVM toolchain for
@@ -488,7 +467,6 @@ def _cc_toolchains_str(
     # `--extra_toolchains` flag when cross-compiling.
 
     cc_toolchains_str = ""
-    toolchain_names = []
     registrations = []
     for (target_os, target_arch) in _supported_targets:
         if _is_standalone_arch(target_os, target_arch):
@@ -506,27 +484,18 @@ def _cc_toolchains_str(
         if cc_toolchain_str:
             cc_toolchains_str = cc_toolchains_str + cc_toolchain_str
             registrations.append(_toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info))
-            toolchain_name = "@{}//:cc-toolchain-{}".format(workspace_name, suffix)
-            toolchain_names.append(toolchain_name)
 
-    variant_registrations, variant_names = _variant_registrations(rctx)
-    cc_toolchains_str += variant_registrations
-    toolchain_names.extend(variant_names)
-
-    sep = ",\n" + " " * 8  # 2 tabs with tabstop=4.
-    toolchain_labels_str = sep.join(["\"{}\"".format(d) for d in toolchain_names])
-    return cc_toolchains_str, toolchain_labels_str, registrations
+    cc_toolchains_str += _variant_registrations(rctx)
+    return cc_toolchains_str, registrations
 
 def _variant_registrations(rctx):
     registrations = ""
-    names = []
     for index, manifest in enumerate(rctx.attr.feature_variants):
         for registration in json.decode(rctx.read(manifest)):
             name = "feature-{}-{}".format(index, registration["name"])
             registration["name"] = name
             registrations += _registration_str(registration)
-            names.append("@{}//:{}".format(rctx.name, name))
-    return registrations, names
+    return registrations
 
 def _toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info):
     target_pair = _os_arch_pair(target_os, target_arch)
@@ -534,7 +503,7 @@ def _toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info
     if rctx.attr.feature_condition:
         settings = settings + [str(rctx.attr.feature_condition)]
     if _has_distribution_requirements(toolchain_info, target_pair):
-        settings = settings + ["{}@{}//:distribution-compatible-{}".format("@" if BZLMOD_ENABLED else "", rctx.name, suffix)]
+        settings = settings + ["@@{}//:distribution-compatible-{}".format(rctx.name, suffix)]
     return {
         "name": "cc-toolchain-" + suffix,
         "exec_compatible_with": [
@@ -546,7 +515,7 @@ def _toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info
             str(Label("@platforms//os:" + _os_bzl(target_os))),
         ] + toolchain_info.extra_target_compatible_with.get(target_pair, []) + toolchain_info.extra_target_compatible_with.get("", []),
         "target_settings": settings,
-        "toolchain": "{}@{}//:cc-clang-{}".format("@" if BZLMOD_ENABLED else "", rctx.name, suffix),
+        "toolchain": "@@{}//:cc-clang-{}".format(rctx.name, suffix),
         "toolchain_type": "@bazel_tools//tools/cpp:toolchain_type",
     }
 

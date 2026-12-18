@@ -18,7 +18,7 @@ rules_cc 0.2.30 removed Darwin support from its private Unix configuration
 rule (bazelbuild/rules_cc#1010). Keep the last working definition for Darwin
 only. Its imports use the consumer's current rules_cc/apple_support providers;
 this does not introduce a second rules_cc module or replace its other rules.
-Both MODULE.bazel and WORKSPACE setup use this same repository rule.
+MODULE.bazel registers this repository for Bzlmod consumers.
 """
 
 def _impl(rctx):

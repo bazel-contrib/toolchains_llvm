@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-scripts_dir="$(dirname "${BASH_SOURCE[0]}")"
+scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${scripts_dir}/bazel.sh"
 "${bazel}" version
 
@@ -38,12 +38,61 @@ binpath_for() {
 # Runs the cross-compiled binary inside a container for the matching platform.
 # Skipped in CI because the macOS GitHub Action runners do not have docker.
 check_with_image() {
-  if "${CI:-false}"; then
-    return
-  fi
   local docker_platform="$1"
   local image="$2"
   local binpath="$3"
+  if [[ ${short_uname} == Linux ]]; then
+    # CI used to verify ELF type only. Run the same binaries as well, using
+    # the declared sysroot's loader instead of accidentally testing host glibc.
+    local target_arch triple sysroot_repo sysroot execution_root
+    case "${docker_platform}" in
+    linux/amd64)
+      target_arch=x86_64
+      triple=x86_64-linux-gnu
+      sysroot_repo=@org_chromium_sysroot_linux_x64//sysroot
+      ;;
+    linux/arm64)
+      target_arch=aarch64
+      triple=aarch64-linux-gnu
+      sysroot_repo=@org_chromium_sysroot_linux_arm64//sysroot
+      ;;
+    *)
+      echo >&2 "Unknown cross-execution platform: ${docker_platform}"
+      return 1
+      ;;
+    esac
+    local runner=()
+    local current_arch
+    current_arch="$(uname -m)"
+    if [[ ${current_arch} != "${target_arch}" ]]; then
+      command -v "qemu-${target_arch}" >/dev/null
+      runner+=("qemu-${target_arch}")
+    fi
+    if readelf -l "${binpath}" | grep -q INTERP; then
+      sysroot="$("${bazel}" --bazelrc=/dev/null cquery "${common_args[@]}" \
+        --output=files "${sysroot_repo}")"
+      execution_root="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" execution_root)"
+      sysroot="${execution_root}/${sysroot}"
+      local loader
+      if [[ ${target_arch} == x86_64 ]]; then
+        loader="${sysroot}/lib/${triple}/ld-linux-x86-64.so.2"
+      else
+        loader="${sysroot}/lib/${triple}/ld-linux-aarch64.so.1"
+      fi
+      runner+=("${loader}" --library-path "${sysroot}/lib/${triple}:${sysroot}/usr/lib/${triple}")
+    fi
+    local output
+    output="$("${runner[@]}" "${binpath}")"
+    if [[ ${output} != 'Hello World!' ]]; then
+      echo >&2 "Unexpected cross-binary output: ${output}"
+      return 1
+    fi
+    echo "Executed ${docker_platform} binary and verified output"
+    return
+  fi
+  if "${CI:-false}"; then
+    return
+  fi
   docker run --rm -it --platform="${docker_platform}" \
     --mount "type=bind,source=${binpath},target=/stdlib_test" "${image}" /stdlib_test
 }
@@ -77,7 +126,7 @@ xcompile_test() {
   "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" //:stdlib_test
   local binpath
   binpath="$(binpath_for)"
-  file "${binpath}" | tee /dev/stderr | grep -qE "${arch_regex}"
+  bash "${scripts_dir}/assert_file_type.sh" "${binpath}" "${arch_regex}"
   check_with_image "${docker_platform}" "gcr.io/distroless/cc-debian11" "${binpath}" # Need glibc image for system libraries.
 
   echo ""
@@ -87,7 +136,7 @@ xcompile_test() {
   )
   "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" //:stdlib_test
   binpath="$(binpath_for)"
-  file "${binpath}" | tee /dev/stderr | grep -qE "${arch_regex}"
+  bash "${scripts_dir}/assert_file_type.sh" "${binpath}" "${arch_regex}"
   check_with_image "${docker_platform}" "gcr.io/distroless/static-debian11" "${binpath}"
 }
 
