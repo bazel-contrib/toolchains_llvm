@@ -63,6 +63,8 @@ The SDK repository exposes its extracted files through a filegroup; see
 must provide `ld64.lld` and `llvm-libtool-darwin`. The Linux host build uses
 host libstdc++, while the transitioned Darwin build uses SDK libc++; a sysroot
 is selected by target, not the machine executing Clang.
+Pass `--macos_minimum_os=13.0` (or set it in `.bazelrc`) to match the configured
+triple; the comparison script does this explicitly.
 
 For execution, `darwin_binary(binary = ":payload")` from rules_kido builds the
 payload for `@rules_kido//platforms:darwin_arm64` and exposes a host launcher.
@@ -98,14 +100,15 @@ This catches both ELF linker flags and the wrong archiver on Linux.
 | --------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------ |
 | C/C++ payload, static C archive, exceptions, output/exit behavior     | Pass                                     | Pass                                       |
 | Source-built Darwin generator, staged input/output, host C++ consumer | Pass                                     | Pass                                       |
-| Actual archive/link arguments and Mach-O architecture                 | Required by script                       | Required by script                         |
+| Actual archive/link arguments and Mach-O architecture                 | Pass                                     | Pass                                       |
 | Native Xcode SDK / Apple linker / libLTO and TAPI compatibility       | Existing native suites retained          | Not equivalent; not moved                  |
 | ASan, MSan, TSan, LSan, UBSan                                         | Existing native/negative suites retained | Not supplied by this compiler-only profile |
 | iOS, tvOS, watchOS, visionOS or their simulators                      | Not covered by this fixture              | Not covered by this fixture                |
 | Linux arm64 execution host                                            | Kido supports it                         | Not locally verified here                  |
 | Intel macOS target/host                                               | Not covered by this fixture              | Not covered by this fixture                |
 
-The initial two functional tests passed on Bazel 9.3.3 on both hosts. The guest
+The full comparison passed on native macOS with Bazel 8.6.0 and 9.3.3 and on
+Linux with Bazel 8.9.0 and 9.3.3. The guest
 execution test took about 69 seconds on Drogon versus under one second natively;
 the generator action also ran in the guest. These are small-fixture observations,
 not workflow-wide timing claims. Native SDK/Apple-linker and sanitizer tests
