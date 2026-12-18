@@ -44,6 +44,12 @@ format. Older SDKs retain the original packaged-linker execution path; one
 additional native linker scenario explicitly verifies the known packaged-LLD
 rejection on newer SDKs. This does not change the library's linker defaults.
 
+The PCRE external-consumer scenario also builds M4 from source. Its test-module
+patch makes gnulib check the actual `posix_spawn_file_actions_addchdir` link symbol
+instead of guessing availability from the macOS deployment target. This avoids
+conflicting system/replacement spawn declarations on newer SDKs; the real
+PCRE/M4 build remains part of native coverage.
+
 ## Failure handling and resource policy
 
 Groups run sequentially and continue independent scenarios after failure. Each
@@ -56,6 +62,8 @@ more native macOS allocations. Python regressions exercise these contracts.
 The default runner uses a 1 GiB batch JVM, four jobs and a 4 GiB local action-
 memory budget. Every scenario owns a temporary Bazel output root, reclaimed on
 completion; compressed checksum-keyed downloads are shared for that group only.
+The extracted-repository cache is explicitly disabled so it cannot retain large
+compiler copies outside each scenario's output root.
 It does not erase a user's global Bazel cache or leave idle servers in several
 fixture workspaces. Bazelisk is version/checksum pinned and reused locally.
 GitHub Actions uses its disk-backed `RUNNER_TEMP` directory. For local Linux

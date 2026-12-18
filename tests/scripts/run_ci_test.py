@@ -118,6 +118,32 @@ class InventoryTest(unittest.TestCase):
 
 
 class BatchWrapperTest(unittest.TestCase):
+    def test_shared_download_cache_does_not_retain_extracted_repositories(self):
+        helper = Path(__file__).with_name("bazel.sh")
+        # Exercise the real shell helper without downloading Bazelisk or needing
+        # an Apple SDK. Only its host/checksum/download discovery is mocked.
+        shell = r'''
+uname() { if [[ ${1:-} == -m ]]; then echo x86_64; else echo Linux; fi; }
+sha256sum() { echo "${bazelisk_sha}  $1"; }
+curl() {
+  while [[ $# -gt 0 ]]; do
+    if [[ $1 == -o ]]; then shift; printf '#!/bin/sh\n' > "$1"; return; fi
+    shift
+  done
+  return 1
+}
+source "$1"
+printf '%s\n' "${common_test_args[@]}"
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, TMPDIR=directory, TEST_REPOSITORY_CACHE=directory + "/downloads")
+            args = subprocess.check_output(["bash", "-c", shell, "bash", str(helper)], env=env, text=True).splitlines()
+            self.assertIn("--repository_cache=" + directory + "/downloads", args)
+            self.assertIn("--repo_contents_cache=", args)
+            env.pop("TEST_REPOSITORY_CACHE")
+            args = subprocess.check_output(["bash", "-c", shell, "bash", str(helper)], env=env, text=True).splitlines()
+            self.assertFalse(any(a.startswith(("--repository_cache=", "--repo_contents_cache=")) for a in args))
+
     def test_local_scenario_filter_rejects_typos_without_downloads(self):
         driver = Path(__file__).with_name("run_ci.py")
         listed = subprocess.check_output([sys.executable, str(driver), "linux", "linkers", "--list", "--scenario", "mold-module-8"], text=True)

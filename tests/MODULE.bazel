@@ -38,6 +38,15 @@ single_version_override(
     patches = ["//:boringssl-20260413.0.patch"],
 )
 
+# M4's gnulib probe must inspect the SDK symbol, not infer its availability
+# from the deployment target. Otherwise newer SDKs conflict with replacement
+# posix_spawn types. Keep the real PCRE/M4 build exercised on native macOS.
+single_version_override(
+    module_name = "rules_cc_autoconf",
+    patch_strip = 1,
+    patches = ["//:rules_cc_autoconf-spawn-sdk.patch"],
+)
+
 # TODO: Remove when protobuf is released with a version of rules_python that supports 8.x
 bazel_dep(name = "rules_python", version = "2.5.2")
 

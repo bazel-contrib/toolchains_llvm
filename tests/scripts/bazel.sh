@@ -80,7 +80,9 @@ common_args=(
   "--enable_bzlmod=true"
 )
 if [[ -n ${TEST_REPOSITORY_CACHE:-} ]]; then
-  common_args+=("--repository_cache=${TEST_REPOSITORY_CACHE}")
+  # Bazel otherwise stores extracted repositories under this shared cache too,
+  # retaining several compiler copies after their scenario output roots expire.
+  common_args+=("--repository_cache=${TEST_REPOSITORY_CACHE}" "--repo_contents_cache=")
 fi
 
 # shellcheck disable=SC2034
