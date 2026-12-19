@@ -460,9 +460,9 @@ http_archive(
 
 http_archive(
     name = "com_google_protobuf",
-    sha256 = "8d4bc3e917d6a11ffe29a59d6e36a25d1b85326efa6006c64181c4bb89005fd5",
-    strip_prefix = "protobuf-37.0",
-    urls = ["https://github.com/protocolbuffers/protobuf/releases/download/v37.0/protobuf-37.0.zip"],
+    sha256 = "e1861bd71eebf6723e42fb47a1f199d6e55b90112a3df76c98b42bd9ca056bb2",
+    strip_prefix = "protobuf-37.1",
+    urls = ["https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protobuf-37.1.zip"],
 )
 
 load("@com_google_protobuf//:protobuf_deps.bzl", "protobuf_deps")
