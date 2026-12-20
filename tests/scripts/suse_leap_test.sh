@@ -34,7 +34,8 @@ set -exuo pipefail
 
 # Common setup
 zypper -n update
-zypper -n install curl gcc libc++1
+# Bazel's test setup needs find; 9.4+ also needs awk to generate test XML.
+zypper -n install curl findutils gawk gcc libc++1
 
 # Run tests
 cd /src
