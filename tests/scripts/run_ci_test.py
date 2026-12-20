@@ -9,12 +9,13 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
 
 from ci_suites import LINUX_GROUPS, MACOS_GROUPS, Scenario, scenarios
-from run_ci import execute_scenario, new_results_directory, run_group, terminate_scenario
+from run_ci import _wait_for_group_exit, execute_scenario, new_results_directory, run_group, terminate_scenario
 
 
 class DriverTest(unittest.TestCase):
@@ -152,18 +153,57 @@ while True:
                     with self.assertRaises(ProcessLookupError):
                         os.kill(child, 0)
                 finally:
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    process.wait(timeout=5)
+                    terminate_scenario(process, timeout=1)
+
+    def test_zombie_only_group_waits_for_external_reaper(self):
+        process = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        reaper = None
+        try:
+            # EOF proves exit is underway, without wait()/poll() reaping it.
+            process.stdout.read()
+            process.stdout.close()
+
+            def reap_later():
+                time.sleep(0.2)
+                process.wait(timeout=5)
+
+            reaper = threading.Thread(target=reap_later)
+            reaper.start()
+            # Model a descendant reaped by someone else, not the group leader
+            # that the driver's process.poll() can reap itself.
+            self.assertTrue(_wait_for_group_exit(mock.Mock(pid=process.pid), timeout=5))
+        finally:
+            process.wait(timeout=5)
+            if reaper:
+                reaper.join(timeout=5)
 
     def test_failed_group_shutdown_is_fatal(self):
         process = mock.Mock(pid=12345)
-        with mock.patch("run_ci.os.killpg") as killpg, mock.patch("run_ci._wait_for_group_exit", return_value=False):
-            with self.assertRaisesRegex(SystemExit, "did not exit after SIGKILL"):
-                terminate_scenario(process, timeout=0)
-            self.assertEqual(killpg.call_args_list, [mock.call(12345, signal.SIGTERM), mock.call(12345, signal.SIGKILL)])
+        for denied in (None, PermissionError):
+            with self.subTest(signal_error=denied), mock.patch("run_ci.os.killpg", side_effect=denied) as killpg, mock.patch(
+                "run_ci._wait_for_group_exit", return_value=False
+            ):
+                with self.assertRaisesRegex(SystemExit, "did not exit after SIGKILL"):
+                    terminate_scenario(process, timeout=0)
+                self.assertEqual(killpg.call_args_list, [mock.call(12345, signal.SIGTERM), mock.call(12345, signal.SIGKILL)])
+
+    def test_permission_denied_probe_does_not_mean_group_is_gone(self):
+        process = mock.Mock(pid=12345)
+        with mock.patch("run_ci.os.killpg", side_effect=[PermissionError, ProcessLookupError]) as killpg, mock.patch("run_ci.time.sleep"):
+            self.assertTrue(_wait_for_group_exit(process, timeout=1))
+            self.assertEqual(killpg.call_count, 2)
+
+    def test_permission_denied_probe_times_out_if_group_remains(self):
+        process = mock.Mock(pid=12345)
+        with mock.patch("run_ci.os.killpg", side_effect=PermissionError):
+            self.assertFalse(_wait_for_group_exit(process, timeout=0))
+
+    def test_permission_denied_signal_still_waits_for_reaping(self):
+        process = mock.Mock(pid=12345)
+        with mock.patch("run_ci.os.killpg", side_effect=[PermissionError, PermissionError, ProcessLookupError]), mock.patch("run_ci.time.sleep"):
+            terminate_scenario(process, timeout=1)
+            process.wait.assert_called_once_with(timeout=1)
 
 
 class InventoryTest(unittest.TestCase):

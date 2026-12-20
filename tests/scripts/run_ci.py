@@ -47,6 +47,10 @@ def _wait_for_group_exit(process, timeout):
             os.killpg(process.pid, 0)
         except ProcessLookupError:
             return True
+        except PermissionError:
+            # Darwin can report EPERM for an unreaped zombie-only group.
+            # It is not proof of exit: keep waiting, with the same deadline.
+            pass
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.05)
@@ -61,6 +65,10 @@ def terminate_scenario(process, timeout=10):
         except ProcessLookupError:
             process.wait(timeout=timeout)
             return
+        except PermissionError:
+            # The group may have become zombie-only before this signal.
+            # A genuinely inaccessible live group must still time out/fail.
+            pass
         if _wait_for_group_exit(process, timeout):
             process.wait(timeout=timeout)
             return
