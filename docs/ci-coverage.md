@@ -64,6 +64,11 @@ and cancelled scenarios stop and wait for the whole child process group
 failures/cancellations/skipped required groups, missing dependencies, and ten or
 more native macOS allocations. Python regressions exercise these contracts.
 
+Cancellation is deferred during the bounded TERM/KILL drain and propagated after
+shutdown is confirmed. If shutdown cannot be confirmed, the driver stops,
+retains its output/download directories and prints their paths for runner
+teardown or explicit recovery; it does not delete files under a surviving child.
+
 The default runner uses a 1 GiB batch JVM, four jobs and a 4 GiB local action-
 memory budget. Every scenario owns a temporary Bazel output root, reclaimed on
 completion; compressed checksum-keyed downloads are shared for that group only.
@@ -74,6 +79,9 @@ for both compilation and linking, rather than depending on a local installation
 being accessible outside the action sandbox.
 It does not erase a user's global Bazel cache or leave idle servers in several
 fixture workspaces. Bazelisk is version/checksum pinned and reused locally.
+Executable reuse is limited to the invocation's caller-owned private directory;
+standalone scripts always fetch verified bytes instead of trusting a shared
+temporary-directory cache hit. Symlinked or foreign-owned entries are rejected.
 GitHub Actions uses its disk-backed `RUNNER_TEMP` directory. For local Linux
 hosts with a RAM-backed `/tmp`, set `CI_BAZEL_TEMP_ROOT` to an existing task-owned
 disk directory if needed; LLVM extractions can be several gigabytes.
@@ -81,6 +89,11 @@ disk directory if needed; LLVM extractions can be several gigabytes.
 Measure actual durations, peak disk/memory and download volume from CI before
 claiming a performance improvement. BCR presubmits remain a separate release
 validation matrix and are not hidden within the nine-job macOS budget.
+
+Only Linux `core8`, `core9`, `cross` and `msan` groups lower mmap entropy for
+older sanitizer shadow mappings. Container groups retain the same workaround
+because their default suites run sanitizers against the host kernel. Other
+groups leave the disposable runner's address-space randomization unchanged.
 
 ## Separate Darwin-on-Linux work
 

@@ -1,13 +1,14 @@
 import copy
 import unittest
 
-from check_ci import validate
+from check_ci import sanitizer_condition, validate
 from ci_suites import LINUX_GROUPS, MACOS_GROUPS
 
 
 def workflow():
     return {"jobs": {
-        "linux": {"runs-on": "ubuntu-latest", "strategy": {"fail-fast": False, "matrix": {"suite": list(LINUX_GROUPS)}}},
+        "linux": {"runs-on": "ubuntu-latest", "strategy": {"fail-fast": False, "matrix": {"suite": list(LINUX_GROUPS)}},
+                  "steps": [{"run": "sudo sysctl -w vm.mmap_rnd_bits=28", "if": sanitizer_condition()}]},
         "macos": {"runs-on": "macos-latest", "strategy": {"fail-fast": False, "matrix": {"suite": list(MACOS_GROUPS)}}},
         "required_checks_done": {"runs-on": "ubuntu-latest", "needs": ["linux", "macos"]},
     }}
@@ -36,4 +37,11 @@ class WorkflowTest(unittest.TestCase):
             doc = copy.deepcopy(workflow())
             mutate(doc["jobs"]["macos"])
             with self.assertRaises(ValueError):
+                validate(doc)
+
+    def test_address_space_tuning_cannot_become_unconditional(self):
+        for condition in (None, "always()", "matrix.suite != 'quick'"):
+            doc = workflow()
+            doc["jobs"]["linux"]["steps"][0]["if"] = condition
+            with self.assertRaisesRegex(ValueError, "address-space tuning"):
                 validate(doc)

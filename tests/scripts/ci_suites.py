@@ -23,6 +23,7 @@ def versions(name, filename, selections=("8.*", "9.*", "latest"), *args, **env):
 
 MACOS_GROUPS = ("quick", "core8", "core9", "features", "linkers", "distributions", "external", "cross", "llvm22")
 LINUX_GROUPS = MACOS_GROUPS + ("msan", "musl", "absolute", "system")
+SANITIZER_GROUPS = ("core8", "core9", "cross", "msan")
 
 
 def scenarios(host, group):

@@ -717,6 +717,8 @@ to the exec toolchain root when unset.
 
 Specify exactly one of `label` (a package containing the runtime distribution)
 and `path` (an absolute installation path), scoped with `targets` when needed.
+The target-root `path` form requires toolchains_llvm **2.0.0**; on 1.x, use the
+`label` form for target roots.
 Absolute target roots require an absolute execution root as well:
 
 ```starlark

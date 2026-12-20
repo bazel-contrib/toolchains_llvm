@@ -36,8 +36,11 @@ exit $?
 
 
 class BazeliskCacheTest(unittest.TestCase):
-    def source(self, directory, mode):
+    def source(self, directory, mode, *, reuse=True, cache_directory=None):
         env = dict(os.environ, TMPDIR=directory, DOWNLOAD_MODE=mode)
+        env.pop("TEST_BAZELISK_DIR", None)
+        if reuse:
+            env["TEST_BAZELISK_DIR"] = str(cache_directory or directory)
         return subprocess.run(["bash", "-c", SOURCE, "bash", str(HELPER)], env=env,
                               text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
 
@@ -69,3 +72,39 @@ class BazeliskCacheTest(unittest.TestCase):
             self.assertEqual(self.source(directory, "good").returncode, 0)
             self.assertEqual(self.source(directory, "partial").returncode, 0)
             self.assertEqual(len((Path(directory) / "downloads").read_text().splitlines()), 1)
+
+    def test_standalone_shared_tmpdir_never_reuses_an_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.source(directory, "good", reuse=False).returncode, 0)
+            self.assertNotEqual(self.source(directory, "partial", reuse=False).returncode, 0)
+            self.assertEqual(len((Path(directory) / "downloads").read_text().splitlines()), 2)
+
+    def test_shared_or_symlinked_cache_directory_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            shared = Path(directory) / "shared"
+            shared.mkdir()
+            shared.chmod(0o777)
+            symlink = Path(directory) / "link"
+            symlink.symlink_to(shared, target_is_directory=True)
+            for path in (shared, symlink):
+                with self.subTest(path=path):
+                    self.assertNotEqual(self.source(directory, "good", cache_directory=path).returncode, 0)
+                    self.assertFalse((Path(directory) / "downloads").exists())
+
+    def test_symlinked_executable_is_rejected_without_touching_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "foreign"
+            target.write_text("verified-bazelisk")
+            target.chmod(0o700)
+            (Path(directory) / "bazelisk-v1.28.0-linux-amd64").symlink_to(target)
+            self.assertNotEqual(self.source(directory, "good").returncode, 0)
+            self.assertEqual(target.read_text(), "verified-bazelisk")
+            self.assertFalse((Path(directory) / "downloads").exists())
+
+    def test_cached_executable_permissions_are_private_before_reuse(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.source(directory, "good").returncode, 0)
+            cache = Path(directory) / "bazelisk-v1.28.0-linux-amd64"
+            cache.chmod(0o777)
+            self.assertEqual(self.source(directory, "partial").returncode, 0)
+            self.assertEqual(cache.stat().st_mode & 0o777, 0o700)

@@ -15,7 +15,7 @@ import unittest
 from unittest import mock
 
 from ci_suites import LINUX_GROUPS, MACOS_GROUPS, Scenario, scenarios
-from run_ci import _wait_for_group_exit, execute_scenario, new_results_directory, run_group, terminate_scenario
+from run_ci import ResourceState, UnsafeShutdown, _wait_for_group_exit, execute_scenario, new_results_directory, run_group, terminate_scenario
 
 
 class DriverTest(unittest.TestCase):
@@ -95,6 +95,44 @@ class DriverTest(unittest.TestCase):
             results = json.loads((Path(directory) / "results.json").read_text())
             self.assertEqual([r["result"] for r in results], ["cancelled"])
 
+    def test_resource_lifetimes_follow_confirmed_shutdown(self):
+        for status in (0, 1, KeyboardInterrupt(), UnsafeShutdown("still alive")):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                root = Path(directory)
+                sentinel = root / "unrelated"
+                sentinel.write_text("preserve")
+                owned = []
+
+                def execute(command, **kwargs):
+                    env = kwargs["env"]
+                    self.assertEqual(env["TEST_BAZELISK_DIR"], env["TEST_REPOSITORY_CACHE"])
+                    for key in ("TEST_BAZEL_OUTPUT_ROOT", "TEST_REPOSITORY_CACHE"):
+                        path = Path(env[key])
+                        self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+                        (path / "marker").write_text("owned")
+                        owned.append(path)
+                    if isinstance(status, BaseException):
+                        raise status
+                    return subprocess.CompletedProcess(command, status)
+
+                cases = [Scenario("one", ("test",))]
+                if isinstance(status, BaseException):
+                    cases.append(Scenario("must-not-run", ("second",)))
+                kwargs = dict(execute=execute, environ={"CI_BAZEL_TEMP_ROOT": directory})
+                if isinstance(status, BaseException):
+                    with self.assertRaises(type(status)):
+                        run_group(cases, root / "logs", **kwargs)
+                else:
+                    run_group(cases, root / "logs", **kwargs)
+                self.assertEqual(len(owned), 2)
+                for path in owned:
+                    self.assertEqual(path.exists(), isinstance(status, UnsafeShutdown))
+                self.assertEqual(sentinel.read_text(), "preserve")
+                if isinstance(status, UnsafeShutdown):
+                    record = json.loads((root / "logs/results.json").read_text())[0]
+                    self.assertEqual(record["result"], "failed")
+                    self.assertTrue(record["unsafe_shutdown"])
+
 
 @unittest.skipUnless(hasattr(os, "killpg") and hasattr(os, "fork"), "POSIX process groups")
 class ProcessGroupTest(unittest.TestCase):
@@ -121,16 +159,32 @@ while True:
                 ready = Path(directory) / "child.pid"
                 process = subprocess.Popen([sys.executable, "-c", self.launcher, str(ready), str(code)],
                                            start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                resources = ResourceState()
                 try:
                     self.assertEqual(process.wait(timeout=5), code)
                     with mock.patch("run_ci.subprocess.Popen", return_value=process), mock.patch(
-                        "run_ci.terminate_scenario", side_effect=lambda p: terminate_scenario(p, timeout=1)
+                        "run_ci.terminate_scenario", side_effect=lambda p, **kw: terminate_scenario(p, timeout=1, **kw)
                     ):
-                        self.assertEqual(execute_scenario(("probe",)).returncode, code)
+                        self.assertEqual(execute_scenario(("probe",), resources=resources).returncode, code)
+                    self.assertFalse(resources.uncertain)
                     with self.assertRaises(ProcessLookupError):
                         os.killpg(process.pid, 0)
                 finally:
                     terminate_scenario(process, timeout=1)
+
+    def test_failed_exec_does_not_leave_an_uncertain_process(self):
+        resources = ResourceState()
+        with mock.patch("run_ci.subprocess.Popen", side_effect=FileNotFoundError):
+            with self.assertRaises(FileNotFoundError):
+                execute_scenario(("missing",), resources=resources)
+        self.assertFalse(resources.uncertain)
+
+    def test_interrupted_spawn_keeps_resources_until_shutdown_is_known(self):
+        resources = ResourceState()
+        with mock.patch("run_ci.subprocess.Popen", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                execute_scenario(("interrupted",), resources=resources)
+        self.assertTrue(resources.uncertain)
 
     def test_shutdown_catches_children_after_leader_exits(self):
         for mode in ("active", "exited"):
@@ -204,6 +258,50 @@ while True:
         with mock.patch("run_ci.os.killpg", side_effect=[PermissionError, PermissionError, ProcessLookupError]), mock.patch("run_ci.time.sleep"):
             terminate_scenario(process, timeout=1)
             process.wait.assert_called_once_with(timeout=1)
+
+    def test_cancellation_is_deferred_until_bounded_drain_finishes(self):
+        for first in (signal.SIGINT, signal.SIGTERM):
+            for fatal in (False, True):
+                with self.subTest(first=first, fatal=fatal):
+                    events = []
+
+                    def cancel(sig, _):
+                        events.append("cancel")
+                        if sig == signal.SIGINT:
+                            raise KeyboardInterrupt
+                        raise SystemExit(143)
+
+                    original = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+
+                    def wait_group(*_):
+                        events.append("wait")
+                        # Includes a first interrupt during ordinary cleanup
+                        # and repeated interrupts before SIGKILL escalation.
+                        signal.raise_signal(first)
+                        signal.raise_signal(signal.SIGTERM)
+                        return events.count("wait") == 2 and not fatal
+
+                    process = mock.Mock(pid=12345)
+                    process.wait.side_effect = lambda **_: events.append("reaped")
+                    resources = ResourceState()
+                    expected = UnsafeShutdown if fatal else (KeyboardInterrupt if first == signal.SIGINT else SystemExit)
+                    try:
+                        for sig in original:
+                            signal.signal(sig, cancel)
+                        with mock.patch("run_ci.os.killpg") as killpg, mock.patch("run_ci._wait_for_group_exit", side_effect=wait_group):
+                            with self.assertRaises(expected):
+                                terminate_scenario(process, timeout=0, resources=resources)
+                        for sig in original:
+                            self.assertIs(signal.getsignal(sig), cancel)
+                    finally:
+                        for sig, handler in original.items():
+                            signal.signal(sig, handler)
+                    self.assertEqual(killpg.call_args_list, [mock.call(12345, signal.SIGTERM), mock.call(12345, signal.SIGKILL)])
+                    self.assertEqual(resources.uncertain, fatal)
+                    if fatal:
+                        self.assertNotIn("cancel", events)
+                    else:
+                        self.assertEqual(events[-2:], ["reaped", "cancel"])
 
 
 class InventoryTest(unittest.TestCase):

@@ -33,7 +33,25 @@ readonly arch
 # Use bazelisk to catch migration problems.
 readonly bazelisk_version="v1.28.0"
 readonly url="https://github.com/bazelbuild/bazelisk/releases/download/${bazelisk_version}/bazelisk-${os}-${arch}"
-bazelisk="${TMPDIR:-/tmp}/bazelisk-${bazelisk_version}-${os}-${arch}"
+# Reuse is restricted to the driver's caller-owned private invocation directory.
+# Standalone scripts retain fresh-download behavior, never trusting a cache hit
+# in a shared TMPDIR, even when the bytes currently match the pinned digest.
+bazelisk_reuse=0
+bazelisk_directory="${TMPDIR:-/tmp}"
+if [[ -n ${TEST_BAZELISK_DIR:-} ]]; then
+  bazelisk_directory="${TEST_BAZELISK_DIR}"
+  if [[ ! -d ${bazelisk_directory} || -L ${bazelisk_directory} || ! -O ${bazelisk_directory} ]]; then
+    echo >&2 "TEST_BAZELISK_DIR must be a caller-owned private directory"
+    return 1
+  fi
+  bazelisk_directory_mode="$(stat -L -c %a "${bazelisk_directory}" 2>/dev/null || stat -L -f %Lp "${bazelisk_directory}")" || return 1
+  if [[ ! ${bazelisk_directory_mode} =~ ^[0-7]{3,4}$ ]] || (((8#${bazelisk_directory_mode} & 0077) != 0)); then
+    echo >&2 "TEST_BAZELISK_DIR must not grant group/other access"
+    return 1
+  fi
+  bazelisk_reuse=1
+fi
+bazelisk="${bazelisk_directory}/bazelisk-${bazelisk_version}-${os}-${arch}"
 readonly bazelisk
 case "${os}-${arch}" in
 darwin-amd64) bazelisk_sha=8544859ba2420691c17ba8a5dd737afbe4a9c7914e8d9bb74c7813430b8ae6d9 ;;
@@ -57,7 +75,15 @@ _bazelisk_checksum_matches() {
   [[ ${checksum_output%% *} == "${bazelisk_sha}" ]]
 }
 
-if [[ ! -x ${bazelisk} ]] || ! _bazelisk_checksum_matches "${bazelisk}"; then
+if [[ -e ${bazelisk} || -L ${bazelisk} ]]; then
+  if [[ ! -f ${bazelisk} || -L ${bazelisk} || ! -O ${bazelisk} ]]; then
+    echo >&2 "Refusing untrusted Bazelisk entry: ${bazelisk}"
+    return 1
+  fi
+  chmod 700 "${bazelisk}" || return 1
+fi
+
+if [[ ${bazelisk_reuse} != 1 || ! -x ${bazelisk} ]] || ! _bazelisk_checksum_matches "${bazelisk}"; then
   # Never publish partial/unverified bytes, including when sourced without
   # errexit. Private download names also isolate concurrent local invocations.
   bazelisk_download="$(mktemp "${bazelisk}.download.XXXXXX")" || return 1
@@ -66,7 +92,7 @@ if [[ ! -x ${bazelisk} ]] || ! _bazelisk_checksum_matches "${bazelisk}"; then
     rm -f -- "${bazelisk_download}"
     return 1
   fi
-  if ! chmod a+x "${bazelisk_download}" || ! mv -f -- "${bazelisk_download}" "${bazelisk}"; then
+  if ! chmod 700 "${bazelisk_download}" || ! mv -f -- "${bazelisk_download}" "${bazelisk}"; then
     rm -f -- "${bazelisk_download}"
     return 1
   fi

@@ -47,6 +47,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: tests/scripts/ubuntu_install_libtinfo.sh
       - name: Configure sanitizer address space
+        # Core sanitizer tests and MSan runtimes need lower mmap entropy.
+        if: contains(fromJSON('["core8","core9","cross","msan"]'), matrix.suite)
         run: sudo sysctl -w vm.mmap_rnd_bits=28
       - name: Reclaim preinstalled SDK space on disposable Linux runner
         if: matrix.suite != 'quick'

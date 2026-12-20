@@ -2,14 +2,18 @@
 """Run grouped CI scenarios without losing independent failures or their logs."""
 
 import argparse
+from contextlib import contextmanager
+from functools import partial
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 from ci_suites import scenarios
@@ -17,26 +21,97 @@ from ci_suites import scenarios
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def resolve_bazel(selection, env):
-    result = subprocess.run(
-        ["bash", "-c", 'source tests/scripts/bazel.sh; "${bazel}" --version'],
-        cwd=ROOT, env=dict(env, USE_BAZEL_VERSION=selection),
-        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=True,
+class UnsafeShutdown(SystemExit):
+    """Stop without reclaiming directories whose users may still be alive."""
+
+
+class ResourceState:
+    def __init__(self):
+        self.uncertain = False
+
+
+@contextmanager
+def owned_directory(resources, **kwargs):
+    directory = tempfile.mkdtemp(**kwargs)
+    try:
+        yield directory
+    except UnsafeShutdown:
+        resources.uncertain = True
+        raise
+    finally:
+        if resources.uncertain:
+            print("Retaining {}: process-group shutdown is unconfirmed".format(directory), file=sys.stderr, flush=True)
+        else:
+            shutil.rmtree(directory)
+
+
+@contextmanager
+def defer_cancellation():
+    # Only the main thread receives Python signal callbacks. Keep its bounded
+    # TERM/KILL drain intact, including a second cancellation during cleanup.
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+    pending = []
+
+    def remember(sig, frame):
+        if not pending:
+            pending.append((sig, frame))
+
+    succeeded = False
+    try:
+        for sig, handler in previous.items():
+            if handler is not None and handler != signal.SIG_IGN:
+                signal.signal(sig, remember)
+        yield
+        succeeded = True
+    finally:
+        for sig, handler in previous.items():
+            if handler is not None:
+                signal.signal(sig, handler)
+        # A fatal drain error takes priority over pending cancellation. The
+        # resource state is already marked unsafe before handlers are restored.
+        if pending and succeeded:
+            sig, frame = pending[0]
+            handler = previous[sig]
+            if callable(handler):
+                handler(sig, frame)
+            elif handler == signal.SIG_DFL:
+                signal.raise_signal(sig)
+
+
+def resolve_bazel(selection, env, resources=None):
+    result = execute_scenario(
+        ["bash", "-c", 'source tests/scripts/bazel.sh && "${bazel}" --version'],
+        cwd=ROOT, env=dict(env, USE_BAZEL_VERSION=selection), resources=resources,
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )
+    if result.returncode:
+        raise subprocess.CalledProcessError(result.returncode, result.args, output=result.stdout)
     match = re.search(r"^bazel ([^\s]+)$", result.stdout, re.MULTILINE)
     if not match:
         raise RuntimeError("Cannot resolve Bazel " + selection + ": " + result.stdout)
     return match.group(1)
 
 
-def execute_scenario(command, **kwargs):
-    process = subprocess.Popen(command, start_new_session=True, **kwargs)
+def execute_scenario(command, resources=None, **kwargs):
+    if resources is not None:
+        resources.uncertain = True
     try:
-        return subprocess.CompletedProcess(command, process.wait())
+        process = subprocess.Popen(command, start_new_session=True, **kwargs)
+    except OSError:
+        # Failed exec/spawn is reaped by Popen and never owns a live scenario.
+        if resources is not None:
+            resources.uncertain = False
+        raise
+    try:
+        stdout, stderr = process.communicate()
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
     finally:
         # A successful or killed shell can leave its children alive too. No
         # scenario may retain writers when its temporary outputs are removed.
-        terminate_scenario(process)
+        terminate_scenario(process, resources=resources)
 
 
 def _wait_for_group_exit(process, timeout):
@@ -56,7 +131,23 @@ def _wait_for_group_exit(process, timeout):
         time.sleep(0.05)
 
 
-def terminate_scenario(process, timeout=10):
+def terminate_scenario(process, timeout=10, resources=None):
+    if resources is not None:
+        resources.uncertain = True
+    with defer_cancellation():
+        try:
+            _drain_process_group(process, timeout)
+            if resources is not None:
+                resources.uncertain = False
+        except BaseException as error:
+            if resources is not None:
+                resources.uncertain = True
+            if isinstance(error, UnsafeShutdown):
+                raise
+            raise UnsafeShutdown("Scenario process group {} could not be drained: {}".format(process.pid, error)) from error
+
+
+def _drain_process_group(process, timeout):
     # The shell can exit before Bazel/its children. Signal and wait for the
     # session's process group even when the leader has already been reaped.
     for sig in (signal.SIGTERM, signal.SIGKILL):
@@ -73,7 +164,7 @@ def terminate_scenario(process, timeout=10):
             process.wait(timeout=timeout)
             return
     # Do not start another heavyweight scenario after a failed shutdown.
-    raise SystemExit("Scenario process group {} did not exit after SIGKILL".format(process.pid))
+    raise UnsafeShutdown("Scenario process group {} did not exit after SIGKILL".format(process.pid))
 
 
 def new_results_directory(root, host, group):
@@ -86,15 +177,20 @@ def new_results_directory(root, host, group):
 
 def run_group(cases, output, *, resolver=resolve_bazel, execute=execute_scenario, environ=None):
     # Share checksum-keyed compressed downloads, not giant extracted compilers.
-    # Everything in this directory belongs to this invocation and is reclaimed.
+    # Everything belongs to this invocation. Failed drains retain their roots
+    # for runner teardown/operator recovery, never delete under a live process.
     env = dict(os.environ if environ is None else environ)
     temporary_root = env.get("CI_BAZEL_TEMP_ROOT") or env.get("RUNNER_TEMP")
-    with tempfile.TemporaryDirectory(prefix="llvm-ci-downloads-", dir=temporary_root) as downloads:
+    resources = ResourceState()
+    if resolver is resolve_bazel:
+        resolver = partial(resolve_bazel, resources=resources)
+    with owned_directory(resources, prefix="llvm-ci-downloads-", dir=temporary_root) as downloads:
         env["TEST_REPOSITORY_CACHE"] = downloads
-        return _run_group(cases, output, resolver=resolver, execute=execute, environ=env)
+        env["TEST_BAZELISK_DIR"] = downloads
+        return _run_group(cases, output, resolver=resolver, execute=execute, environ=env, resources=resources)
 
 
-def _run_group(cases, output, *, resolver, execute, environ):
+def _run_group(cases, output, *, resolver, execute, environ, resources):
     env = dict(os.environ if environ is None else environ)
     # Bound each JVM and avoid retaining idle servers in several test workspaces.
     env.setdefault("BAZEL_BATCH", "1")
@@ -125,9 +221,9 @@ def _run_group(cases, output, *, resolver, execute, environ):
                 # Isolate output/install/contents caches so completed scenarios
                 # cannot retain several unnecessary multi-GB LLVM extractions.
                 temporary_root = env.get("CI_BAZEL_TEMP_ROOT") or env.get("RUNNER_TEMP")
-                with tempfile.TemporaryDirectory(prefix="llvm-ci-output-", dir=temporary_root) as output_root, logfile.open("w") as log:
+                with owned_directory(resources, prefix="llvm-ci-output-", dir=temporary_root) as output_root, logfile.open("w") as log:
                     case_env["TEST_BAZEL_OUTPUT_ROOT"] = output_root
-                    result = execute(case.command, cwd=ROOT, env=case_env, stdout=log, stderr=subprocess.STDOUT)
+                    result = execute(case.command, resources=resources, cwd=ROOT, env=case_env, stdout=log, stderr=subprocess.STDOUT)
                 record["exit_code"] = result.returncode
                 record["result"] = "passed" if result.returncode == 0 else "failed"
                 if result.returncode:
@@ -138,6 +234,10 @@ def _run_group(cases, output, *, resolver, execute, environ):
                 logfile.write_text(error.stdout)
                 print(error.stdout[-16000:], file=sys.stderr, flush=True)
             print(str(error), file=sys.stderr, flush=True)
+        except UnsafeShutdown as error:
+            resources.uncertain = True
+            record.update(result="failed", error=str(error), unsafe_shutdown=True)
+            raise
         except (KeyboardInterrupt, SystemExit) as error:
             record["result"] = "cancelled"
             if str(error):

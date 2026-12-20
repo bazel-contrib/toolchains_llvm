@@ -4,7 +4,11 @@ import itertools
 import json
 import sys
 
-from ci_suites import LINUX_GROUPS, MACOS_GROUPS
+from ci_suites import LINUX_GROUPS, MACOS_GROUPS, SANITIZER_GROUPS
+
+
+def sanitizer_condition():
+    return "contains(fromJSON('{}'), matrix.suite)".format(json.dumps(SANITIZER_GROUPS, separators=(",", ":")))
 
 
 def validate(workflow):
@@ -20,6 +24,9 @@ def validate(workflow):
             raise ValueError("Scenario groups missing or duplicated in " + name)
         if job["strategy"].get("fail-fast", True):
             raise ValueError("Independent scenario groups must not cancel each other: " + name)
+    tuning = [step for step in jobs["linux"].get("steps", []) if "vm.mmap_rnd_bits" in step.get("run", "")]
+    if len(tuning) != 1 or tuning[0].get("if") != sanitizer_condition():
+        raise ValueError("Sanitizer address-space tuning must be scoped to " + ", ".join(SANITIZER_GROUPS))
     allocations = macos = 0
     for name, job in jobs.items():
         matrix = job.get("strategy", {}).get("matrix", {})
