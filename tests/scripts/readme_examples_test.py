@@ -30,3 +30,11 @@ class ReadmeExamplesTest(unittest.TestCase):
                 for node in ast.walk(ast.parse(example)):
                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                         self.assertNotIn(node.func.id, workspace_style, "Use the MODULE.bazel extension instead")
+
+    def test_examples_do_not_combine_version_attributes(self):
+        for number, example in enumerate(self.examples, 1):
+            with self.subTest(example=number):
+                for node in ast.walk(ast.parse(example)):
+                    if isinstance(node, ast.Call):
+                        attributes = {arg.arg for arg in node.keywords}
+                        self.assertLessEqual(len(attributes & {"llvm_version", "llvm_versions"}), 1)

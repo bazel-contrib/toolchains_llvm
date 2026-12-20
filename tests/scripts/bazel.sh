@@ -47,21 +47,31 @@ linux-arm64) bazelisk_sha=534875f42090b9cb04742c37386585eb8ac1abda114285bcdcd825
 esac
 readonly bazelisk_sha
 
-if [[ ! -x ${bazelisk} ]]; then
-  curl -L -sSf -o "${bazelisk}.download" "${url}"
-  mv "${bazelisk}.download" "${bazelisk}"
-  chmod a+x "${bazelisk}"
+_bazelisk_checksum_matches() {
+  local checksum_output
+  if command -v sha256sum >/dev/null; then
+    checksum_output="$(sha256sum "$1")" || return 1
+  else
+    checksum_output="$(shasum -a 256 "$1")" || return 1
+  fi
+  [[ ${checksum_output%% *} == "${bazelisk_sha}" ]]
+}
+
+if [[ ! -x ${bazelisk} ]] || ! _bazelisk_checksum_matches "${bazelisk}"; then
+  # Never publish partial/unverified bytes, including when sourced without
+  # errexit. Private download names also isolate concurrent local invocations.
+  bazelisk_download="$(mktemp "${bazelisk}.download.XXXXXX")" || return 1
+  if ! curl -L -sSf -o "${bazelisk_download}" "${url}" || ! _bazelisk_checksum_matches "${bazelisk_download}"; then
+    echo >&2 "Bazelisk download or checksum verification failed: ${url}"
+    rm -f -- "${bazelisk_download}"
+    return 1
+  fi
+  if ! chmod a+x "${bazelisk_download}" || ! mv -f -- "${bazelisk_download}" "${bazelisk}"; then
+    rm -f -- "${bazelisk_download}"
+    return 1
+  fi
 fi
-if command -v sha256sum >/dev/null; then
-  checksum_output="$(sha256sum "${bazelisk}")"
-else
-  checksum_output="$(shasum -a 256 "${bazelisk}")"
-fi
-actual_sha="${checksum_output%% *}"
-if [[ ${actual_sha} != "${bazelisk_sha}" ]]; then
-  echo >&2 "Bazelisk checksum mismatch: ${bazelisk}"
-  return 1
-fi
+unset -f _bazelisk_checksum_matches
 
 if [[ ${BAZEL_BATCH:-0} == 1 ]]; then
   export BAZELISK_BINARY="${bazelisk}"

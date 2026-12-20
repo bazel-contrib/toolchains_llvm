@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 from ci_suites import LINUX_GROUPS, MACOS_GROUPS, Scenario, scenarios
-from run_ci import new_results_directory, run_group, terminate_scenario
+from run_ci import execute_scenario, new_results_directory, run_group, terminate_scenario
 
 
 class DriverTest(unittest.TestCase):
@@ -97,8 +97,7 @@ class DriverTest(unittest.TestCase):
 
 @unittest.skipUnless(hasattr(os, "killpg") and hasattr(os, "fork"), "POSIX process groups")
 class ProcessGroupTest(unittest.TestCase):
-    def test_shutdown_catches_children_after_leader_exits(self):
-        launcher = r'''
+    launcher = r'''
 import os, signal, sys, time
 pid = os.fork()
 if pid == 0:
@@ -109,15 +108,34 @@ if pid == 0:
         signal.pause()
 while not os.path.exists(sys.argv[1]):
     time.sleep(0.01)
-if sys.argv[2] == "exited":
-    sys.exit(0)
+if sys.argv[2] != "active":
+    sys.exit(int(sys.argv[2]))
 while True:
     signal.pause()
 '''
+
+    def test_completed_shell_cannot_leave_children_running(self):
+        for code in (0, 7):
+            with self.subTest(exit_code=code), tempfile.TemporaryDirectory() as directory:
+                ready = Path(directory) / "child.pid"
+                process = subprocess.Popen([sys.executable, "-c", self.launcher, str(ready), str(code)],
+                                           start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    self.assertEqual(process.wait(timeout=5), code)
+                    with mock.patch("run_ci.subprocess.Popen", return_value=process), mock.patch(
+                        "run_ci.terminate_scenario", side_effect=lambda p: terminate_scenario(p, timeout=1)
+                    ):
+                        self.assertEqual(execute_scenario(("probe",)).returncode, code)
+                    with self.assertRaises(ProcessLookupError):
+                        os.killpg(process.pid, 0)
+                finally:
+                    terminate_scenario(process, timeout=1)
+
+    def test_shutdown_catches_children_after_leader_exits(self):
         for mode in ("active", "exited"):
             with self.subTest(leader=mode), tempfile.TemporaryDirectory() as directory:
                 ready = Path(directory) / "child.pid"
-                process = subprocess.Popen([sys.executable, "-c", launcher, str(ready), mode],
+                process = subprocess.Popen([sys.executable, "-c", self.launcher, str(ready), "0" if mode == "exited" else mode],
                                            start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 try:
                     deadline = time.monotonic() + 5

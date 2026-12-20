@@ -58,9 +58,9 @@ Each invocation has its own `ci-results/<host>-<group>/run-*/` directory, printe
 by the driver. Selected reruns and overlapping local invocations do not replace
 earlier `results.json` files or mix their logs. A signalled child is a scenario
 failure, not a driver cancellation; independent scenarios still run.
-JSON results and logs are uploaded even if the group fails. Cancelled workflows
-stop and wait for the whole child process group (including survivors after its
-leader exits) before reclaiming outputs. The gate rejects
+JSON results and logs are uploaded even if the group fails. Successful, failed
+and cancelled scenarios stop and wait for the whole child process group
+(including survivors after its leader exits) before reclaiming outputs. The gate rejects
 failures/cancellations/skipped required groups, missing dependencies, and ten or
 more native macOS allocations. Python regressions exercise these contracts.
 

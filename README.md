@@ -94,7 +94,9 @@ LLVM installation or archives, see [Bring Your Own LLVM](#bring-your-own-llvm).
 
 Configuration snippets below extend the Quickstart's `MODULE.bazel` setup.
 Merge the shown attributes into the corresponding `llvm.toolchain` declaration;
-do not add a second declaration with the same name.
+do not add a second declaration with the same name. `llvm_versions` replaces
+`llvm_version`: remove the Quickstart's `llvm_version` when using a per-host map
+or the environment-based map below. Set exactly one of these LLVM version attributes.
 
 ### Per host architecture LLVM version
 
@@ -476,7 +478,7 @@ testing across multiple LLVM or linker versions.
 
 - `getenv(ENVIRONMENT_VARIABLE_NAME,fallback)`
 
-Example `MODULE.bazel`
+Example `MODULE.bazel` (replace `llvm_version` with `llvm_versions`):
 
 ```starlark
 llvm.toolchain(

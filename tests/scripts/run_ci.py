@@ -33,9 +33,10 @@ def execute_scenario(command, **kwargs):
     process = subprocess.Popen(command, start_new_session=True, **kwargs)
     try:
         return subprocess.CompletedProcess(command, process.wait())
-    except BaseException:
+    finally:
+        # A successful or killed shell can leave its children alive too. No
+        # scenario may retain writers when its temporary outputs are removed.
         terminate_scenario(process)
-        raise
 
 
 def _wait_for_group_exit(process, timeout):
