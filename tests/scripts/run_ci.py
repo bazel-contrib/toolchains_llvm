@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -71,7 +72,39 @@ def owned_directory(resources, **kwargs):
         if resources.uncertain:
             print("Retaining {}: process-group shutdown is unconfirmed".format(directory), file=sys.stderr, flush=True)
         else:
-            shutil.rmtree(directory)
+            remove_owned_directory(directory)
+
+
+def remove_owned_directory(directory):
+    # Bazel/tree artifacts can contain read-only generated directories. Repair
+    # only an owned tree after its processes have drained, never link targets.
+    root = Path(directory)
+    retried = set()
+
+    def writable_directory(path):
+        mode = path.lstat().st_mode
+        if stat.S_ISDIR(mode):
+            os.chmod(path, mode | stat.S_IRWXU, follow_symlinks=False)
+
+    def retry(function, path, exception):
+        error = exception[1]
+        key = (function, str(path))
+        if not isinstance(error, PermissionError) or key in retried:
+            raise error
+        retried.add(key)
+        path = Path(path)
+        path.relative_to(root)  # Do not change permissions outside this tree.
+        if path != root:
+            writable_directory(path.parent)
+        if function in (os.unlink, os.rmdir):
+            function(path)
+        elif function in (os.open, os.scandir, os.listdir):
+            writable_directory(path)
+            shutil.rmtree(path, onerror=retry)
+        else:
+            raise error
+
+    shutil.rmtree(root, onerror=retry)
 
 
 @contextmanager

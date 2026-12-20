@@ -15,10 +15,58 @@ import unittest
 from unittest import mock
 
 from ci_suites import LINUX_GROUPS, MACOS_GROUPS, Scenario, scenarios
-from run_ci import ResourceState, UnsafeShutdown, _wait_for_group_exit, execute_scenario, new_results_directory, publish_results, run_group, terminate_scenario
+from run_ci import ResourceState, UnsafeShutdown, _wait_for_group_exit, execute_scenario, new_results_directory, owned_directory, publish_results, remove_owned_directory, run_group, terminate_scenario
 
 
 class DriverTest(unittest.TestCase):
+    def test_owned_read_only_outputs_are_removed_without_following_symlinks(self):
+        for mode in (0o555, 0o000):
+            with self.subTest(mode=oct(mode)), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                outside = root / "unrelated"
+                outside.mkdir()
+                sentinel = outside / "preserve"
+                sentinel.write_text("untouched")
+                sentinel.chmod(0o444)
+                outside.chmod(0o555)
+                with owned_directory(ResourceState(), dir=directory) as output:
+                    owned = Path(output)
+                    headers = owned / "make" / "gnu_gnulib_conditional_hdrs"
+                    headers.mkdir(parents=True)
+                    (headers / "config.h").write_text("generated")
+                    (headers / "config.h").chmod(0o444)
+                    (headers / "outside").symlink_to(outside, target_is_directory=True)
+                    headers.chmod(mode)
+                    headers.parent.chmod(0o555)
+                self.assertFalse(owned.exists())
+                self.assertEqual(sentinel.read_text(), "untouched")
+                self.assertEqual(sentinel.stat().st_mode & 0o777, 0o444)
+                self.assertEqual(outside.stat().st_mode & 0o777, 0o555)
+
+    def test_cleanup_does_not_hide_other_filesystem_errors(self):
+        error = OSError("filesystem I/O failure")
+        with tempfile.TemporaryDirectory() as directory:
+            def fail(path, *, onerror):
+                onerror(os.open, str(path), (OSError, error, None))
+
+            with mock.patch("run_ci.shutil.rmtree", side_effect=fail), mock.patch("run_ci.os.chmod") as chmod:
+                with self.assertRaises(OSError) as raised:
+                    remove_owned_directory(directory)
+                self.assertIs(raised.exception, error)
+                chmod.assert_not_called()
+
+    def test_cleanup_permission_repair_is_bounded(self):
+        error = PermissionError("persistent ACL denial")
+        with tempfile.TemporaryDirectory() as directory:
+            def fail(path, *, onerror):
+                onerror(os.open, str(path), (PermissionError, error, None))
+
+            with mock.patch("run_ci.shutil.rmtree", side_effect=fail) as remove:
+                with self.assertRaises(PermissionError) as raised:
+                    remove_owned_directory(directory)
+                self.assertIs(raised.exception, error)
+                self.assertEqual(remove.call_count, 2)
+
     def test_cancelled_snapshot_write_preserves_published_results(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
