@@ -15,7 +15,7 @@ commands without executing or downloading anything.
 | Previous job family                        | New required group / retained behavior                                                                                                                              |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | distribution_scripts_test, cc_wrapper_test | quick on Linux and macOS; preserve native shell/Python parity                                                                                                       |
-| toolchain_test                             | Linux quick on 8/9/latest, macOS quick on 9; Darwin values remain in the shared logic tests                                                                         |
+| toolchain_test                             | quick on both hosts with 8/9/latest; retain native host and Bazel-version coverage                                                                                  |
 | test                                       | core8 and core9 on both hosts; separate Wasm scenario on each supported Bazel binary                                                                                |
 | lsan_macos_test, cpp_modules_test          | llvm22; modules on both hosts, native macOS LSan                                                                                                                    |
 | llvm_23_archive_test                       | distributions on both hosts, exact 9.2/xz and 9.3/zstd cases                                                                                                        |
@@ -54,8 +54,13 @@ PCRE/M4 build remains part of native coverage.
 
 Groups run sequentially and continue independent scenarios after failure. Each
 scenario has a complete log, resolved Bazel version, exit status and duration.
+Each invocation has its own `ci-results/<host>-<group>/run-*/` directory, printed
+by the driver. Selected reruns and overlapping local invocations do not replace
+earlier `results.json` files or mix their logs. A signalled child is a scenario
+failure, not a driver cancellation; independent scenarios still run.
 JSON results and logs are uploaded even if the group fails. Cancelled workflows
-stop the child process group rather than continuing the suite. The gate rejects
+stop and wait for the whole child process group (including survivors after its
+leader exits) before reclaiming outputs. The gate rejects
 failures/cancellations/skipped required groups, missing dependencies, and ten or
 more native macOS allocations. Python regressions exercise these contracts.
 
@@ -64,6 +69,9 @@ memory budget. Every scenario owns a temporary Bazel output root, reclaimed on
 completion; compressed checksum-keyed downloads are shared for that group only.
 The extracted-repository cache is explicitly disabled so it cannot retain large
 compiler copies outside each scenario's output root.
+Shared compiler-root fixtures explicitly retain their runtime-library inputs
+for both compilation and linking, rather than depending on a local installation
+being accessible outside the action sandbox.
 It does not erase a user's global Bazel cache or leave idle servers in several
 fixture workspaces. Bazelisk is version/checksum pinned and reused locally.
 GitHub Actions uses its disk-backed `RUNNER_TEMP` directory. For local Linux

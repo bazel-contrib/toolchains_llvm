@@ -35,12 +35,35 @@ Do not load the deleted `toolchain/deps.bzl` or `setup_distributions.bzl` files.
 | `toolchain_roots = {target: root}`                 | `llvm.toolchain_root(name = ..., targets = [target], label = ... or path = ...)` |
 | `target_toolchain_roots`                           | `llvm.target_toolchain_root` tags                                                |
 | `sysroot` map                                      | `llvm.sysroot` tags                                                              |
+| `extra_exec_compatible_with`                       | `llvm.extra_exec_compatible_with` tags with `constraints`                        |
+| `extra_target_compatible_with`                     | `llvm.extra_target_compatible_with` tags with `constraints`                      |
 | `extra_compiler_files` / `extra_linker_files`      | Corresponding extension tags with label inputs                                   |
 | `llvm_register_toolchains()`                       | `register_toolchains("@llvm_toolchain//:all")`                                   |
 
 For map entries with an empty key, omit `targets` (or use an empty list). Repeat
 tags for distinct roots/sysroots. Keep the same toolchain `name` on every related
-tag. Use exactly one of `label` and absolute `path` for an execution root.
+tag. Use exactly one of `label` and absolute `path` for execution and target roots.
+Absolute target roots require an absolute execution root too, as before.
+For example, preserve separate system installations with
+`llvm.toolchain_root(name = "llvm_toolchain", path = "/opt/llvm")` and
+`llvm.target_toolchain_root(name = "llvm_toolchain", targets = ["linux-aarch64"], path = "/opt/llvm-aarch64")`.
+
+Move execution/target constraints to their separate tags; do not copy those
+attributes into `llvm.toolchain`, where the extension replaces them with the
+constraints collected from the tags. For example:
+
+```starlark
+llvm.extra_exec_compatible_with(
+    name = "llvm_toolchain",
+    constraints = ["@platforms//os:linux"],
+)
+llvm.extra_target_compatible_with(
+    name = "llvm_toolchain",
+    targets = ["linux-aarch64"],
+    constraints = ["//platforms:target_runtime"],
+)
+```
+
 See the [README](../README.md#bring-your-own-llvm) for root and sysroot details.
 
 Module repository mappings differ from WORKSPACE names. Resolve labels through

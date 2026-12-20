@@ -15,6 +15,9 @@ for release artifacts and the [README](README.md) for configuration and requirem
   LLVM through the module extension; existing compiler, linker, root/sysroot and
   feature-override controls remain available. See the
   [migration guide](docs/migration-2.0.0.md).
+- Preserve absolute target-runtime roots through
+  `llvm.target_toolchain_root(path = ...)`, matching the existing requirement
+  that execution and target roots both use absolute paths.
 - Remove Bazel 7 testing, retaining Bazel 8/9 and testing `latest` separately
   when it resolves to a different binary. This CI change does not independently
   raise the module's declared minimum Bazel version.

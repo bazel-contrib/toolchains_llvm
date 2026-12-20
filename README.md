@@ -30,7 +30,7 @@ a new project):
 
 ```starlark
 bazel_dep(name = "rules_cc", version = "0.2.29")
-bazel_dep(name = "toolchains_llvm", version = "1.14.0")
+bazel_dep(name = "toolchains_llvm", version = "1.15.0")
 
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 llvm.toolchain(
@@ -92,6 +92,10 @@ LLVM installation or archives, see [Bring Your Own LLVM](#bring-your-own-llvm).
 
 ## Advanced Usage
 
+Configuration snippets below extend the Quickstart's `MODULE.bazel` setup.
+Merge the shown attributes into the corresponding `llvm.toolchain` declaration;
+do not add a second declaration with the same name.
+
 ### Per host architecture LLVM version
 
 LLVM does not come with distributions for all host architectures in each
@@ -105,7 +109,7 @@ specified explicitly, equivalent to setting `llvm_version = "15.0.6"`.
 Two additional entries select a different version for the macOS hosts:
 
 ```starlark
-llvm_toolchain(
+llvm.toolchain(
     name = "llvm_toolchain",
     llvm_versions = {
         "": "15.0.6",
@@ -708,6 +712,19 @@ target-arch build of libc++ or compiler-rt), specify it separately through the
 `llvm.target_toolchain_root` module extension tag. It is the
 per-target counterpart of `toolchain_roots` / `toolchain_root`, and falls back
 to the exec toolchain root when unset.
+
+Specify exactly one of `label` (a package containing the runtime distribution)
+and `path` (an absolute installation path), scoped with `targets` when needed.
+Absolute target roots require an absolute execution root as well:
+
+```starlark
+llvm.toolchain_root(name = "llvm_toolchain", path = "/opt/llvm")
+llvm.target_toolchain_root(
+    name = "llvm_toolchain",
+    targets = ["linux-aarch64"],
+    path = "/opt/llvm-aarch64",
+)
+```
 
 #### Target triple
 

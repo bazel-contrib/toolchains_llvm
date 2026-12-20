@@ -86,6 +86,8 @@ LLVM_VERSIONS = {
 # //buildroot_sysroot:platform (for every target), so it is never picked otherwise.
 llvm.toolchain(
     name = "llvm_toolchain_buildroot",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     gcc_lib_dirs = {"linux-aarch64": ["usr/lib/gcc/{triple}/{version}"]},
     libstdcxx_include_dirs = {"linux-aarch64": [
         "usr/include/c++/{version}",
@@ -151,6 +153,8 @@ register_toolchains("@llvm_toolchain//:all")
 
 llvm.toolchain(
     name = "llvm_toolchain_cxx20",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     cxx_standard = {"": "c++20"},
     linker = {"": ""},
     llvm_versions = LLVM_VERSIONS,
@@ -180,6 +184,8 @@ register_toolchains("@llvm_toolchain_cxx20//:all")
 # sysroot.
 llvm.toolchain(
     name = "llvm_toolchain_local_linker",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     cxx_standard = {"": "c++17"},
     linker = {
         "darwin-aarch64": "auto",
@@ -201,6 +207,8 @@ llvm.toolchain_root(
 # former WORKSPACE manual-mold case by running the full ordinary C/C++ suite.
 llvm.toolchain(
     name = "llvm_toolchain_mold",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     cxx_standard = {"": "c++17"},
     llvm_versions = LLVM_VERSIONS,
     linker = {"linux-x86_64": "mold"},
@@ -240,6 +248,8 @@ use_repo(llvm, "llvm_toolchain_msan")
 # works with system-hosted libc++ and libstdc++ instead of the builtin libc++.
 llvm.toolchain(
     name = "llvm_toolchain_libcxx",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     llvm_versions = LLVM_VERSIONS,
     stdlib = {"": "libc++"},
 )
@@ -248,6 +258,8 @@ llvm.toolchain_root(name = "llvm_toolchain_libcxx", label = "@llvm_toolchain_llv
 
 llvm.toolchain(
     name = "llvm_toolchain_stdcpp",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     llvm_versions = LLVM_VERSIONS,
     stdlib = {"": "stdc++"},
 )
@@ -256,6 +268,8 @@ llvm.toolchain_root(name = "llvm_toolchain_stdcpp", label = "@llvm_toolchain_llv
 
 llvm.toolchain(
     name = "llvm_toolchain_dynamic_stdcpp",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     llvm_versions = LLVM_VERSIONS,
     stdlib = {"": "dynamic-stdc++"},
 )
@@ -325,11 +339,17 @@ llvm.toolchain_root(
     name = "llvm_toolchain_with_system_llvm",
     path = "/opt/llvm-16",
 )
+llvm.target_toolchain_root(
+    name = "llvm_toolchain_with_system_llvm",
+    path = "/opt/llvm-16",
+)
 use_repo(llvm, "llvm_toolchain_with_system_llvm")
 
 # Toolchain example with a sysroot.
 llvm.toolchain(
     name = "llvm_toolchain_with_sysroot",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     # The chromium sysroots use the Debian libstdc++ header/library layout.
     cxx_include_layout = {
         "linux-x86_64": "debian",
@@ -369,6 +389,8 @@ use_repo(llvm, "llvm_toolchain_with_sysroot")
 
 llvm.toolchain(
     name = "llvm_toolchain_with_sysroot_stdcpp",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     llvm_versions = LLVM_VERSIONS,
     stdlib = {"": "stdc++"},
 )

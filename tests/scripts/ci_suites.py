@@ -34,7 +34,7 @@ def scenarios(host, group):
             Scenario("distribution-scripts", (sys.executable, "-m", "unittest", "discover", "-s", "utils", "-p", "*_test.py", "-v")),
             Scenario("tool-wrappers", (sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "*_wrapper_test.py", "-v")),
             Scenario("ci-driver", (sys.executable, "-m", "unittest", "discover", "-s", "tests/scripts", "-p", "*_test.py", "-v")),
-            *versions("internal", "run_toolchain_tests.sh", ("8.*", "9.*", "latest") if host == "linux" else ("9.*",)),
+            *versions("internal", "run_toolchain_tests.sh"),
         ]
     if group in ("core8", "core9"):
         selections = ("8.*",) if group == "core8" else ("9.*", "latest")

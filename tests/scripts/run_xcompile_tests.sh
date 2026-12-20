@@ -41,9 +41,11 @@ check_with_image() {
   local docker_platform="$1"
   local image="$2"
   local binpath="$3"
+  local expected_linkage="$4"
   if [[ ${short_uname} == Linux ]]; then
     # CI used to verify ELF type only. Run the same binaries as well, using
     # the declared sysroot's loader instead of accidentally testing host glibc.
+    bash "${scripts_dir}/assert_elf_linkage.sh" "${binpath}" "${expected_linkage}"
     local target_arch triple sysroot_repo sysroot execution_root
     case "${docker_platform}" in
     linux/amd64)
@@ -68,7 +70,7 @@ check_with_image() {
       command -v "qemu-${target_arch}" >/dev/null
       runner+=("qemu-${target_arch}")
     fi
-    if readelf -l "${binpath}" | grep -q INTERP; then
+    if [[ ${expected_linkage} == dynamic ]]; then
       sysroot="$("${bazel}" --bazelrc=/dev/null cquery "${common_args[@]}" \
         --output=files "${sysroot_repo}")"
       execution_root="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" execution_root)"
@@ -114,6 +116,8 @@ xcompile_test() {
 
   local build_args=(
     "${common_args[@]}"
+    "--jobs=${TEST_JOBS:-4}"
+    "--local_resources=memory=${TEST_MEMORY_MB:-4096}"
     --platforms="${platform}"
     --extra_toolchains="${toolchain}"
     --symlink_prefix=/
@@ -127,7 +131,7 @@ xcompile_test() {
   local binpath
   binpath="$(binpath_for)"
   bash "${scripts_dir}/assert_file_type.sh" "${binpath}" "${arch_regex}"
-  check_with_image "${docker_platform}" "gcr.io/distroless/cc-debian11" "${binpath}" # Need glibc image for system libraries.
+  check_with_image "${docker_platform}" "gcr.io/distroless/cc-debian11" "${binpath}" dynamic # Need glibc image for system libraries.
 
   echo ""
   echo "Testing ${platform}: static linked user and system libraries"
@@ -137,7 +141,7 @@ xcompile_test() {
   "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" //:stdlib_test
   binpath="$(binpath_for)"
   bash "${scripts_dir}/assert_file_type.sh" "${binpath}" "${arch_regex}"
-  check_with_image "${docker_platform}" "gcr.io/distroless/static-debian11" "${binpath}"
+  check_with_image "${docker_platform}" "gcr.io/distroless/static-debian11" "${binpath}" static
 }
 
 xcompile_test \

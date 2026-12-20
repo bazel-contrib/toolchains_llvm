@@ -34,14 +34,45 @@ def execute_scenario(command, **kwargs):
     try:
         return subprocess.CompletedProcess(command, process.wait())
     except BaseException:
-        if process.poll() is None:
-            os.killpg(process.pid, signal.SIGTERM)
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
+        terminate_scenario(process)
         raise
+
+
+def _wait_for_group_exit(process, timeout):
+    deadline = time.monotonic() + timeout
+    while True:
+        process.poll()  # Reap the leader, but also check for surviving children.
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
+def terminate_scenario(process, timeout=10):
+    # The shell can exit before Bazel/its children. Signal and wait for the
+    # session's process group even when the leader has already been reaped.
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            process.wait(timeout=timeout)
+            return
+        if _wait_for_group_exit(process, timeout):
+            process.wait(timeout=timeout)
+            return
+    # Do not start another heavyweight scenario after a failed shutdown.
+    raise SystemExit("Scenario process group {} did not exit after SIGKILL".format(process.pid))
+
+
+def new_results_directory(root, host, group):
+    group_root = root / (host + "-" + group)
+    group_root.mkdir(parents=True, exist_ok=True)
+    # Retain independent full/selected/overlapping runs without stale logs or
+    # overwriting an earlier failure's results.json.
+    return Path(tempfile.mkdtemp(prefix="run-", dir=group_root))
 
 
 def run_group(cases, output, *, resolver=resolve_bazel, execute=execute_scenario, environ=None):
@@ -90,8 +121,6 @@ def _run_group(cases, output, *, resolver, execute, environ):
                     result = execute(case.command, cwd=ROOT, env=case_env, stdout=log, stderr=subprocess.STDOUT)
                 record["exit_code"] = result.returncode
                 record["result"] = "passed" if result.returncode == 0 else "failed"
-                if result.returncode < 0:
-                    raise KeyboardInterrupt
                 if result.returncode:
                     print(logfile.read_text(errors="replace")[-16000:], flush=True)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
@@ -100,8 +129,10 @@ def _run_group(cases, output, *, resolver, execute, environ):
                 logfile.write_text(error.stdout)
                 print(error.stdout[-16000:], file=sys.stderr, flush=True)
             print(str(error), file=sys.stderr, flush=True)
-        except (KeyboardInterrupt, SystemExit):
+        except (KeyboardInterrupt, SystemExit) as error:
             record["result"] = "cancelled"
+            if str(error):
+                record["error"] = str(error)
             raise
         finally:
             record["seconds"] = round(time.monotonic() - started, 2)
@@ -129,7 +160,8 @@ def main():
         return 0
     # Cancellation must stop the driver, not turn into another scenario failure.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    output = Path(os.environ.get("CI_RESULTS_DIR", ROOT / "ci-results")) / (args.host + "-" + args.group)
+    output = new_results_directory(Path(os.environ.get("CI_RESULTS_DIR", ROOT / "ci-results")), args.host, args.group)
+    print("Results directory: " + str(output), flush=True)
     results = run_group(cases, output)
     summary = "| Scenario | Bazel | Result | Seconds |\n| --- | --- | --- | --- |\n" + "".join(
         "| {} | {} | {} | {} |\n".format(r["scenario"], r.get("resolved_bazel", "—"), r["result"], r["seconds"]) for r in results)

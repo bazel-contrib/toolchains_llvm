@@ -5,16 +5,32 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 from ci_suites import LINUX_GROUPS, MACOS_GROUPS, Scenario, scenarios
-from run_ci import run_group
+from run_ci import new_results_directory, run_group, terminate_scenario
 
 
 class DriverTest(unittest.TestCase):
+    def test_invocations_do_not_overwrite_earlier_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = new_results_directory(root, "macos", "quick")
+            (first / "results.json").write_text("original failure")
+            (first / "first.log").write_text("original log")
+            second = new_results_directory(root, "macos", "quick")
+            (second / "results.json").write_text("selected rerun passes")
+            self.assertNotEqual(first, second)
+            self.assertEqual((first / "results.json").read_text(), "original failure")
+            self.assertEqual((first / "first.log").read_text(), "original log")
+            self.assertFalse((second / "first.log").exists())
+
     def run_cases(self, cases, codes=(), resolver=lambda version, _: version):
         calls = []
         statuses = iter(codes)
@@ -51,6 +67,13 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual([r["resolved_bazel"] for r in results], ["9.3.3", "10.0.0"])
 
+    def test_signalled_child_does_not_cancel_independent_scenarios(self):
+        results, calls = self.run_cases(
+            [Scenario("killed", ("first",)), Scenario("next", ("second",))], (-signal.SIGKILL, 0))
+        self.assertEqual([r["result"] for r in results], ["failed", "passed"])
+        self.assertEqual(results[0]["exit_code"], -signal.SIGKILL)
+        self.assertEqual(len(calls), 2)
+
     def test_resolution_failure_is_recorded_and_other_versions_run(self):
         def resolver(version, _):
             if version == "broken":
@@ -72,7 +95,65 @@ class DriverTest(unittest.TestCase):
             self.assertEqual([r["result"] for r in results], ["cancelled"])
 
 
+@unittest.skipUnless(hasattr(os, "killpg") and hasattr(os, "fork"), "POSIX process groups")
+class ProcessGroupTest(unittest.TestCase):
+    def test_shutdown_catches_children_after_leader_exits(self):
+        launcher = r'''
+import os, signal, sys, time
+pid = os.fork()
+if pid == 0:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    with open(sys.argv[1], "w") as file:
+        file.write(str(os.getpid()))
+    while True:
+        signal.pause()
+while not os.path.exists(sys.argv[1]):
+    time.sleep(0.01)
+if sys.argv[2] == "exited":
+    sys.exit(0)
+while True:
+    signal.pause()
+'''
+        for mode in ("active", "exited"):
+            with self.subTest(leader=mode), tempfile.TemporaryDirectory() as directory:
+                ready = Path(directory) / "child.pid"
+                process = subprocess.Popen([sys.executable, "-c", launcher, str(ready), mode],
+                                           start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    deadline = time.monotonic() + 5
+                    while not ready.exists() or not ready.read_text():
+                        if time.monotonic() >= deadline:
+                            self.fail("Child did not become ready")
+                        time.sleep(0.01)
+                    child = int(ready.read_text())
+                    if mode == "exited":
+                        self.assertEqual(process.wait(timeout=5), 0)
+                    terminate_scenario(process, timeout=1)
+                    with self.assertRaises(ProcessLookupError):
+                        os.killpg(process.pid, 0)
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(child, 0)
+                finally:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait(timeout=5)
+
+    def test_failed_group_shutdown_is_fatal(self):
+        process = mock.Mock(pid=12345)
+        with mock.patch("run_ci.os.killpg") as killpg, mock.patch("run_ci._wait_for_group_exit", return_value=False):
+            with self.assertRaisesRegex(SystemExit, "did not exit after SIGKILL"):
+                terminate_scenario(process, timeout=0)
+            self.assertEqual(killpg.call_args_list, [mock.call(12345, signal.SIGTERM), mock.call(12345, signal.SIGKILL)])
+
+
 class InventoryTest(unittest.TestCase):
+    def test_internal_checks_retain_all_bazel_versions_on_both_hosts(self):
+        for host in ("linux", "macos"):
+            cases = [c for c in scenarios(host, "quick") if c.name.startswith("internal-")]
+            self.assertEqual({c.bazel for c in cases}, {"8.*", "9.*", "latest"})
+
     def test_native_macos_job_budget_and_unique_names(self):
         self.assertEqual(len(MACOS_GROUPS), len(set(MACOS_GROUPS)))
         self.assertLess(len(MACOS_GROUPS), 10)
@@ -158,13 +239,17 @@ printf '%s\n' "${common_test_args[@]}"
             client = Path(directory) / "fake-bazelisk"
             client.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
             client.chmod(0o755)
-            env = dict(os.environ, BAZELISK_BINARY=str(client), TEST_BAZEL_OUTPUT_ROOT=directory)
+            env = dict(os.environ, BAZELISK_BINARY=str(client), TEST_BAZEL_OUTPUT_ROOT=directory,
+                       BAZEL_JVM_HEAP_MB="1024")
             wrapper = Path(__file__).with_name("bazel_batch.sh")
             version = subprocess.check_output(["bash", str(wrapper), "--version"], env=env, text=True)
             self.assertEqual(version.splitlines(), ["--version"])
             command = subprocess.check_output(["bash", str(wrapper), "test", "//:all"], env=env, text=True)
             self.assertEqual(command.splitlines(), ["--batch", "--host_jvm_args=-Xmx1024m",
                                                    "--output_user_root=" + directory, "test", "//:all"])
+            env["BAZEL_JVM_HEAP_MB"] = "512"
+            command = subprocess.check_output(["bash", str(wrapper), "test", "//:all"], env=env, text=True)
+            self.assertIn("--host_jvm_args=-Xmx512m", command.splitlines())
 
 
 if __name__ == "__main__":
