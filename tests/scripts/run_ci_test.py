@@ -96,8 +96,9 @@ class DriverTest(unittest.TestCase):
             self.assertEqual([r["result"] for r in results], ["cancelled"])
 
     def test_resource_lifetimes_follow_confirmed_shutdown(self):
-        for status in (0, 1, KeyboardInterrupt(), UnsafeShutdown("still alive")):
-            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        for status, uncertain in ((0, False), (1, False), (KeyboardInterrupt(), False),
+                                  (KeyboardInterrupt(), True), (UnsafeShutdown("still alive"), True)):
+            with self.subTest(status=status, uncertain=uncertain), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 root = Path(directory)
                 sentinel = root / "unrelated"
                 sentinel.write_text("preserve")
@@ -111,6 +112,9 @@ class DriverTest(unittest.TestCase):
                         self.assertEqual(path.stat().st_mode & 0o777, 0o700)
                         (path / "marker").write_text("owned")
                         owned.append(path)
+                    if uncertain:
+                        kwargs["resources"].uncertain = True
+                        kwargs["resources"].group_id = 12345
                     if isinstance(status, BaseException):
                         raise status
                     return subprocess.CompletedProcess(command, status)
@@ -126,12 +130,13 @@ class DriverTest(unittest.TestCase):
                     run_group(cases, root / "logs", **kwargs)
                 self.assertEqual(len(owned), 2)
                 for path in owned:
-                    self.assertEqual(path.exists(), isinstance(status, UnsafeShutdown))
+                    self.assertEqual(path.exists(), uncertain)
                 self.assertEqual(sentinel.read_text(), "preserve")
-                if isinstance(status, UnsafeShutdown):
+                if uncertain:
                     record = json.loads((root / "logs/results.json").read_text())[0]
-                    self.assertEqual(record["result"], "failed")
+                    self.assertEqual(record["result"], "failed" if isinstance(status, UnsafeShutdown) else "cancelled")
                     self.assertTrue(record["unsafe_shutdown"])
+                    self.assertEqual(record["process_group_id"], 12345)
 
 
 @unittest.skipUnless(hasattr(os, "killpg") and hasattr(os, "fork"), "POSIX process groups")
@@ -185,6 +190,14 @@ while True:
             with self.assertRaises(KeyboardInterrupt):
                 execute_scenario(("interrupted",), resources=resources)
         self.assertTrue(resources.uncertain)
+
+    def test_unconfirmed_startup_error_is_fatal_and_retains_resources(self):
+        resources = ResourceState()
+        with mock.patch("run_ci.subprocess.Popen", side_effect=OSError("unknown startup state")):
+            with self.assertRaisesRegex(UnsafeShutdown, "group ID was confirmed"):
+                execute_scenario(("interrupted",), resources=resources)
+        self.assertTrue(resources.uncertain)
+        self.assertIsNone(resources.group_id)
 
     def test_shutdown_catches_children_after_leader_exits(self):
         for mode in ("active", "exited"):
@@ -302,6 +315,61 @@ while True:
                         self.assertNotIn("cancel", events)
                     else:
                         self.assertEqual(events[-2:], ["reaped", "cancel"])
+
+    def test_spawn_and_cleanup_handoffs_cannot_skip_the_drain(self):
+        # Deliver real signals exactly inside each previously unprotected
+        # handoff. No real process is signalled except this owned test process.
+        for location in ("spawn", "wait", "normal-cleanup", "repeat-cleanup"):
+            with self.subTest(location=location):
+                events = []
+                resources = ResourceState()
+                process = mock.Mock(pid=12345, returncode=0)
+                previous = signal.getsignal(signal.SIGTERM)
+
+                def cancel(*_):
+                    events.append("cancel")
+                    raise SystemExit(143)
+
+                def spawn(*_, **__):
+                    if location == "spawn":
+                        signal.raise_signal(signal.SIGTERM)
+                    events.append("spawn-return")
+                    return process
+
+                def communicate():
+                    if location in ("wait", "repeat-cleanup"):
+                        signal.raise_signal(signal.SIGTERM)
+                    return None, None
+
+                process.communicate.side_effect = communicate
+                real_terminate = terminate_scenario
+
+                def enter_cleanup(p, **kwargs):
+                    if location in ("normal-cleanup", "repeat-cleanup"):
+                        signal.raise_signal(signal.SIGTERM)
+                    events.append("cleanup-entry")
+                    real_terminate(p, timeout=0, **kwargs)
+
+                def drain(p, _):
+                    self.assertTrue(resources.uncertain)
+                    self.assertEqual(resources.group_id, p.pid)
+                    events.append("drained")
+
+                try:
+                    signal.signal(signal.SIGTERM, cancel)
+                    with mock.patch("run_ci.subprocess.Popen", side_effect=spawn), mock.patch(
+                        "run_ci.terminate_scenario", side_effect=enter_cleanup
+                    ), mock.patch("run_ci._drain_process_group", side_effect=drain):
+                        with self.assertRaises(SystemExit) as interrupted:
+                            execute_scenario(("probe",), resources=resources)
+                    self.assertEqual(interrupted.exception.code, 143)
+                    self.assertEqual(events, ["spawn-return", "cleanup-entry", "drained", "cancel"])
+                    self.assertFalse(resources.uncertain)
+                    self.assertIsNone(resources.group_id)
+                    if location == "spawn":
+                        process.communicate.assert_not_called()
+                finally:
+                    signal.signal(signal.SIGTERM, previous)
 
 
 class InventoryTest(unittest.TestCase):

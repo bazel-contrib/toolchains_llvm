@@ -64,10 +64,13 @@ and cancelled scenarios stop and wait for the whole child process group
 failures/cancellations/skipped required groups, missing dependencies, and ten or
 more native macOS allocations. Python regressions exercise these contracts.
 
+One cancellation controller is installed before spawn and retained through wait
+and cleanup; startup and cleanup handoffs cannot skip the registered drain.
 Cancellation is deferred during the bounded TERM/KILL drain and propagated after
 shutdown is confirmed. If shutdown cannot be confirmed, the driver stops,
 retains its output/download directories and prints their paths for runner
-teardown or explicit recovery; it does not delete files under a surviving child.
+teardown or explicit recovery, with any known group ID in the result record; it does
+not delete files under a surviving child.
 
 The default runner uses a 1 GiB batch JVM, four jobs and a 4 GiB local action-
 memory budget. Every scenario owns a temporary Bazel output root, reclaimed on

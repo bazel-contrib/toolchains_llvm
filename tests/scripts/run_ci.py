@@ -2,7 +2,7 @@
 """Run grouped CI scenarios without losing independent failures or their logs."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from functools import partial
 import json
 import os
@@ -28,6 +28,35 @@ class UnsafeShutdown(SystemExit):
 class ResourceState:
     def __init__(self):
         self.uncertain = False
+        self.group_id = None
+
+
+class _CancellationRequested(BaseException):
+    pass
+
+
+class _CancellationControl:
+    def __init__(self):
+        self.pending = None
+        self.interruptible = False
+
+    def receive(self, sig, frame):
+        if self.pending is None:
+            self.pending = (sig, frame)
+        if self.interruptible:
+            # Switch before raising: a repeat signal cannot interrupt entry
+            # to the already-registered finally/drain path.
+            self.interruptible = False
+            raise _CancellationRequested
+
+    def activate(self):
+        self.interruptible = True
+        if self.pending is not None:
+            self.interruptible = False
+            raise _CancellationRequested
+
+    def defer(self):
+        self.interruptible = False
 
 
 @contextmanager
@@ -46,39 +75,49 @@ def owned_directory(resources, **kwargs):
 
 
 @contextmanager
-def defer_cancellation():
-    # Only the main thread receives Python signal callbacks. Keep its bounded
-    # TERM/KILL drain intact, including a second cancellation during cleanup.
+def cancellation_control():
+    # Install before spawn and keep one controller through wait and drain.
+    control = _CancellationControl()
     if threading.current_thread() is not threading.main_thread():
-        yield
+        yield control
         return
     previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
-    pending = []
-
-    def remember(sig, frame):
-        if not pending:
-            pending.append((sig, frame))
-
-    succeeded = False
+    interrupted = False
+    unsafe = False
     try:
         for sig, handler in previous.items():
             if handler is not None and handler != signal.SIG_IGN:
-                signal.signal(sig, remember)
-        yield
-        succeeded = True
+                signal.signal(sig, control.receive)
+        try:
+            yield control
+        except _CancellationRequested:
+            interrupted = True
+        except UnsafeShutdown:
+            unsafe = True
+            raise
     finally:
         for sig, handler in previous.items():
             if handler is not None:
                 signal.signal(sig, handler)
         # A fatal drain error takes priority over pending cancellation. The
         # resource state is already marked unsafe before handlers are restored.
-        if pending and succeeded:
-            sig, frame = pending[0]
+        if control.pending is not None and not unsafe:
+            sig, frame = control.pending
             handler = previous[sig]
             if callable(handler):
                 handler(sig, frame)
             elif handler == signal.SIG_DFL:
                 signal.raise_signal(sig)
+            if interrupted:
+                # Never let a consumed cancellation fall through as a success
+                # if an embedding caller's custom handler happens to return.
+                raise SystemExit(128 + sig)
+
+
+@contextmanager
+def defer_cancellation():
+    with cancellation_control():
+        yield
 
 
 def resolve_bazel(selection, env, resources=None):
@@ -96,22 +135,34 @@ def resolve_bazel(selection, env, resources=None):
 
 
 def execute_scenario(command, resources=None, **kwargs):
-    if resources is not None:
-        resources.uncertain = True
-    try:
-        process = subprocess.Popen(command, start_new_session=True, **kwargs)
-    except OSError:
-        # Failed exec/spawn is reaped by Popen and never owns a live scenario.
-        if resources is not None:
-            resources.uncertain = False
-        raise
-    try:
-        stdout, stderr = process.communicate()
-        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
-    finally:
-        # A successful or killed shell can leave its children alive too. No
-        # scenario may retain writers when its temporary outputs are removed.
-        terminate_scenario(process, resources=resources)
+    with cancellation_control() as control:
+        process = None
+        # Register cleanup before creating the detached session. Signals are
+        # deferred until Popen returns and its group ID has been recorded.
+        try:
+            if resources is not None:
+                resources.uncertain = True
+            try:
+                process = subprocess.Popen(command, start_new_session=True, **kwargs)
+            except FileNotFoundError:
+                if resources is not None:
+                    resources.uncertain = False
+                raise
+            except OSError as error:
+                # A generic startup error is not proof that no child exists.
+                raise UnsafeShutdown("Process startup failed before a group ID was confirmed: {}".format(error)) from error
+            if resources is not None:
+                resources.group_id = process.pid
+            control.activate()
+            stdout, stderr = process.communicate()
+            control.defer()
+            return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+        except BaseException:
+            control.defer()
+            raise
+        finally:
+            if process is not None:
+                terminate_scenario(process, resources=resources, control=control)
 
 
 def _wait_for_group_exit(process, timeout):
@@ -131,14 +182,15 @@ def _wait_for_group_exit(process, timeout):
         time.sleep(0.05)
 
 
-def terminate_scenario(process, timeout=10, resources=None):
+def terminate_scenario(process, timeout=10, resources=None, control=None):
     if resources is not None:
         resources.uncertain = True
-    with defer_cancellation():
+    with defer_cancellation() if control is None else nullcontext():
         try:
             _drain_process_group(process, timeout)
             if resources is not None:
                 resources.uncertain = False
+                resources.group_id = None
         except BaseException as error:
             if resources is not None:
                 resources.uncertain = True
@@ -236,10 +288,12 @@ def _run_group(cases, output, *, resolver, execute, environ, resources):
             print(str(error), file=sys.stderr, flush=True)
         except UnsafeShutdown as error:
             resources.uncertain = True
-            record.update(result="failed", error=str(error), unsafe_shutdown=True)
+            record.update(result="failed", error=str(error), unsafe_shutdown=True, process_group_id=resources.group_id)
             raise
         except (KeyboardInterrupt, SystemExit) as error:
             record["result"] = "cancelled"
+            if resources.uncertain:
+                record.update(unsafe_shutdown=True, process_group_id=resources.group_id)
             if str(error):
                 record["error"] = str(error)
             raise
