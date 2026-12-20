@@ -58,6 +58,8 @@ Each invocation has its own `ci-results/<host>-<group>/run-*/` directory, printe
 by the driver. Selected reruns and overlapping local invocations do not replace
 earlier `results.json` files or mix their logs. A signalled child is a scenario
 failure, not a driver cancellation; independent scenarios still run.
+Each results snapshot is published by atomic replacement, so interruption cannot
+truncate the last complete record of earlier outcomes or recovery information.
 JSON results and logs are uploaded even if the group fails. Successful, failed
 and cancelled scenarios stop and wait for the whole child process group
 (including survivors after its leader exits) before reclaiming outputs. The gate rejects

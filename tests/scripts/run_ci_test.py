@@ -15,10 +15,42 @@ import unittest
 from unittest import mock
 
 from ci_suites import LINUX_GROUPS, MACOS_GROUPS, Scenario, scenarios
-from run_ci import ResourceState, UnsafeShutdown, _wait_for_group_exit, execute_scenario, new_results_directory, run_group, terminate_scenario
+from run_ci import ResourceState, UnsafeShutdown, _wait_for_group_exit, execute_scenario, new_results_directory, publish_results, run_group, terminate_scenario
 
 
 class DriverTest(unittest.TestCase):
+    def test_cancelled_snapshot_write_preserves_published_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            previous = [{"scenario": "completed", "result": "failed"}]
+            publish_results(output, previous)
+            original_write = Path.write_text
+
+            def interrupted_write(path, text):
+                original_write(path, text[:5])
+                raise KeyboardInterrupt
+
+            with mock.patch.object(Path, "write_text", interrupted_write):
+                with self.assertRaises(KeyboardInterrupt):
+                    publish_results(output, previous + [{"scenario": "next"}])
+            self.assertEqual(json.loads((output / "results.json").read_text()), previous)
+            self.assertFalse((output / "results.json.tmp").exists())
+
+    def test_snapshot_publication_is_atomic_and_cleans_unpublished_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            previous = [{"scenario": "completed", "result": "failed"}]
+            following = previous + [{"scenario": "unsafe", "process_group_id": 12345}]
+            publish_results(output, previous)
+            with mock.patch.object(Path, "replace", side_effect=SystemExit(143)):
+                with self.assertRaises(SystemExit):
+                    publish_results(output, following)
+            self.assertEqual(json.loads((output / "results.json").read_text()), previous)
+            self.assertFalse((output / "results.json.tmp").exists())
+            publish_results(output, following)
+            self.assertEqual(json.loads((output / "results.json").read_text()), following)
+            self.assertFalse((output / "results.json.tmp").exists())
+
     def test_invocations_do_not_overwrite_earlier_results(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -370,6 +402,29 @@ while True:
                         process.communicate.assert_not_called()
                 finally:
                     signal.signal(signal.SIGTERM, previous)
+
+    def test_returning_handler_cannot_turn_deferred_cancellation_into_success(self):
+        events = []
+        process = mock.Mock(pid=12345, returncode=0)
+        process.communicate.return_value = (None, None)
+        resources = ResourceState()
+        previous = signal.getsignal(signal.SIGTERM)
+
+        def drain(*_):
+            signal.raise_signal(signal.SIGTERM)
+            events.append("drained")
+
+        try:
+            signal.signal(signal.SIGTERM, lambda *_: events.append("replayed"))
+            with mock.patch("run_ci.subprocess.Popen", return_value=process), mock.patch("run_ci._drain_process_group", side_effect=drain):
+                with self.assertRaises(SystemExit) as cancelled:
+                    execute_scenario(("probe",), resources=resources)
+            self.assertEqual(cancelled.exception.code, 143)
+            self.assertEqual(events, ["drained", "replayed"])
+            self.assertFalse(resources.uncertain)
+            self.assertIsNone(resources.group_id)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
 
 
 class InventoryTest(unittest.TestCase):

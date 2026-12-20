@@ -82,7 +82,6 @@ def cancellation_control():
         yield control
         return
     previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
-    interrupted = False
     unsafe = False
     try:
         for sig, handler in previous.items():
@@ -91,7 +90,7 @@ def cancellation_control():
         try:
             yield control
         except _CancellationRequested:
-            interrupted = True
+            pass
         except UnsafeShutdown:
             unsafe = True
             raise
@@ -108,10 +107,9 @@ def cancellation_control():
                 handler(sig, frame)
             elif handler == signal.SIG_DFL:
                 signal.raise_signal(sig)
-            if interrupted:
-                # Never let a consumed cancellation fall through as a success
-                # if an embedding caller's custom handler happens to return.
-                raise SystemExit(128 + sig)
+            # A consumed cancellation must stop even when a custom handler
+            # returns, including requests received during deferred cleanup.
+            raise SystemExit(128 + sig)
 
 
 @contextmanager
@@ -227,6 +225,17 @@ def new_results_directory(root, host, group):
     return Path(tempfile.mkdtemp(prefix="run-", dir=group_root))
 
 
+def publish_results(output, results):
+    # Each invocation owns this directory. Never truncate the last complete
+    # snapshot: cancellation may interrupt either writing or publication.
+    pending = output / "results.json.tmp"
+    try:
+        pending.write_text(json.dumps(results, indent=2) + "\n")
+        pending.replace(output / "results.json")
+    finally:
+        pending.unlink(missing_ok=True)
+
+
 def run_group(cases, output, *, resolver=resolve_bazel, execute=execute_scenario, environ=None):
     # Share checksum-keyed compressed downloads, not giant extracted compilers.
     # Everything belongs to this invocation. Failed drains retain their roots
@@ -300,7 +309,7 @@ def _run_group(cases, output, *, resolver, execute, environ, resources):
         finally:
             record["seconds"] = round(time.monotonic() - started, 2)
             results.append(record)
-            (output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+            publish_results(output, results)
             print("::endgroup::", flush=True)
     return results
 
