@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Platform constants with no external loads, usable during WORKSPACE setup."""
+"""Platform constants shared by repository rules and toolchain configuration."""
 
 SUPPORTED_TARGETS = [
     ("linux", "x86_64"),

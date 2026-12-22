@@ -15,6 +15,7 @@
 load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
 load(":archive_selection_test.bzl", "archive_selection_test_suite")
 load(":distribution_metadata_test.bzl", "distribution_metadata_test_suite")
+load(":extension_roots_test.bzl", "extension_roots_test_suite")
 load(":feature_overrides_test.bzl", "feature_overrides_test_suite")
 load("linker_distributions.bzl", "linker_version_test_writer")
 load(":llvm_distributions_test.bzl", "distributions_test_writer", "prerelease_test_writer", "requirements_test_writer")
@@ -29,6 +30,8 @@ exports_files(["template.modulemap"])
 archive_selection_test_suite(name = "archive_selection_tests")
 
 distribution_metadata_test_suite(name = "distribution_metadata_tests")
+
+extension_roots_test_suite(name = "extension_roots_tests")
 
 package_identity_test_suite(name = "package_identity_tests")
 

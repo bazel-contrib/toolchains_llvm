@@ -50,7 +50,7 @@ while getopts "hOTt:v:W" opt; do
   esac
 done
 
-scripts_dir="$(dirname "${BASH_SOURCE[0]}")"
+scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${scripts_dir}/bazel.sh"
 # Do not start an idle server in the root workspace just to print the version:
 # its repo-cache garbage collection can race with the tests workspace's cleanup.
@@ -108,31 +108,8 @@ fi
 # --incompatible_disallow_struct_provider_syntax # https://github.com/bazelbuild/bazel/issues/7347
 # --incompatible_no_rule_outputs_param # from rules_rust
 
-# WebAssembly tests use a separate (newer) version of LLVM to exercise support
-# for experimental features such as wasm64, which can cause the CI environment
-# to run out of disk space.
-#
-# Mitigate this by expunging the workspace before trying to build Wasm targets.
+# CI runs Wasm as a named scenario with its own task-owned output/cache root.
+# Do not erase the user's global repository cache to make room for another LLVM.
 if [[ -z "${toolchain_name}" ]] && [[ -n "${enable_wasm_tests}" ]]; then
-  # Redefine `test_args` without `--linkopt=-Wl,-v`, which breaks `wasm-ld`.
-  #
-  # https://github.com/llvm/llvm-project/issues/112836
-  test_args=(
-    "--copt=-v"
-    "--linkopt=-Wl,-t"
-  )
-  wasm_targets=(
-    "//wasm:all"
-  )
-  "${bazel}" clean --expunge
-  # Remove the repo contents cache in addition to cleaning the work trees since
-  # this is where the llvm toolchains are stored.
-  user="$(id -un)"
-  if [[ ${OSTYPE} == 'darwin'* ]]; then
-    rm -rf "/private/var/tmp/_bazel_${user}/cache/repos/v1/contents"
-  else
-    rm -rf "${HOME}/.cache/bazel/_bazel_${user}/cache/repos/v1/contents"
-  fi
-  "${bazel}" ${TEST_MIGRATION:+"--strict"} --bazelrc=/dev/null test \
-    "${common_test_args[@]}" "${test_args[@]}" "${wasm_targets[@]}"
+  "${scripts_dir}/run_wasm_tests.sh"
 fi

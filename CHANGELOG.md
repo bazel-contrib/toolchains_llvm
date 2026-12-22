@@ -7,6 +7,34 @@ exhaustive list of fixes, dependency updates, or newly catalogued LLVM archives.
 See the [GitHub releases](https://github.com/bazel-contrib/toolchains_llvm/releases)
 for release artifacts and the [README](README.md) for configuration and requirements.
 
+## 2.0.0
+
+### Bzlmod-only installation
+
+- Remove legacy WORKSPACE dependency setup and integration fixtures. Configure
+  LLVM through the module extension; existing compiler, linker, root/sysroot and
+  feature-override controls remain available. See the
+  [migration guide](docs/migration-2.0.0.md).
+- Preserve absolute target-runtime roots through
+  `llvm.target_toolchain_root(path = ...)`, matching the existing requirement
+  that execution and target roots both use absolute paths.
+- Remove Bazel 7 testing, retaining Bazel 8/9 and testing `latest` separately
+  when it resolves to a different binary. This CI change does not independently
+  raise the module's declared minimum Bazel version.
+
+### CI coverage and resource use
+
+- Consolidate 113 workflow allocations into 36, including nine native macOS
+  jobs instead of 38. Preserve unique scenarios, port manual mold configuration
+  to Bzlmod, and retain both pre-Merkle and Merkle runtime/header input checks.
+- Execute GNU/Linux cross-built binaries under the matching sysroot loader and
+  QEMU where needed, rather than checking only ELF architecture in CI.
+- Record results and logs per scenario, continue independent checks after a
+  failure, and validate required-gate wiring and the native macOS job budget.
+- Bound Bazel resources, reclaim task-owned extractions after each scenario,
+  share checksum-keyed compressed downloads within a group, and remove the
+  Wasm test's global repository-cache deletion.
+
 ## 1.15.0
 
 ### Distribution profiles

@@ -38,6 +38,15 @@ single_version_override(
     patches = ["//:boringssl-20260413.0.patch"],
 )
 
+# M4's gnulib probe must inspect the SDK symbol, not infer its availability
+# from the deployment target. Otherwise newer SDKs conflict with replacement
+# posix_spawn types. Keep the real PCRE/M4 build exercised on native macOS.
+single_version_override(
+    module_name = "rules_cc_autoconf",
+    patch_strip = 1,
+    patches = ["//:rules_cc_autoconf-spawn-sdk.patch"],
+)
+
 # TODO: Remove when protobuf is released with a version of rules_python that supports 8.x
 bazel_dep(name = "rules_python", version = "2.5.2")
 
@@ -77,6 +86,8 @@ LLVM_VERSIONS = {
 # //buildroot_sysroot:platform (for every target), so it is never picked otherwise.
 llvm.toolchain(
     name = "llvm_toolchain_buildroot",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     gcc_lib_dirs = {"linux-aarch64": ["usr/lib/gcc/{triple}/{version}"]},
     libstdcxx_include_dirs = {"linux-aarch64": [
         "usr/include/c++/{version}",
@@ -118,6 +129,12 @@ llvm.toolchain(
     cxx_standard = {"": "c++17"},
     llvm_versions = LLVM_VERSIONS,
 )
+llvm.feature_override(
+    name = "llvm_toolchain",
+    features = ["test_native_darwin_linker"],
+    targets = ["darwin-aarch64", "darwin-x86_64"],
+    linker = {"darwin-aarch64": "auto", "darwin-x86_64": "auto"},
+)
 llvm.extra_target_compatible_with(
     name = "llvm_toolchain",
     constraints = ["@//:cxx17"],
@@ -136,15 +153,28 @@ register_toolchains("@llvm_toolchain//:all")
 
 llvm.toolchain(
     name = "llvm_toolchain_cxx20",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     cxx_standard = {"": "c++20"},
     linker = {"": ""},
     llvm_versions = LLVM_VERSIONS,
+)
+llvm.feature_override(
+    name = "llvm_toolchain_cxx20",
+    features = ["test_native_darwin_linker"],
+    targets = ["darwin-aarch64", "darwin-x86_64"],
+    linker = {"darwin-aarch64": "auto", "darwin-x86_64": "auto"},
 )
 llvm.extra_target_compatible_with(
     name = "llvm_toolchain_cxx20",
     constraints = ["//:cxx20"],
 )
 use_repo(llvm, "llvm_toolchain_cxx20")
+
+llvm.toolchain_root(
+    name = "llvm_toolchain_cxx20",
+    label = "@llvm_toolchain_llvm//:BUILD",
+)
 
 register_toolchains("@llvm_toolchain_cxx20//:all")
 
@@ -154,6 +184,8 @@ register_toolchains("@llvm_toolchain_cxx20//:all")
 # sysroot.
 llvm.toolchain(
     name = "llvm_toolchain_local_linker",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     cxx_standard = {"": "c++17"},
     linker = {
         "darwin-aarch64": "auto",
@@ -164,6 +196,32 @@ llvm.toolchain(
     llvm_versions = LLVM_VERSIONS,
 )
 use_repo(llvm, "llvm_toolchain_local_linker")
+
+llvm.toolchain_root(
+    name = "llvm_toolchain_local_linker",
+    label = "@llvm_toolchain_llvm//:BUILD",
+)
+
+# Explicit catalog selection without a mold module dependency. The separate
+# mold_module fixture covers optional module-version inference. Preserve the
+# former WORKSPACE manual-mold case by running the full ordinary C/C++ suite.
+llvm.toolchain(
+    name = "llvm_toolchain_mold",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    cxx_standard = {"": "c++17"},
+    llvm_versions = LLVM_VERSIONS,
+    linker = {"linux-x86_64": "mold"},
+    linker_version = "latest:>=2.40.0,<3",
+)
+use_repo(llvm, "llvm_toolchain_mold")
+
+# Only linker policy differs. Reuse the compiler instead of extracting the
+# same multi-GB archive for every registered test configuration on Bazel 8.
+llvm.toolchain_root(
+    name = "llvm_toolchain_mold",
+    label = "@llvm_toolchain_llvm//:BUILD",
+)
 
 # MemorySanitizer end-to-end toolchain. Pinned to the exact LLVM build that the
 # instrumented libc++ overlay was compiled against, so the linked
@@ -190,24 +248,33 @@ use_repo(llvm, "llvm_toolchain_msan")
 # works with system-hosted libc++ and libstdc++ instead of the builtin libc++.
 llvm.toolchain(
     name = "llvm_toolchain_libcxx",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     llvm_versions = LLVM_VERSIONS,
     stdlib = {"": "libc++"},
 )
 use_repo(llvm, "llvm_toolchain_libcxx")
+llvm.toolchain_root(name = "llvm_toolchain_libcxx", label = "@llvm_toolchain_llvm//:BUILD")
 
 llvm.toolchain(
     name = "llvm_toolchain_stdcpp",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     llvm_versions = LLVM_VERSIONS,
     stdlib = {"": "stdc++"},
 )
 use_repo(llvm, "llvm_toolchain_stdcpp")
+llvm.toolchain_root(name = "llvm_toolchain_stdcpp", label = "@llvm_toolchain_llvm//:BUILD")
 
 llvm.toolchain(
     name = "llvm_toolchain_dynamic_stdcpp",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     llvm_versions = LLVM_VERSIONS,
     stdlib = {"": "dynamic-stdc++"},
 )
 use_repo(llvm, "llvm_toolchain_dynamic_stdcpp")
+llvm.toolchain_root(name = "llvm_toolchain_dynamic_stdcpp", label = "@llvm_toolchain_llvm//:BUILD")
 
 # Example toolchain with user provided URLs.
 # TODO(siddharthab): Add test.
@@ -272,11 +339,17 @@ llvm.toolchain_root(
     name = "llvm_toolchain_with_system_llvm",
     path = "/opt/llvm-16",
 )
+llvm.target_toolchain_root(
+    name = "llvm_toolchain_with_system_llvm",
+    path = "/opt/llvm-16",
+)
 use_repo(llvm, "llvm_toolchain_with_system_llvm")
 
 # Toolchain example with a sysroot.
 llvm.toolchain(
     name = "llvm_toolchain_with_sysroot",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     # The chromium sysroots use the Debian libstdc++ header/library layout.
     cxx_include_layout = {
         "linux-x86_64": "debian",
@@ -316,6 +389,8 @@ use_repo(llvm, "llvm_toolchain_with_sysroot")
 
 llvm.toolchain(
     name = "llvm_toolchain_with_sysroot_stdcpp",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     llvm_versions = LLVM_VERSIONS,
     stdlib = {"": "stdc++"},
 )
