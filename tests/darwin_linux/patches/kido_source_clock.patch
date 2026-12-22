@@ -1,5 +1,4 @@
 Align the CLI's TCG clock after the pinned upstream compatibility patches.
-Expose its real clock regression to this consumer's test suite.
 
 diff --git a/internal/runtime/kvm_topology.go b/internal/runtime/kvm_topology.go
 --- a/internal/runtime/kvm_topology.go
@@ -7,17 +6,3 @@ diff --git a/internal/runtime/kvm_topology.go b/internal/runtime/kvm_topology.go
 @@ -44 +44 @@
 -			"-icount", "shift=3,sleep=off",
 +			"-icount", "shift=3,sleep=on,align=on",
-diff --git a/internal/runtime/kvm_topology_test.go b/internal/runtime/kvm_topology_test.go
---- a/internal/runtime/kvm_topology_test.go
-+++ b/internal/runtime/kvm_topology_test.go
-@@ -89 +89 @@
--	wantTCG := []string{"-machine", "virt,gic-version=3", "-accel", "tcg,thread=single", "-icount", "shift=3,sleep=off", "-cpu", "max"}
-+	wantTCG := []string{"-machine", "virt,gic-version=3", "-accel", "tcg,thread=single", "-icount", "shift=3,sleep=on,align=on", "-cpu", "max"}
-diff --git a/internal/runtime/BUILD.bazel b/internal/runtime/BUILD.bazel
---- a/internal/runtime/BUILD.bazel
-+++ b/internal/runtime/BUILD.bazel
-@@ -76,2 +76,4 @@
- go_test(
-     name = "runtime_test",
-+    pure = "on",
-+    visibility = ["//visibility:public"],

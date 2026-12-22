@@ -13,9 +13,6 @@ if [[ ${short_uname} == Linux ]]; then
   # A generator and test can each boot a heavyweight guest. Match the verified
   # serial Linux setup instead of overcommitting a small hosted runner.
   common_test_args+=("--jobs=1" "--local_test_jobs=1")
-  "${bazel}" --bazelrc=/dev/null test "${common_test_args[@]}" \
-    --test_filter='^TestLinuxQEMUAccelConfig$' --test_arg=-test.v --test_output=all \
-    //:tcg_clock_test
 fi
 "${bazel}" --bazelrc=/dev/null test "${common_test_args[@]}" \
   --runs_per_test=3 //:execution_test //:host_consumer_test

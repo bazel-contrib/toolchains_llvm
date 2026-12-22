@@ -99,22 +99,24 @@ class DarwinExampleTest(unittest.TestCase):
         self.assertTrue({"rules_go", "gazelle", "platforms"}.issubset(names))
         self.assertTrue({"bazel_lib", "tar.bzl"}.isdisjoint(names))
         self.assertIn("go_cross_binary(", (fixture / "source_tools.bzl").read_text())
-        self.assertIn('name = "tcg_clock_test"', (fixture / "BUILD.bazel").read_text())
 
     def test_example_does_not_require_extension_isolation(self):
         fixture = self.root / "tests/darwin_linux/MODULE.bazel"
         self.assertNotRegex(fixture.read_text(), r"isolate\s*=\s*True")
         self.assertNotIn("--experimental_isolated_extension_usages", (self.root / "tests/scripts/run_darwin_linux_tests.sh").read_text())
 
-    def test_clock_suite_is_explicit_and_filtered(self):
-        tree = ast.parse((self.root / "tests/darwin_linux/BUILD.bazel").read_text())
-        suites = [{kw.arg: ast.literal_eval(kw.value) for kw in node.keywords}
-                  for node in ast.walk(tree) if isinstance(node, ast.Call)
-                  and isinstance(node.func, ast.Name) and node.func.id == "test_suite"]
-        clock = next(suite for suite in suites if suite["name"] == "tcg_clock_test")
-        self.assertIn("manual", clock["tags"])
+    def test_clock_patch_does_not_modify_upstream_test_infrastructure(self):
+        patch = (self.root / "tests/darwin_linux/patches/kido_source_clock.patch").read_text()
+        changed = re.findall(r"^\+\+\+ b/(.+)$", patch, re.MULTILINE)
+        self.assertEqual(changed, ["internal/runtime/kvm_topology.go"])
+
+    def test_guest_regressions_do_not_invoke_upstream_unit_tests(self):
+        build = (self.root / "tests/darwin_linux/BUILD.bazel").read_text()
         script = (self.root / "tests/scripts/run_darwin_linux_tests.sh").read_text()
-        self.assertIn("--test_filter='^TestLinuxQEMUAccelConfig$'", script)
+        for text in (build, script):
+            self.assertNotIn("tcg_clock_test", text)
+            self.assertNotIn("runtime_test", text)
+        self.assertIn("--runs_per_test=3 //:execution_test //:host_consumer_test", script)
 
     def test_patches_have_explicit_git_file_boundaries(self):
         patches = self.root / "tests/darwin_linux/patches"

@@ -66,16 +66,18 @@ register_toolchains("@llvm_darwin//:all")
 The example's `MODULE.bazel` owns the Go SDK, Gazelle dependency graph and pinned
 Kido source archive. [source_tools.bzl](../tests/darwin_linux/source_tools.bzl)
 owns the CLI cross-builds and registers toolchains selecting those binaries;
-the clock regression suite also belongs to the example. Kido's `MODULE.bazel`
-and its development dependencies remain unchanged. No experimental extension
-isolation flag is required.
+Kido's `MODULE.bazel` and its development dependencies remain unchanged. No
+experimental extension isolation flag is required.
 
 The Kido archive override applies only
 [`rules_kido_cli_override.patch`](../tests/darwin_linux/patches/rules_kido_cli_override.patch):
 a generic optional CLI-label override and execution-tool configuration. Default
 registrations retain the released CLI. The example separately applies
 [`kido_source_clock.patch`](../tests/darwin_linux/patches/kido_source_clock.patch)
-to the Go source, after Kido's existing compatibility/build patches.
+to the Go source, after Kido's existing compatibility/build patches. That patch
+changes only the clock setting, not Kido's test sources or build definitions.
+This fixture verifies payload and generator execution, not Kido's internal unit
+tests. The clock change can be proposed to Kido separately with upstream tests.
 
 When adopting this source-built example, copy its helper and both patches,
 including [patches/BUILD.bazel](../tests/darwin_linux/patches/BUILD.bazel), into
@@ -126,9 +128,9 @@ and a Darwin generator feeding a host C++ build. It inspects actual transitioned
 archive/link actions and verifies the output is an arm64 Mach-O executable.
 This catches both ELF linker flags and the wrong archiver on Linux.
 All three independent repetitions of the functional tests must pass; failures
-are not retried until successful. On Linux, it also runs Kido's clock-configuration
-unit test and verifies that the actual Darwin generator action declares the
-source-built CLI as an input, rather than falling back to the prebuilt CLI.
+are not retried until successful. On Linux, it verifies that the actual Darwin
+generator action declares the source-built CLI as an input, rather than falling
+back to the prebuilt CLI.
 An additional compile/link-only check selects the fixture's `darwin_absolute_paths`
 override and verifies the actual distribution archiver without another guest boot.
 

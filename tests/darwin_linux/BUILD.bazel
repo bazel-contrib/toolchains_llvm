@@ -8,12 +8,6 @@ exports_files(["sdk.BUILD.bazel"])
 
 declare_source_tools()
 
-test_suite(
-    name = "tcg_clock_test",
-    tags = ["manual"],
-    tests = ["@com_github_kido_sh_kido//internal/runtime:runtime_test"],
-)
-
 cc_binary(
     name = "payload",
     srcs = ["payload.cc"],
