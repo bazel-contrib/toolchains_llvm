@@ -7,8 +7,8 @@ result with [rules_kido](https://github.com/hermeticbuild/rules_kido), including
 a Darwin executable used as a build tool inside a sandboxed Bazel action.
 The same fixture runs directly on native macOS arm64 for comparison.
 
-This integration is experimental. The example carries a scoped Kido source
-patch for its emulated clock, described below. Existing native coverage is
+This integration is experimental. The example owns its source-built CLI and
+clock patch, described below. Existing native coverage is
 retained; this example is not evidence that native macOS testing can be replaced.
 
 This is not an Apple virtual machine with a full macOS installation. Kido runs
@@ -24,7 +24,7 @@ behavior of native macOS.
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Compiler             | hermetic-LLVM package `23.1.6.2`, exact catalog identity and checksum                                                    |
 | SDK                  | apple-sdk-gen `0.0.10`, `MacOSX.sdk.tar.zst`, SHA-256 `3281da9a07dc53fbbdb17f92d3c1bf2f1735a3c1bdbbbbd90880030647afce8d` |
-| Execution rules      | rules_kido `0.1.2`, checksum-pinned archive override                                                                     |
+| Execution rules      | rules_kido `0.1.2`, checksum-pinned archive override with a generic CLI-selection hook                                   |
 | Kido CLI             | Pinned `0.6.0` source and Go `1.26.3`, with the fixture's explicit clock patch; released runner unchanged                |
 | QEMU rules           | rules_qemu `0.4.0`, checksum-pinned archive override                                                                     |
 | Target               | `arm64-apple-macosx13.0`, macOS 26.5-generated arm64 SDK                                                                 |
@@ -63,16 +63,29 @@ use_repo(llvm, "llvm_darwin")
 register_toolchains("@llvm_darwin//:all")
 ```
 
-The Kido archive override in the example also applies
-[`rules_kido_source_clock.patch`](../tests/darwin_linux/patches/rules_kido_source_clock.patch).
-Copy this patch into your own repository, for example under `patches/`, and use
-`patches = ["//patches:rules_kido_source_clock.patch"]` with `patch_strip = 1`.
-Bazel archive overrides accept patch files only from the consumer's main
-repository, not labels into a dependency. The self-contained example already
-includes this local copy. Its source dependencies use an isolated module-extension
-usage, requiring `--experimental_isolated_extension_usages` for this example.
-The comparison script supplies that flag. None of these Go or execution-rule
-dependencies is required for ordinary LLVM toolchain use.
+The example's `MODULE.bazel` owns the Go SDK, Gazelle dependency graph and pinned
+Kido source archive. [source_tools.bzl](../tests/darwin_linux/source_tools.bzl)
+owns the CLI cross-builds and registers toolchains selecting those binaries;
+the clock regression suite also belongs to the example. Kido's `MODULE.bazel`
+and its development dependencies remain unchanged. No experimental extension
+isolation flag is required.
+
+The Kido archive override applies only
+[`rules_kido_cli_override.patch`](../tests/darwin_linux/patches/rules_kido_cli_override.patch):
+a generic optional CLI-label override and execution-tool configuration. Default
+registrations retain the released CLI. The example separately applies
+[`kido_source_clock.patch`](../tests/darwin_linux/patches/kido_source_clock.patch)
+to the Go source, after Kido's existing compatibility/build patches.
+
+When adopting this source-built example, copy its helper and both patches,
+including [patches/BUILD.bazel](../tests/darwin_linux/patches/BUILD.bazel), into
+your repository. Use `patches = ["//patches:rules_kido_cli_override.patch"]` with
+`patch_strip = 1` for Kido's archive override. Bazel archive overrides accept
+patch files only from the consumer's main repository, not labels into a dependency.
+Projects already using Gazelle should integrate the source module into their
+existing Go dependency setup rather than duplicate its `from_file` declaration.
+None of these Go or execution-rule dependencies is required for ordinary LLVM
+toolchain use.
 
 The SDK repository exposes its extracted files through a filegroup; see
 [sdk.BUILD.bazel](../tests/darwin_linux/sdk.BUILD.bazel). The compiler distribution

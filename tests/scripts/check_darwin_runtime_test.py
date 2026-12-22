@@ -81,3 +81,46 @@ class DarwinExampleTest(unittest.TestCase):
         for snippet in snippets:
             for label in ast.literal_eval(snippet):
                 self.assertTrue(label.startswith("//"), "archive_override patches must be in the consumer's main repository")
+
+    def test_kido_patch_only_exposes_cli_selection(self):
+        patch = (self.root / "tests/darwin_linux/patches/rules_kido_cli_override.patch").read_text()
+        changed = re.findall(r"^\+\+\+ b/(.+)$", patch, re.MULTILINE)
+        self.assertCountEqual(changed, ["kido/private/toolchains.bzl", "kido/toolchains.bzl", "kido/BUILD.bazel"])
+        for test_infrastructure in ("MODULE.bazel", "rules_go", "gazelle", "go_sdk", "go_cross_binary", "test_suite"):
+            self.assertNotIn(test_infrastructure, patch)
+
+    def test_source_build_dependencies_belong_to_the_consumer(self):
+        fixture = self.root / "tests/darwin_linux"
+        tree = ast.parse((fixture / "MODULE.bazel").read_text())
+        deps = [{kw.arg: ast.literal_eval(kw.value) for kw in node.keywords}
+                for node in ast.walk(tree) if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name) and node.func.id == "bazel_dep"]
+        names = {dep["name"] for dep in deps if not dep.get("dev_dependency", False)}
+        self.assertTrue({"rules_go", "gazelle", "platforms"}.issubset(names))
+        self.assertTrue({"bazel_lib", "tar.bzl"}.isdisjoint(names))
+        self.assertIn("go_cross_binary(", (fixture / "source_tools.bzl").read_text())
+        self.assertIn('name = "tcg_clock_test"', (fixture / "BUILD.bazel").read_text())
+
+    def test_example_does_not_require_extension_isolation(self):
+        fixture = self.root / "tests/darwin_linux/MODULE.bazel"
+        self.assertNotRegex(fixture.read_text(), r"isolate\s*=\s*True")
+        self.assertNotIn("--experimental_isolated_extension_usages", (self.root / "tests/scripts/run_darwin_linux_tests.sh").read_text())
+
+    def test_clock_suite_is_explicit_and_filtered(self):
+        tree = ast.parse((self.root / "tests/darwin_linux/BUILD.bazel").read_text())
+        suites = [{kw.arg: ast.literal_eval(kw.value) for kw in node.keywords}
+                  for node in ast.walk(tree) if isinstance(node, ast.Call)
+                  and isinstance(node.func, ast.Name) and node.func.id == "test_suite"]
+        clock = next(suite for suite in suites if suite["name"] == "tcg_clock_test")
+        self.assertIn("manual", clock["tags"])
+        script = (self.root / "tests/scripts/run_darwin_linux_tests.sh").read_text()
+        self.assertIn("--test_filter='^TestLinuxQEMUAccelConfig$'", script)
+
+    def test_patches_have_explicit_git_file_boundaries(self):
+        patches = self.root / "tests/darwin_linux/patches"
+        for name in ("rules_kido_cli_override.patch", "kido_source_clock.patch"):
+            patch = (patches / name).read_text()
+            files = re.findall(r"^\+\+\+ b/", patch, re.MULTILINE)
+            headers = re.findall(r"^diff --git a/", patch, re.MULTILINE)
+            self.assertTrue(files)
+            self.assertEqual(len(headers), len(files), "Bazel 8 needs explicit multi-file patch boundaries")

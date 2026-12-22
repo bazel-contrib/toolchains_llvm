@@ -2,8 +2,17 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_kido//kido:darwin_binary.bzl", "darwin_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":actions.bzl", "darwin_generate")
+load(":source_tools.bzl", "declare_source_tools")
 
 exports_files(["sdk.BUILD.bazel"])
+
+declare_source_tools()
+
+test_suite(
+    name = "tcg_clock_test",
+    tags = ["manual"],
+    tests = ["@com_github_kido_sh_kido//internal/runtime:runtime_test"],
+)
 
 cc_binary(
     name = "payload",

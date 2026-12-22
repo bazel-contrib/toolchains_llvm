@@ -1,1 +1,4 @@
-exports_files(["rules_kido_source_clock.patch"])
+exports_files([
+    "kido_source_clock.patch",
+    "rules_kido_cli_override.patch",
+])
