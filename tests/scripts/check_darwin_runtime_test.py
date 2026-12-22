@@ -1,4 +1,7 @@
+import ast
 import copy
+from pathlib import Path
+import re
 import unittest
 
 from check_darwin_runtime import validate
@@ -51,3 +54,30 @@ class DarwinRuntimeTest(unittest.TestCase):
         document["actions"] = []
         with self.assertRaisesRegex(ValueError, "No Darwin generator"):
             validate(document, ["bazel-out/bin/source-kido"])
+
+
+class DarwinExampleTest(unittest.TestCase):
+    root = Path(__file__).resolve().parents[2]
+
+    def test_example_patch_is_a_main_repository_file(self):
+        fixture = self.root / "tests/darwin_linux"
+        tree = ast.parse((fixture / "MODULE.bazel").read_text())
+        overrides = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                     and isinstance(node.func, ast.Name) and node.func.id == "archive_override"]
+        settings = [{kw.arg: ast.literal_eval(kw.value) for kw in node.keywords
+                     if kw.arg in ("module_name", "patch_strip", "patches")} for node in overrides]
+        kido = next(setting for setting in settings if setting["module_name"] == "rules_kido")
+        self.assertEqual(kido["patch_strip"], 1)
+        self.assertTrue(kido["patches"])
+        for label in kido["patches"]:
+            self.assertTrue(label.startswith("//"))
+            package, name = label[2:].split(":")
+            self.assertTrue((fixture / package / name).is_file())
+
+    def test_documented_override_uses_local_patch_labels(self):
+        guide = (self.root / "docs/darwin-linux.md").read_text()
+        snippets = re.findall(r"patches\s*=\s*(\[[^\]\n]*\])", guide)
+        self.assertTrue(snippets, "Document the patch attribute for consumers")
+        for snippet in snippets:
+            for label in ast.literal_eval(snippet):
+                self.assertTrue(label.startswith("//"), "archive_override patches must be in the consumer's main repository")

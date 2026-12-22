@@ -65,9 +65,11 @@ register_toolchains("@llvm_darwin//:all")
 
 The Kido archive override in the example also applies
 [`rules_kido_source_clock.patch`](../tests/darwin_linux/patches/rules_kido_source_clock.patch).
-When copying the example into another project, use
-`patches = ["@toolchains_llvm//tests/darwin_linux/patches:rules_kido_source_clock.patch"]`
-and `patch_strip = 1`. Its source dependencies use an isolated module-extension
+Copy this patch into your own repository, for example under `patches/`, and use
+`patches = ["//patches:rules_kido_source_clock.patch"]` with `patch_strip = 1`.
+Bazel archive overrides accept patch files only from the consumer's main
+repository, not labels into a dependency. The self-contained example already
+includes this local copy. Its source dependencies use an isolated module-extension
 usage, requiring `--experimental_isolated_extension_usages` for this example.
 The comparison script supplies that flag. None of these Go or execution-rule
 dependencies is required for ordinary LLVM toolchain use.
@@ -159,6 +161,12 @@ Host-aligned execution is slower, so the multi-boot regression has an explicit
 large-test timeout. All repeated payload runs must still succeed, including
 their exact stdout and exit codes. Source builds and this clock patch are
 limited to the optional example, pending a suitable upstream runtime release.
+
+The [hosted source-runtime comparison](https://github.com/helly25/toolchains_llvm/actions/runs/50953432707)
+passed all three functional repetitions with both clock settings. This verifies
+the selected source-runtime profile, but does not isolate the clock change as
+the cause of the prebuilt CLI's failures. The aligned setting is not evidence
+that every guest boot failure has been eliminated.
 
 The `13.0` deployment setting does not establish execution compatibility with
 macOS 13: these comparisons use the pinned newer SDK and guest/native systems.
