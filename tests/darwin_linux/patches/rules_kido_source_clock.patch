@@ -95,9 +95,9 @@ diff --git a/kido/private/toolchains.bzl b/kido/private/toolchains.bzl
          _linux_wrapper(name = wrapper, **attrs)
          _register(name, ["@platforms//os:linux", "@platforms//cpu:" + cpu], runner = runner, wrapper = wrapper)
 +
-+    native.alias(
++    native.test_suite(
 +        name = "tcg_clock_test",
-+        actual = "@com_github_kido_sh_kido//internal/runtime:runtime_test",
++        tests = ["@com_github_kido_sh_kido//internal/runtime:runtime_test"],
 +        visibility = ["//visibility:public"],
 +    )
 
