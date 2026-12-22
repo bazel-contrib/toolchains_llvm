@@ -7,10 +7,9 @@ result with [rules_kido](https://github.com/hermeticbuild/rules_kido), including
 a Darwin executable used as a build tool inside a sandboxed Bazel action.
 The same fixture runs directly on native macOS arm64 for comparison.
 
-This integration is experimental. Functional comparison runs have passed, but
-intermittent guest boot failures on hosted Linux runners remain unresolved.
-Existing native coverage is retained; this example is not evidence that native
-macOS testing can be replaced.
+This integration is experimental. The example carries a scoped Kido source
+patch for its emulated clock, described below. Existing native coverage is
+retained; this example is not evidence that native macOS testing can be replaced.
 
 This is not an Apple virtual machine with a full macOS installation. Kido runs
 a reduced Darwin userspace through QEMU TCG on Linux x86_64/arm64; it does not
@@ -26,6 +25,7 @@ behavior of native macOS.
 | Compiler             | hermetic-LLVM package `23.1.6.2`, exact catalog identity and checksum                                                    |
 | SDK                  | apple-sdk-gen `0.0.10`, `MacOSX.sdk.tar.zst`, SHA-256 `3281da9a07dc53fbbdb17f92d3c1bf2f1735a3c1bdbbbbd90880030647afce8d` |
 | Execution rules      | rules_kido `0.1.2`, checksum-pinned archive override                                                                     |
+| Kido CLI             | Pinned `0.6.0` source and Go `1.26.3`, with the fixture's explicit clock patch; released runner unchanged                |
 | QEMU rules           | rules_qemu `0.4.0`, checksum-pinned archive override                                                                     |
 | Target               | `arm64-apple-macosx13.0`, macOS 26.5-generated arm64 SDK                                                                 |
 | C++ library / linker | SDK `builtin-libc++` / packaged Mach-O LLD                                                                               |
@@ -63,6 +63,15 @@ use_repo(llvm, "llvm_darwin")
 register_toolchains("@llvm_darwin//:all")
 ```
 
+The Kido archive override in the example also applies
+[`rules_kido_source_clock.patch`](../tests/darwin_linux/patches/rules_kido_source_clock.patch).
+When copying the example into another project, use
+`patches = ["@toolchains_llvm//tests/darwin_linux/patches:rules_kido_source_clock.patch"]`
+and `patch_strip = 1`. Its source dependencies use an isolated module-extension
+usage, requiring `--experimental_isolated_extension_usages` for this example.
+The comparison script supplies that flag. None of these Go or execution-rule
+dependencies is required for ordinary LLVM toolchain use.
+
 The SDK repository exposes its extracted files through a filegroup; see
 [sdk.BUILD.bazel](../tests/darwin_linux/sdk.BUILD.bazel). The compiler distribution
 must provide `ld64.lld` and `llvm-libtool-darwin`. The Linux host build uses
@@ -86,7 +95,7 @@ files or depend on undeclared host paths.
 From the repository root, on native macOS arm64 or Linux x86_64:
 
 ```sh
-USE_BAZEL_VERSION=9.3.3 BAZEL_BATCH=1 TEST_JOBS=2 \
+USE_BAZEL_VERSION=9.4.0 BAZEL_BATCH=1 TEST_JOBS=2 \
   bash tests/scripts/run_darwin_linux_tests.sh
 ```
 
@@ -101,6 +110,10 @@ exception handling, arguments, exact output and exit codes (0, 37, 64, 255),
 and a Darwin generator feeding a host C++ build. It inspects actual transitioned
 archive/link actions and verifies the output is an arm64 Mach-O executable.
 This catches both ELF linker flags and the wrong archiver on Linux.
+All three independent repetitions of the functional tests must pass; failures
+are not retried until successful. On Linux, it also runs Kido's clock-configuration
+unit test and verifies that the actual Darwin generator action declares the
+source-built CLI as an input, rather than falling back to the prebuilt CLI.
 
 ## Evidence and limits
 
@@ -122,15 +135,30 @@ the generator action also ran in the guest. These are small-fixture observations
 not workflow-wide timing claims. Native SDK/Apple-linker and sanitizer tests
 remain required; do not infer full macOS equivalence from a reduced guest.
 
-Hosted guest boot stability is still an open acceptance item. A complete
-[Ubuntu 24.04 comparison](https://github.com/helly25/toolchains_llvm/actions/runs/50328195803)
-passed on all three tested Bazel versions, but
-[controlled runs](https://github.com/helly25/toolchains_llvm/actions/runs/50330273438)
-also failed on both Ubuntu 24.04 and 26.04. Captured guest consoles show VirtIO
-disk timeouts before the guest's own system libraries or `launchd` can load,
-not missing compiler runtimes or failed payload assertions. Neither serializing
-guests, pinning the host distribution nor changing host ASLR alone establishes
-a fix. Passing observations in the table are not a green full-matrix claim.
+### Guest clock and I/O
+
+The released Kido CLI used `-icount shift=3,sleep=off`. With that setting,
+[QEMU advances guest time instantly to the next timer deadline when a CPU sleeps](https://www.qemu.org/docs/master/system/invocation.html).
+Guest I/O timeouts can then race asynchronous host file I/O. Earlier
+[hosted controls](https://github.com/helly25/toolchains_llvm/actions/runs/50330273438)
+captured VirtIO disk timeouts before the guest's own system libraries or
+`launchd` could load; these are not missing compiler runtimes or failed payload
+assertions. Merely serializing guests or changing the host distribution/ASLR
+did not resolve them.
+
+The fixture uses `shift=3,sleep=on,align=on`: retain instruction counting and
+single-threaded TCG, allow real-time sleeping, and align virtual time to the
+host clock. It builds only Kido's CLI from its checksum-pinned source using
+the pinned Go SDK; the released runner, guest and QEMU archives remain unchanged.
+The CLI is built for the **Linux execution architecture**, not the Darwin
+payload architecture. This preserves the runner's executable-identity checks,
+sandbox input staging and detached-VM cleanup. No binary is modified in place
+and no release asset is replaced behind an existing checksum.
+
+Host-aligned execution is slower, so the multi-boot regression has an explicit
+large-test timeout. All repeated payload runs must still succeed, including
+their exact stdout and exit codes. Source builds and this clock patch are
+limited to the optional example, pending a suitable upstream runtime release.
 
 The `13.0` deployment setting does not establish execution compatibility with
 macOS 13: these comparisons use the pinned newer SDK and guest/native systems.

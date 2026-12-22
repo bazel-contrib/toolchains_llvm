@@ -42,6 +42,10 @@ for release artifacts and the [README](README.md) for configuration and requirem
   exceptions, output/exit behavior and a source-built Darwin generator whose
   output is consumed by a host C++ build. No guest/SDK dependency is added to
   ordinary toolchain use. See the [guide](docs/darwin-linux.md).
+- Keep the optional Kido guest's emulated clock aligned with host time through
+  a pinned source CLI patch. Verify the real runtime input and repeated guest
+  execution without retrying failed payloads; retain the released runner and
+  its sandbox/VM cleanup.
 - Select SDK libc++, Mach-O linker flags and the bundled Darwin archiver by
   target platform, including Linux-to-Darwin cross-compilation. Retain all
   existing native macOS scenarios while adding Linux guest coverage.

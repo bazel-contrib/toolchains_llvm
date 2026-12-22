@@ -8,6 +8,8 @@ bazel_dep(name = "rules_kido", version = "0.1.2")
 archive_override(
     module_name = "rules_kido",
     integrity = "sha256-h4aqnKpIx8HdH6j4uHzAcOOQh6EWKjTmE0kbtKNa36o=",
+    patch_strip = 1,
+    patches = ["//patches:rules_kido_source_clock.patch"],
     strip_prefix = "rules_kido-0.1.2",
     urls = ["https://github.com/hermeticbuild/rules_kido/releases/download/v0.1.2/rules_kido-v0.1.2.tar.gz"],
 )

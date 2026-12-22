@@ -23,6 +23,7 @@ darwin_binary(
 
 sh_test(
     name = "execution_test",
+    size = "large",
     srcs = ["execution_test.sh"],
     args = ["$(rootpath :run_payload)"],
     data = [":run_payload"],

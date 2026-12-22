@@ -113,6 +113,10 @@ groups leave the disposable runner's address-space randomization unchanged.
 The [comparison fixture](darwin-linux.md) runs the same source/tests with a
 generated macOS arm64 SDK on both hosts. Its Linux run executes Mach-O binaries
 and a source-built Darwin generator, not just a compile-only smoke test.
+The Linux fixture uses a pinned source-built Kido CLI with host-aligned TCG
+time, checks the clock configuration and actual CLI action input, and requires
+three independent functional repetitions to pass. It does not retry payload
+failures. The released runner and its VM cleanup remain unchanged.
 Existing Xcode SDK, Apple-linker/libLTO, sanitizer and external-consumer scenarios
 still run natively. No existing native scenario has been removed on the basis
 of this smaller fixture. Three allocations are achieved by sequential packing;

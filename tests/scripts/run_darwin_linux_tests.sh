@@ -8,21 +8,34 @@ cd "${scripts_dir}/../darwin_linux"
 
 # The pinned generated SDK and Kido guest are macOS arm64, not arbitrary Apple
 # platforms. Keep their deployment target consistent with the compiler triple.
-common_test_args+=("--lockfile_mode=off" "--macos_minimum_os=13.0" "--repositories_without_autoloads=cc_compatibility_proxy")
+common_test_args+=("--lockfile_mode=off" "--macos_minimum_os=13.0" "--repositories_without_autoloads=cc_compatibility_proxy" "--experimental_isolated_extension_usages")
 if [[ ${short_uname} == Linux ]]; then
   # A generator and test can each boot a heavyweight guest. Match the verified
   # serial Linux setup instead of overcommitting a small hosted runner.
   common_test_args+=("--jobs=1" "--local_test_jobs=1")
+  "${bazel}" --bazelrc=/dev/null test "${common_test_args[@]}" \
+    --test_filter='^TestLinuxQEMUAccelConfig$' --test_arg=-test.v --test_output=all \
+    @rules_kido//kido/private:tcg_clock_test
 fi
 "${bazel}" --bazelrc=/dev/null test "${common_test_args[@]}" \
-  //:execution_test //:host_consumer_test
+  --runs_per_test=3 //:execution_test //:host_consumer_test
 
 # Inspect actual transitioned actions, not a separately configured toolchain.
 actions="$(mktemp)"
-trap 'rm -f "${actions}"' EXIT
+runtime_actions="$(mktemp)"
+runtime_files="$(mktemp)"
+trap 'rm -f -- "${actions}" "${runtime_actions}" "${runtime_files}"' EXIT
 "${bazel}" --bazelrc=/dev/null aquery "${common_test_args[@]}" \
   --output=jsonproto 'mnemonic("Cpp(Link|Archive)", deps(//:run_payload))' >"${actions}"
 python3 "${scripts_dir}/check_darwin_actions.py" "${actions}"
+
+if [[ ${short_uname} == Linux ]]; then
+  "${bazel}" --bazelrc=/dev/null aquery "${common_test_args[@]}" \
+    --output=jsonproto 'mnemonic("DarwinGenerate", deps(//:host_consumer_test))' >"${runtime_actions}"
+  "${bazel}" --bazelrc=/dev/null cquery "${common_test_args[@]}" \
+    --output=files 'filter(".*:linux_(amd64|arm64)_source_cli$", deps(//:host_consumer_test))' >"${runtime_files}"
+  python3 "${scripts_dir}/check_darwin_runtime.py" "${runtime_actions}" "${runtime_files}"
+fi
 
 payload="$("${bazel}" --bazelrc=/dev/null cquery "${common_test_args[@]}" \
   --output=files 'labels(binary, //:run_payload)')"
