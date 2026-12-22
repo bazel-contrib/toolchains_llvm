@@ -27,7 +27,9 @@ runtime_files="$(mktemp)"
 trap 'rm -f -- "${actions}" "${runtime_actions}" "${runtime_files}"' EXIT
 "${bazel}" --bazelrc=/dev/null aquery "${common_test_args[@]}" \
   --output=jsonproto 'mnemonic("Cpp(Link|Archive)", deps(//:run_payload))' >"${actions}"
-python3 "${scripts_dir}/check_darwin_actions.py" "${actions}"
+expected_wrapper="$("${bazel}" --bazelrc=/dev/null cquery "${common_test_args[@]}" \
+  --output=files @llvm_darwin//:bin/libtool)"
+python3 "${scripts_dir}/check_darwin_actions.py" "${actions}" --expected-archiver "${expected_wrapper}"
 
 if [[ ${short_uname} == Linux ]]; then
   "${bazel}" --bazelrc=/dev/null aquery "${common_test_args[@]}" \
@@ -48,4 +50,12 @@ absolute_args=("${common_test_args[@]}" --platforms=@rules_kido//platforms:darwi
 "${bazel}" --bazelrc=/dev/null build "${absolute_args[@]}" //:payload
 "${bazel}" --bazelrc=/dev/null aquery "${absolute_args[@]}" \
   --output=jsonproto 'mnemonic("Cpp(Link|Archive)", deps(//:payload))' >"${actions}"
-python3 "${scripts_dir}/check_darwin_actions.py" "${actions}" --absolute
+distribution_archiver="$("${bazel}" --bazelrc=/dev/null cquery "${absolute_args[@]}" \
+  --output=files @llvm_darwin_llvm//:bin/llvm-libtool-darwin)"
+# Resolve the repository directory, but preserve the executable's basename:
+# LLVM distributions may use a symlink to a multicall binary.
+output_base="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" --experimental_isolated_extension_usages --lockfile_mode=off output_base)"
+# Absolute-mode inputs need not be staged under execution_root/external.
+expected_binary="$(python3 -c 'from pathlib import Path; import sys; p = Path(sys.argv[1]) / sys.argv[2]; print(p.parent.resolve(strict=True) / p.name)' \
+  "${output_base}" "${distribution_archiver}")"
+python3 "${scripts_dir}/check_darwin_actions.py" "${actions}" --absolute --expected-archiver "${expected_binary}"

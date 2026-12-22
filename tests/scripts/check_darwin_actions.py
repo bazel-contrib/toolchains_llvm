@@ -4,7 +4,7 @@ import argparse
 import json
 
 
-def validate(document, *, absolute=False):
+def validate(document, expected_archiver, *, absolute=False):
     # Kido also builds Linux launcher dependencies. Check the transitioned
     # fixture targets, not unrelated host C++ links in their transitive deps.
     targets = {str(t["id"]) for t in document.get("targets", [])
@@ -15,6 +15,8 @@ def validate(document, *, absolute=False):
     if not archives or not links:
         raise ValueError("Expected both Darwin archive and executable link actions")
     for args in archives:
+        if args[0] != expected_archiver:
+            raise ValueError("Darwin archive must use the configured archiver " + expected_archiver + ": " + repr(args))
         wrapper = args[0].endswith("/libtool")
         absolute_binary = args[0].startswith("/") and args[0].endswith("/llvm-libtool-darwin")
         if absolute and not absolute_binary:
@@ -38,8 +40,9 @@ def validate(document, *, absolute=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("actions")
+    parser.add_argument("--expected-archiver", required=True)
     parser.add_argument("--absolute", action="store_true")
     options = parser.parse_args()
     with open(options.actions, encoding="utf-8") as stream:
-        archives, links = validate(json.load(stream), absolute=options.absolute)
+        archives, links = validate(json.load(stream), options.expected_archiver, absolute=options.absolute)
     print(f"Verified {archives} Darwin archive and {links} executable link actions")
