@@ -39,5 +39,5 @@ fi
 
 payload="$("${bazel}" --bazelrc=/dev/null cquery "${common_test_args[@]}" \
   --output=files 'labels(binary, //:run_payload)')"
-execution_root="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" --lockfile_mode=off execution_root)"
+execution_root="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" --experimental_isolated_extension_usages --lockfile_mode=off execution_root)"
 bash "${scripts_dir}/assert_file_type.sh" "${execution_root}/${payload}" 'Mach-O 64-bit (arm64 executable|executable arm64)'
