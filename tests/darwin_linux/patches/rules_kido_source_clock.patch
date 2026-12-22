@@ -130,3 +130,20 @@ diff --git a/runner/kido-tcg-clock.patch b/runner/kido-tcg-clock.patch
   	if !slices.Equal(tcgArgs, wantTCG) || tcgTimeout != 120*time.Second {
   		t.Fatalf("TCG config = %v, %v; want %v, 120s", tcgArgs, tcgTimeout, wantTCG)
   	}
+
+diff --git a/release/kido-build.patch b/release/kido-build.patch
+--- a/release/kido-build.patch
++++ b/release/kido-build.patch
+@@ -20,3 +20,12 @@
+      srcs = [
+ +        "guest_test.go",
+          "live_test.go",
++
++diff --git a/internal/runtime/BUILD.bazel b/internal/runtime/BUILD.bazel
++--- a/internal/runtime/BUILD.bazel
+++++ b/internal/runtime/BUILD.bazel
++@@ -76,2 +76,4 @@
++ go_test(
++     name = "runtime_test",
+++    pure = "on",
+++    visibility = ["//visibility:public"],
