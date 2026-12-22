@@ -49,5 +49,10 @@ llvm.sysroot(
     targets = ["darwin-aarch64"],
     label = "@macos_sdk//:sysroot",
 )
+llvm.feature_override(
+    name = "llvm_darwin",
+    features = ["darwin_absolute_paths"],
+    absolute_paths = True,
+)
 use_repo(llvm, "llvm_darwin")
 register_toolchains("@llvm_darwin//:all")

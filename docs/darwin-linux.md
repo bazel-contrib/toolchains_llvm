@@ -116,6 +116,8 @@ All three independent repetitions of the functional tests must pass; failures
 are not retried until successful. On Linux, it also runs Kido's clock-configuration
 unit test and verifies that the actual Darwin generator action declares the
 source-built CLI as an input, rather than falling back to the prebuilt CLI.
+An additional compile/link-only check selects the fixture's `darwin_absolute_paths`
+override and verifies the actual distribution archiver without another guest boot.
 
 ## Evidence and limits
 

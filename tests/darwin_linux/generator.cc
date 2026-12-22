@@ -8,5 +8,6 @@ int main(int argc, char** argv) {
   if (!(input >> a >> b)) return 65;
   std::ofstream output(argv[2]);
   output << "#define DARWIN_GENERATED_SUM " << a + b << "\n";
+  output.close();
   return output ? 0 : 66;
 }

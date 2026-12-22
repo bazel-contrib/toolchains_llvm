@@ -1,10 +1,10 @@
 """Validate real Linux/native Darwin archive and linker action arguments."""
 
+import argparse
 import json
-import sys
 
 
-def validate(document):
+def validate(document, *, absolute=False):
     # Kido also builds Linux launcher dependencies. Check the transitioned
     # fixture targets, not unrelated host C++ links in their transitive deps.
     targets = {str(t["id"]) for t in document.get("targets", [])
@@ -15,7 +15,11 @@ def validate(document):
     if not archives or not links:
         raise ValueError("Expected both Darwin archive and executable link actions")
     for args in archives:
-        if not args[0].endswith("/libtool") or "-static" not in args:
+        wrapper = args[0].endswith("/libtool")
+        absolute_binary = args[0].startswith("/") and args[0].endswith("/llvm-libtool-darwin")
+        if absolute and not absolute_binary:
+            raise ValueError("Absolute Darwin archive must invoke llvm-libtool-darwin directly: " + repr(args))
+        if not (wrapper or absolute_binary) or "-static" not in args:
             raise ValueError("Darwin archive must use bundled libtool with -static: " + repr(args))
     for args in links:
         # Linux Clang selects ld64.lld from the Darwin triple with -fuse-ld;
@@ -32,6 +36,10 @@ def validate(document):
 
 
 if __name__ == "__main__":
-    with open(sys.argv[1], encoding="utf-8") as stream:
-        archives, links = validate(json.load(stream))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("actions")
+    parser.add_argument("--absolute", action="store_true")
+    options = parser.parse_args()
+    with open(options.actions, encoding="utf-8") as stream:
+        archives, links = validate(json.load(stream), absolute=options.absolute)
     print(f"Verified {archives} Darwin archive and {links} executable link actions")

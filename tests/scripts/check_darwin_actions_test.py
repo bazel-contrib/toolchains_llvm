@@ -16,6 +16,15 @@ class DarwinActionsTest(unittest.TestCase):
     def test_darwin_actions(self):
         self.assertEqual(validate(actions()), (1, 1))
 
+    def test_absolute_archiver_uses_distribution_binary(self):
+        document = actions()
+        document["actions"][0]["arguments"][0] = "/opt/llvm/bin/llvm-libtool-darwin"
+        self.assertEqual(validate(document, absolute=True), (1, 1))
+
+    def test_absolute_mode_rejects_relative_wrapper(self):
+        with self.assertRaisesRegex(ValueError, "must invoke llvm-libtool-darwin directly"):
+            validate(actions(), absolute=True)
+
     def test_missing_actions_fail(self):
         with self.assertRaises(ValueError):
             validate({"actions": []})

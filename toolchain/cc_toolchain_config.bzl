@@ -27,6 +27,7 @@ load("@rules_cc//cc/toolchains:feature_set.bzl", "cc_feature_set")
 load("@rules_cc//cc/toolchains/impl:documented_api.bzl", "cc_external_feature")
 load(
     "//toolchain/internal:common.bzl",
+    _archiver_path = "archiver_path",
     _check_os_arch_keys = "check_os_arch_keys",
     _os_arch_pair = "os_arch_pair",
 )
@@ -413,18 +414,12 @@ def cc_toolchain_config(
             "-fobjc-link-runtime",
         ])
 
-        # Use the bundled libtool (llvm-libtool-darwin).
-        use_libtool = True
-    elif target_arch in ["wasm32", "wasm64"]:
-        # lld is invoked as wasm-ld for WebAssembly targets.
-        use_libtool = False
-    else:
+    elif target_arch not in ["wasm32", "wasm64"]:
         link_flags.extend([
             "-Wl,--build-id=md5",
             "-Wl,--hash-style=gnu",
             "-Wl,-z,relro,-z,now",
         ])
-        use_libtool = False
 
     # Pre-installed libtool on macOS has -static as default, but llvm-libtool-darwin needs it
     # explicitly. cc_common.create_link_variables does not automatically add this either if
@@ -758,7 +753,7 @@ def cc_toolchain_config(
     # https://github.com/bazelbuild/rules_cc/blob/fe41fc4ea219c9d3680ee536bba6681f3baf838e/cc/private/toolchain/unix_cc_toolchain_config.bzl#L1887
     # NOTE: Ensure these are listed in toolchain_tools in toolchain/internal/common.bzl.
     tool_paths = {
-        "ar": paths.join(tools_path_prefix, "llvm-ar" if not use_libtool else "libtool"),
+        "ar": _archiver_path(target_os, tools_path_prefix),
         "cpp": paths.join(tools_path_prefix, "clang-cpp"),
         "cpp-module-deps-scanner": paths.join(wrapper_bin_prefix, "cpp_module_deps_scanner.sh"),
         "dwp": paths.join(tools_path_prefix, "llvm-dwp"),
