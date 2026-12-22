@@ -67,6 +67,15 @@ diff --git a/kido/private/toolchains.bzl b/kido/private/toolchains.bzl
  load(":repositories.bzl", "GUEST_IMAGE")
  
  RUNNER_TYPE = Label("//kido:runner_toolchain_type")
+@@ -62,7 +63,7 @@
+ _LINUX_ATTRS = {
+     "image": attr.label(allow_single_file = True, mandatory = True),
+     "image_files": attr.label(allow_files = True, mandatory = True),
+-    "kido": attr.label(allow_single_file = True, mandatory = True),
++    "kido": attr.label(allow_single_file = True, cfg = "exec", mandatory = True),
+     "launcher": attr.label(allow_single_file = True, mandatory = True),
+     "_allowlist_function_transition": attr.label(
+         default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
 @@ -118,8 +119,21 @@
  
      for arch, cpu in [("amd64", "x86_64"), ("arm64", "aarch64")]:
