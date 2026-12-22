@@ -70,7 +70,7 @@ jobs:
         run: python3 tests/scripts/run_ci.py linux '${{ matrix.suite }}'
       - name: Retain scenario results and logs
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.suite }}
           path: |
@@ -102,7 +102,7 @@ jobs:
         run: python3 tests/scripts/run_ci.py macos '${{ matrix.suite }}'
       - name: Retain scenario results and logs
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.suite }}
           path: |
@@ -121,7 +121,7 @@ jobs:
       - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android
       - run: python3 tests/scripts/run_ci.py linux 'external-${{ matrix.stdlib }}'
       - if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: external-${{ matrix.stdlib }}
           path: |
