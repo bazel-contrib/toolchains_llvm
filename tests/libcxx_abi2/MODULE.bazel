@@ -1,0 +1,25 @@
+module(name = "libcxx_abi2_test")
+
+bazel_dep(name = "toolchains_llvm", version = "0.0.0")
+bazel_dep(name = "rules_cc", version = "0.2.31")
+
+local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "local_repository")
+
+local_repository(
+    name = "abi2_runtime",
+    path = "runtime",
+)
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+llvm.toolchain(
+    name = "llvm_abi2",
+    llvm_version = "23.1.5",
+)
+llvm.target_toolchain_root(
+    name = "llvm_abi2",
+    label = "@abi2_runtime//:BUILD.bazel",
+    targets = ["linux-x86_64"],
+)
+use_repo(llvm, "llvm_abi2", "llvm_abi2_llvm")
+
+register_toolchains("@llvm_abi2//:all")
