@@ -63,6 +63,7 @@ check_with_image() {
       return 1
       ;;
     esac
+    sysroot_repo="${5:-${sysroot_repo}}"
     local runner=()
     local current_arch
     current_arch="$(uname -m)"
@@ -132,19 +133,29 @@ xcompile_test() {
   bash "${scripts_dir}/assert_file_type.sh" "${binpath}" "${arch_regex}"
   check_with_image "${docker_platform}" "gcr.io/distroless/cc-debian11" "${binpath}" dynamic # Need glibc image for system libraries.
 
-  echo "Testing ${platform}: LLVM libc overlay and system fallback"
-  local overlay_toolchain="@llvm_overlay//:${toolchain##*:}"
-  "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" \
-    --extra_toolchains="${overlay_toolchain}" --spawn_strategy=sandboxed //libc_overlay:probe
-  binpath="$(binpath_for libc_overlay/probe)"
-  if [[ ${short_uname} == Linux ]]; then
-    local symbols
-    symbols="$(nm "${binpath}")"
-    grep -E ' [Tt] strlen$' <<<"${symbols}"
-    grep -E ' [Tt] round$' <<<"${symbols}"
-    grep -E ' U fopen@GLIBC_' <<<"${symbols}"
-  fi
-  check_with_image "${docker_platform}" "gcr.io/distroless/cc-debian11" "${binpath}" dynamic
+  local glibc_repo="@glibc_${platform##*-}//sysroot"
+  local mode symbols
+  local glibc_args=("${build_args[@]}" --extra_toolchains=@llvm_overlay//:all --spawn_strategy=sandboxed)
+  for mode in overlay glibc_only; do
+    echo "Testing ${platform}: packaged glibc (${mode})"
+    if [[ ${mode} == glibc_only ]]; then
+      glibc_args+=(--features=test_glibc_only)
+    fi
+    "${bazel}" --bazelrc=/dev/null build "${glibc_args[@]}" //libc_overlay:probe
+    binpath="$(binpath_for libc_overlay/probe)"
+    if [[ ${short_uname} == Linux ]]; then
+      symbols="$(nm "${binpath}")"
+      if [[ ${mode} == overlay ]]; then
+        grep -E ' [Tt] strlen$' <<<"${symbols}"
+        grep -E ' [Tt] round$' <<<"${symbols}"
+      else
+        grep -E ' U strlen@GLIBC_' <<<"${symbols}"
+        grep -E ' U round@GLIBC_' <<<"${symbols}"
+      fi
+      grep -E ' U fopen@GLIBC_' <<<"${symbols}"
+    fi
+    check_with_image "${docker_platform}" "debian:bookworm-slim" "${binpath}" dynamic "${glibc_repo}"
+  done
 
   echo ""
   echo "Testing ${platform}: static linked user and system libraries"

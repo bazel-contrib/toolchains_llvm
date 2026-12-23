@@ -12,11 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <gnu/libc-version.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
+#if __GLIBC__ != 2 || __GLIBC_MINOR__ != 36
+#error "Expected the packaged glibc 2.36 headers"
+#endif
+
 int main(void) {
+  if (strcmp(gnu_get_libc_version(), "2.36") != 0)
+    return 1;
   // Keep all three calls observable. The test also checks their ELF symbols.
   FILE *file = fopen("/dev/null", "r");
   if (!file || fclose(file) || strlen("Hello") != 5 || round(1.5) != 2.0)

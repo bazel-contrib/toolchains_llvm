@@ -678,6 +678,38 @@ filesystem for the image you want. Another way is to use the build scripts
 provided by the [Chromium
 project](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/linux/sysroot.md).
 
+#### GNU glibc from separate packages
+
+To supply GNU glibc without building a sysroot archive, use
+[`glibc_sysroot`](toolchain/glibc.bzl) in `MODULE.bazel`. It downloads
+checksum-pinned Debian 12 packages for the target and extracts their data
+without installing packages or running maintainer scripts. The default set
+includes glibc 2.36 runtime and development files, the dynamic loader,
+Linux headers, libgcc and libstdc++.
+
+```starlark
+glibc_sysroot = use_repo_rule("@toolchains_llvm//toolchain:glibc.bzl", "glibc_sysroot")
+glibc_sysroot(name = "glibc_x86_64", arch = "x86_64")
+
+llvm.sysroot(
+    name = "llvm_toolchain",
+    label = "@glibc_x86_64//sysroot",
+    targets = ["linux-x86_64"],
+)
+```
+
+Use `arch = "aarch64"` and `targets = ["linux-aarch64"]` for ARM64. To
+provide your own packages, pass `packages` to `glibc_sysroot` as a dictionary
+mapping each Debian `.deb` URL to its SHA-256. This replaces the full
+default set. Supply matching `libc6` and `libc6-dev` packages plus the
+headers and compiler support packages your toolchain needs. The rule
+expects Debian multiarch paths. Programs using newer glibc symbols need
+a compatible glibc on the deployment system.
+
+This works independently of the LLVM libc overlay. The
+[example module](tests/MODULE.bazel) configures both architectures with
+the same system libraries for overlay and glibc-only builds.
+
 ### LLVM libc overlay on Linux
 
 [LLVM libc overlay mode](https://libc.llvm.org/overlay_mode.html) lets an

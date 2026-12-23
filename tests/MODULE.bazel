@@ -345,7 +345,19 @@ llvm.target_toolchain_root(
 )
 use_repo(llvm, "llvm_toolchain_with_system_llvm")
 
-# Exercise overlay linking with the same sysroots as the ordinary cross tests.
+# Assemble the system libc independently of the LLVM overlay.
+glibc_sysroot = use_repo_rule("@toolchains_llvm//toolchain:glibc.bzl", "glibc_sysroot")
+
+glibc_sysroot(
+    name = "glibc_x86_64",
+    arch = "x86_64",
+)
+
+glibc_sysroot(
+    name = "glibc_aarch64",
+    arch = "aarch64",
+)
+
 overlay = use_repo_rule("//libc_overlay:archive.bzl", "overlay")
 
 overlay(
@@ -362,6 +374,8 @@ overlay(
 
 llvm.toolchain(
     name = "llvm_overlay",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     llvm_versions = LLVM_VERSIONS,
     stdlib = {
         "linux-x86_64": "stdc++",
@@ -374,12 +388,12 @@ llvm.toolchain_root(
 )
 llvm.sysroot(
     name = "llvm_overlay",
-    label = "@org_chromium_sysroot_linux_x64//sysroot",
+    label = "@glibc_x86_64//sysroot",
     targets = ["linux-x86_64"],
 )
 llvm.sysroot(
     name = "llvm_overlay",
-    label = "@org_chromium_sysroot_linux_arm64//sysroot",
+    label = "@glibc_aarch64//sysroot",
     targets = ["linux-aarch64"],
 )
 llvm.libc_overlay(
@@ -391,6 +405,11 @@ llvm.libc_overlay(
     name = "llvm_overlay",
     label = "@overlay_arm64//:usr/lib/llvm-19/lib/libllvmlibc.a",
     targets = ["linux-aarch64"],
+)
+llvm.feature_override(
+    name = "llvm_overlay",
+    features = ["test_glibc_only"],
+    reset = ["libc_overlay"],
 )
 use_repo(llvm, "llvm_overlay")
 
