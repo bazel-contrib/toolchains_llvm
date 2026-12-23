@@ -76,5 +76,10 @@ done
 echo "Use the execution toolchain's compiler." >"${prefix}/bin/runtime-only.txt"
 sed 's/{LLVM_VERSION}/23/g' "${root}/toolchain/BUILD.llvm_repo.tpl" >"${prefix}/BUILD.bazel"
 touch "${prefix}/REPO.bazel"
-tar -czf "${output}" -C "${prefix}" .
-sha256sum "${output}"
+# Publish a complete archive on the destination filesystem. A concurrent
+# builder can win the name during the build, so the early check is not enough.
+stage="$(mktemp -d -- "${output}.tmp.XXXXXXXX")"
+trap 'rm -rf -- "${work}" "${stage}"' EXIT
+tar -czf "${stage}/runtime.tar.gz" -C "${prefix}" .
+ln -T -- "${stage}/runtime.tar.gz" "${output}"
+sha256sum -- "${output}"

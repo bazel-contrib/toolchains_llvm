@@ -742,22 +742,25 @@ From a checkout of this repository on Linux x86-64, run the
 [packaging script](utils/build_libcxx_abi2.sh) with a native LLVM 23.1.5
 distribution containing Clang and compiler-rt. It needs CMake, a build tool
 such as Make, a working host C++ development environment, curl, GNU tar,
-xz and sha256sum. It downloads the checksum-pinned LLVM source release,
+xz and GNU coreutils. It downloads the checksum-pinned LLVM source release,
 builds static libc++, libc++abi and libunwind together with
 `-DLIBCXX_ABI_VERSION=2`, and bundles their headers and libraries with
 the compiler's resource directory.
 
 ```sh
-utils/build_libcxx_abi2.sh /opt/llvm-23.1.5 libcxx-abi2-linux-x86_64.tar.gz
-mkdir -p /tmp/llvm-abi2
-tar -xzf libcxx-abi2-linux-x86_64.tar.gz -C /tmp/llvm-abi2
+utils/build_libcxx_abi2.sh /opt/llvm-23.1.5 libcxx-abi2-linux-x86_64.tar.gz &&
+  runtime="$(mktemp -d "$HOME/llvm-abi2.XXXXXXXX")" &&
+  tar -xzf libcxx-abi2-linux-x86_64.tar.gz -C "$runtime" &&
+  printf 'Runtime root: %s\n' "$runtime"
 ```
 
-Select the extracted package in your root `MODULE.bazel`:
+Use the printed absolute path in your root `MODULE.bazel`. Always extract
+into a fresh directory so old target-specific headers or libraries cannot
+take precedence over the new package.
 
 ```starlark
 local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "local_repository")
-local_repository(name = "abi2_runtime", path = "/tmp/llvm-abi2")
+local_repository(name = "abi2_runtime", path = "/path/to/extracted/runtime")
 
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 llvm.toolchain(name = "llvm_abi2", llvm_version = "23.1.5")
