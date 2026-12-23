@@ -1,0 +1,6 @@
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_test(
+    name = "abi2_test",
+    srcs = ["abi2_test.cc"],
+)

@@ -35,6 +35,11 @@ for release artifacts and the [README](README.md) for configuration and requirem
   share checksum-keyed compressed downloads within a group, and remove the
   Wasm test's global repository-cache deletion.
 
+### libc++ ABI v2
+
+- Add a Linux runtime packaging script and a tested `llvm.target_toolchain_root`
+  example for LLVM 23.1.5's unstable libc++ ABI, including size-based vectors.
+
 ## 1.15.0
 
 ### Distribution profiles

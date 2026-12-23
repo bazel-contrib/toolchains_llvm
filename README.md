@@ -730,6 +730,60 @@ llvm.target_toolchain_root(
 )
 ```
 
+#### libc++ ABI v2 on Linux
+
+The [unstable libc++ ABI](https://libcxx.llvm.org/DesignDocs/ABIVersioning.html)
+is selected **when building libc++**. The generated configuration header,
+library symbols and data layouts must agree. With LLVM 23, ABI v2 includes
+the [size-based vector layout](https://libcxx.llvm.org/ABIGuarantees.html#libcpp-abi-vector-layout-size-based).
+Adding a compiler define to a consumer cannot switch the prebuilt library.
+
+From a checkout of this repository on Linux x86-64, run the
+[packaging script](utils/build_libcxx_abi2.sh) with a native LLVM 23.1.5
+distribution containing Clang and compiler-rt. It needs CMake, a build tool
+such as Make, a working host C++ development environment, curl, GNU tar,
+xz and GNU coreutils. It downloads the checksum-pinned LLVM source release,
+builds static libc++, libc++abi and libunwind together with
+`-DLIBCXX_ABI_VERSION=2`, and bundles their headers and libraries with
+the compiler's resource directory.
+
+```sh
+utils/build_libcxx_abi2.sh /opt/llvm-23.1.5 libcxx-abi2-linux-x86_64.tar.gz &&
+  runtime="$(mktemp -d "$HOME/llvm-abi2.XXXXXXXX")" &&
+  tar -xzf libcxx-abi2-linux-x86_64.tar.gz -C "$runtime" &&
+  printf 'Runtime root: %s\n' "$runtime"
+```
+
+Use the printed absolute path in your root `MODULE.bazel`. Always extract
+into a fresh directory so old target-specific headers or libraries cannot
+take precedence over the new package.
+
+```starlark
+local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "local_repository")
+local_repository(name = "abi2_runtime", path = "/path/to/extracted/runtime")
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+llvm.toolchain(name = "llvm_abi2", llvm_version = "23.1.5")
+llvm.target_toolchain_root(
+    name = "llvm_abi2",
+    label = "@abi2_runtime//:BUILD.bazel",
+    targets = ["linux-x86_64"],
+)
+use_repo(llvm, "llvm_abi2")
+register_toolchains("@llvm_abi2//:all")
+```
+
+For shared builds, publish the archive and use `http_archive` with the
+printed SHA-256 in place of `local_repository`. Keep the default
+`builtin-libc++` and rebuild C++ dependencies that exchange library types
+across binary boundaries. Pin the runtime and compiler together across
+upgrades. ABI v2 can change between LLVM releases. The example targets
+ordinary Linux builds. MSan requires its own instrumented runtime, and
+native macOS uses the Apple SDK's libc++.
+
+The [integration test](tests/libcxx_abi2) checks the selected ABI, vector
+layout, exception handling and linking against the v2 standard library.
+
 #### Target triple
 
 Each target OS/arch pair compiles for a fixed target triple, for example
