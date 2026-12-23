@@ -1,0 +1,8 @@
+diff --git a/MODULE.bazel b/MODULE.bazel
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -122,3 +122,3 @@
+ bazel_dep(name = "rules_python", version = "1.5.1", dev_dependency = True)
+-bazel_dep(name = "rules_testing", version = "0.7.0", dev_dependency = True)
++bazel_dep(name = "rules_testing", version = "0.7.0")
+ bazel_dep(name = "bazel_ci_rules", version = "1.0.0", dev_dependency = True)
