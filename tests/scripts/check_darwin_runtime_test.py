@@ -107,10 +107,22 @@ class DarwinExampleTest(unittest.TestCase):
         self.assertNotRegex(fixture.read_text(), r"isolate\s*=\s*True")
         self.assertNotIn("--experimental_isolated_extension_usages", (self.root / "tests/scripts/run_darwin_linux_tests.sh").read_text())
 
-    def test_clock_patch_does_not_modify_upstream_test_infrastructure(self):
-        patch = (self.root / "tests/darwin_linux/patches/kido_source_clock.patch").read_text()
-        changed = re.findall(r"^\+\+\+ b/(.+)$", patch, re.MULTILINE)
-        self.assertEqual(changed, ["internal/runtime/kvm_topology.go"])
+    def test_source_runtime_uses_only_pinned_upstream_patches(self):
+        fixture = self.root / "tests/darwin_linux"
+        tree = ast.parse((fixture / "MODULE.bazel").read_text())
+        overrides = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                     and isinstance(node.func, ast.Attribute) and node.func.attr == "archive_override"
+                     and isinstance(node.func.value, ast.Name) and node.func.value.id == "go_deps"]
+        self.assertEqual(len(overrides), 1)
+        patches = next(ast.literal_eval(kw.value) for kw in overrides[0].keywords if kw.arg == "patches")
+        self.assertEqual(patches, [
+            "@rules_kido//runner:kido-tcg-clock.patch",
+            "@rules_kido//runner:kido-copy-back.patch",
+            "@rules_kido//runner:kido-reported-capacity.patch",
+            "@rules_kido//runner:kido-disk-scan.patch",
+            "@rules_kido//release:kido-build.patch",
+        ])
+        self.assertFalse((fixture / "patches/kido_source_clock.patch").exists())
 
     def test_guest_regressions_do_not_invoke_upstream_unit_tests(self):
         build = (self.root / "tests/darwin_linux/BUILD.bazel").read_text()
@@ -121,10 +133,8 @@ class DarwinExampleTest(unittest.TestCase):
         self.assertIn("--runs_per_test=3 //:execution_test //:host_consumer_test", script)
 
     def test_patches_have_explicit_git_file_boundaries(self):
-        patches = self.root / "tests/darwin_linux/patches"
-        for name in ("rules_kido_cli_override.patch", "kido_source_clock.patch"):
-            patch = (patches / name).read_text()
-            files = re.findall(r"^\+\+\+ b/", patch, re.MULTILINE)
-            headers = re.findall(r"^diff --git a/", patch, re.MULTILINE)
-            self.assertTrue(files)
-            self.assertEqual(len(headers), len(files), "Bazel 8 needs explicit multi-file patch boundaries")
+        patch = (self.root / "tests/darwin_linux/patches/rules_kido_cli_override.patch").read_text()
+        files = re.findall(r"^\+\+\+ b/", patch, re.MULTILINE)
+        headers = re.findall(r"^diff --git a/", patch, re.MULTILINE)
+        self.assertTrue(files)
+        self.assertEqual(len(headers), len(files), "Bazel 8 needs explicit multi-file patch boundaries")

@@ -1,8 +1,0 @@
-Align the CLI's TCG clock after the pinned upstream compatibility patches.
-
-diff --git a/internal/runtime/kvm_topology.go b/internal/runtime/kvm_topology.go
---- a/internal/runtime/kvm_topology.go
-+++ b/internal/runtime/kvm_topology.go
-@@ -44 +44 @@
--			"-icount", "shift=3,sleep=off",
-+			"-icount", "shift=3,sleep=on,align=on",

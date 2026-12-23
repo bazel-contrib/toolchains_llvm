@@ -55,7 +55,6 @@ go_deps.archive_override(
         "@rules_kido//runner:kido-reported-capacity.patch",
         "@rules_kido//runner:kido-disk-scan.patch",
         "@rules_kido//release:kido-build.patch",
-        "//patches:kido_source_clock.patch",
     ],
 )
 use_repo(
