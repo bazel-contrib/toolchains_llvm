@@ -85,7 +85,9 @@ class DarwinExampleTest(unittest.TestCase):
     def test_kido_patch_only_exposes_cli_selection(self):
         patch = (self.root / "tests/darwin_linux/patches/rules_kido_cli_override.patch").read_text()
         changed = re.findall(r"^\+\+\+ b/(.+)$", patch, re.MULTILINE)
-        self.assertCountEqual(changed, ["kido/private/toolchains.bzl", "kido/toolchains.bzl", "kido/BUILD.bazel"])
+        self.assertCountEqual(changed, ["kido/private/toolchains.bzl", "kido/BUILD.bazel"])
+        source = (self.root / "tests/darwin_linux/source_tools.bzl").read_text()
+        self.assertIn('load("@rules_kido//kido/private:toolchains.bzl", "declare_toolchains")', source)
         for test_infrastructure in ("MODULE.bazel", "rules_go", "gazelle", "go_sdk", "go_cross_binary", "test_suite"):
             self.assertNotIn(test_infrastructure, patch)
 

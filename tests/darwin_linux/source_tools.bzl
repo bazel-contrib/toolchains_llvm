@@ -1,7 +1,7 @@
 """Source-built CLI tools owned by this example, not by rules_kido."""
 
 load("@rules_go//go:def.bzl", "go_cross_binary")
-load("@rules_kido//kido:toolchains.bzl", "declare_toolchains")
+load("@rules_kido//kido/private:toolchains.bzl", "declare_toolchains")
 
 # buildifier: disable=unnamed-macro
 def declare_source_tools():

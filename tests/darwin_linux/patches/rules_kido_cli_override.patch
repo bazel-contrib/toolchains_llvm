@@ -42,28 +42,10 @@ diff --git a/kido/private/toolchains.bzl b/kido/private/toolchains.bzl
              tags = ["manual"],
          )
          runner = name + "_runner_impl"
-diff --git a/kido/toolchains.bzl b/kido/toolchains.bzl
-new file mode 100644
---- /dev/null
-+++ b/kido/toolchains.bzl
-@@ -0,0 +1,5 @@
-+"""Register native/guest toolchains with optional consumer-provided CLIs."""
-+
-+load("//kido/private:toolchains.bzl", _declare_toolchains = "declare_toolchains")
-+
-+declare_toolchains = _declare_toolchains
 diff --git a/kido/BUILD.bazel b/kido/BUILD.bazel
 --- a/kido/BUILD.bazel
 +++ b/kido/BUILD.bazel
-@@ -2,6 +2,7 @@
-     [
-         "actions.bzl",
-         "darwin_binary.bzl",
-+        "toolchains.bzl",
-     ],
-     visibility = ["//visibility:public"],
- )
-@@ -13,5 +14,5 @@
+@@ -13,5 +13,5 @@
  
  toolchain_type(
      name = "wrapper_toolchain_type",
