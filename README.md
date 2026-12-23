@@ -678,6 +678,38 @@ filesystem for the image you want. Another way is to use the build scripts
 provided by the [Chromium
 project](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/linux/sysroot.md).
 
+### LLVM libc overlay on Linux
+
+[LLVM libc overlay mode](https://libc.llvm.org/overlay_mode.html) lets an
+executable or shared library use LLVM implementations of functions such as
+`strlen` and `round` while retaining the system C headers and falling back to
+the system libc for functions such as `fopen`. Supply a target-compatible
+`libllvmlibc.a` from an overlay build. The ordinary LLVM download does not
+need to contain this archive.
+
+For example, export the archive from `vendor/BUILD.bazel` with
+`exports_files(["libllvmlibc.a"])` and add this tag next to your existing
+`llvm.toolchain` declaration in `MODULE.bazel`:
+
+```starlark
+llvm.libc_overlay(
+    name = "llvm_toolchain",
+    label = "//vendor:libllvmlibc.a",
+    targets = ["linux-x86_64"],
+)
+```
+
+Use a separate tag with the matching archive for `linux-aarch64`. The label
+must provide a single file. Bazel stages it for linking and places it after
+the object files and before the toolchain's `-lm` and Clang's implicit libc.
+Avoid adding an earlier `-lm` or `-lc` yourself. The overlay does not replace
+calls optimized away by the compiler or references already resolved by
+another library. It leaves the C++ standard library and sysroot selection
+unchanged and requires a system libc, so `stdlib = "none"` is unsupported.
+
+The [cross-compilation tests](tests/libc_overlay) use archives from Debian
+and check both the linked symbols and the running programs.
+
 ### Cross-compilation
 
 The toolchain supports cross-compilation if you bring your own sysroot. When

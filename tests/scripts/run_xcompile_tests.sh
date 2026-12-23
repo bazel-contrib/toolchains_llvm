@@ -21,7 +21,7 @@ source "${scripts_dir}/bazel.sh"
 
 cd "${scripts_dir}"
 
-# Returns the absolute path of the //:stdlib_test binary. The cross-compiled
+# Returns the absolute path of a cross-compiled binary. The cross-compiled
 # output lands in the host-configuration bazel-bin (the `--platforms` flag does
 # not change the output directory mnemonic here), so we resolve it with
 # `bazel info bazel-bin` using only common_args. We must not pass `--platforms`
@@ -32,7 +32,7 @@ cd "${scripts_dir}"
 binpath_for() {
   local bazel_bin
   bazel_bin="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" bazel-bin)"
-  echo "${bazel_bin}/stdlib_test"
+  echo "${bazel_bin}/${1:-stdlib_test}"
 }
 
 # Runs the cross-compiled binary inside a container for the matching platform.
@@ -119,7 +119,6 @@ xcompile_test() {
     "--jobs=${TEST_JOBS:-4}"
     "--local_resources=memory=${TEST_MEMORY_MB:-4096}"
     --platforms="${platform}"
-    --extra_toolchains="${toolchain}"
     --symlink_prefix=/
     --color=yes
     --show_progress_rate_limit=30
@@ -127,18 +126,32 @@ xcompile_test() {
 
   echo ""
   echo "Testing ${platform}: static linked user libraries and dynamic linked system libraries"
-  "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" //:stdlib_test
+  "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" --extra_toolchains="${toolchain}" //:stdlib_test
   local binpath
   binpath="$(binpath_for)"
   bash "${scripts_dir}/assert_file_type.sh" "${binpath}" "${arch_regex}"
   check_with_image "${docker_platform}" "gcr.io/distroless/cc-debian11" "${binpath}" dynamic # Need glibc image for system libraries.
+
+  echo "Testing ${platform}: LLVM libc overlay and system fallback"
+  local overlay_toolchain="@llvm_overlay//:${toolchain##*:}"
+  "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" \
+    --extra_toolchains="${overlay_toolchain}" --spawn_strategy=sandboxed //libc_overlay:probe
+  binpath="$(binpath_for libc_overlay/probe)"
+  if [[ ${short_uname} == Linux ]]; then
+    local symbols
+    symbols="$(nm "${binpath}")"
+    grep -E ' [Tt] strlen$' <<<"${symbols}"
+    grep -E ' [Tt] round$' <<<"${symbols}"
+    grep -E ' U fopen@GLIBC_' <<<"${symbols}"
+  fi
+  check_with_image "${docker_platform}" "gcr.io/distroless/cc-debian11" "${binpath}" dynamic
 
   echo ""
   echo "Testing ${platform}: static linked user and system libraries"
   build_args+=(
     --features=fully_static_link
   )
-  "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" //:stdlib_test
+  "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" --extra_toolchains="${toolchain}" //:stdlib_test
   binpath="$(binpath_for)"
   bash "${scripts_dir}/assert_file_type.sh" "${binpath}" "${arch_regex}"
   check_with_image "${docker_platform}" "gcr.io/distroless/static-debian11" "${binpath}" static

@@ -387,7 +387,8 @@ def cc_toolchain_config(
     stdlib = compiler_configuration["stdlib"]
 
     # Darwin supplies math through libSystem; avoid redundant -lm flags.
-    if stdlib != "none" and target_os != "darwin":
+    libc_overlay = compiler_configuration.get("libc_overlay")
+    if stdlib != "none" and target_os != "darwin" and not libc_overlay:
         link_flags.extend([
             "-lm",
         ])
@@ -1128,6 +1129,28 @@ def cc_toolchain_config(
         coverage_link_flags.extend(_fmt_flags(compiler_configuration["extra_coverage_link_flags"], toolchain_path_prefix))
     if compiler_configuration["extra_unfiltered_compile_flags"] != None:
         unfiltered_compile_flags.extend(_fmt_flags(compiler_configuration["extra_unfiltered_compile_flags"], toolchain_path_prefix))
+
+    # Archive extraction depends on unresolved symbols. Keep the overlay
+    # after objects and C++ libraries, before libm and the driver's implicit
+    # libc. Resolve the label through rules_cc, including for external repos.
+    if libc_overlay:
+        # The format attribute accepts single-file targets, not source labels.
+        native.filegroup(
+            name = name + "_libc_overlay_archive",
+            srcs = [libc_overlay],
+        )
+        cc_args(
+            name = name + "_libc_overlay_args",
+            actions = ["@rules_cc//cc/toolchains/actions:link_actions"],
+            args = ["{archive}", "-lm"],
+            format = {"archive": ":" + name + "_libc_overlay_archive"},
+        )
+        cc_feature(
+            name = name + "_libc_overlay",
+            feature_name = name + "_libc_overlay",
+            args = [":" + name + "_libc_overlay_args"],
+        )
+        extra_enabled_features = extra_enabled_features + [":" + name + "_libc_overlay"]
 
     # rules_cc >= 0.2.30's Unix helper has only ELF/Linux defaults. Preserve
     # Darwin's archive flags, dylib names/install names, rpaths and sanitizer

@@ -1,0 +1,8 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "probe",
+    srcs = ["probe.c"],
+    copts = ["-fno-builtin"],
+    tags = ["manual"],
+)

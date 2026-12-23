@@ -22,6 +22,11 @@ for release artifacts and the [README](README.md) for configuration and requirem
   when it resolves to a different binary. This CI change does not independently
   raise the module's declared minimum Bazel version.
 
+### LLVM libc overlay
+
+- Add `llvm.libc_overlay` to link a supplied LLVM libc overlay archive on
+  Linux x86-64 or AArch64 while retaining the target's system libc fallback.
+
 ### CI coverage and resource use
 
 - Consolidate 113 workflow allocations into 36, including nine native macOS
