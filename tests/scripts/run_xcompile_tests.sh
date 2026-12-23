@@ -144,15 +144,17 @@ xcompile_test() {
     "${bazel}" --bazelrc=/dev/null build "${glibc_args[@]}" //libc_overlay:probe
     binpath="$(binpath_for libc_overlay/probe)"
     if [[ ${short_uname} == Linux ]]; then
-      symbols="$(nm "${binpath}")"
+      # Local definitions live in .symtab. Only .dynsym reliably carries
+      # the GLIBC version suffixes on imported symbols with LLD.
+      symbols="$(readelf --wide --syms "${binpath}")"
       if [[ ${mode} == overlay ]]; then
-        grep -E ' [Tt] strlen$' <<<"${symbols}"
-        grep -E ' [Tt] round$' <<<"${symbols}"
+        grep -E 'FUNC +LOCAL +HIDDEN +[0-9]+ +strlen$' <<<"${symbols}"
+        grep -E 'FUNC +LOCAL +HIDDEN +[0-9]+ +round$' <<<"${symbols}"
       else
-        grep -E ' U strlen@GLIBC_' <<<"${symbols}"
-        grep -E ' U round@GLIBC_' <<<"${symbols}"
+        grep -E 'UND +strlen@GLIBC_' <<<"${symbols}"
+        grep -E 'UND +round@GLIBC_' <<<"${symbols}"
       fi
-      grep -E ' U fopen@GLIBC_' <<<"${symbols}"
+      grep -E 'UND +fopen@GLIBC_' <<<"${symbols}"
     fi
     check_with_image "${docker_platform}" "debian:bookworm-slim" "${binpath}" dynamic "${glibc_repo}"
   done
