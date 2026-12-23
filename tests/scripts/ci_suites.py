@@ -87,6 +87,8 @@ def scenarios(host, group):
         result = [script("cpp-modules", "9.2.0", "run_cpp_modules_test.sh")]
         if host == "macos":
             result += versions("lsan", "run_lsan_macos_tests.sh", ("9.*", "latest"))
+        else:
+            result += [script("libcxx-abi2", "9.*", "run_libcxx_abi2_test.sh")]
         return result
     if group == "msan" and host == "linux":
         return versions("msan", "run_msan_tests.sh")
