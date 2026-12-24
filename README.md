@@ -1054,11 +1054,12 @@ then they can be referenced as:
 
 A compilation database generated for this toolchain may name `cc_wrapper.sh`
 as the compiler. To let clangd query that wrapper for its system include paths,
-add a matching pattern to its `--query-driver` option. For example, in VS Code's
-clangd extension settings:
+add a matching pattern to its `--query-driver` option. Get the output base with
+`bazel info output_base`, then replace `/absolute/path/to/output-base` below with
+that trusted directory. For example, in VS Code's clangd extension settings:
 
 ```json
-"clangd.arguments": ["--query-driver=/**/cc_wrapper.sh"]
+"clangd.arguments": ["--query-driver=/absolute/path/to/output-base/**/cc_wrapper.sh"]
 ```
 
 If you already allow other compiler drivers, include their patterns in the same
