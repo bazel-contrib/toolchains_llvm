@@ -1050,6 +1050,23 @@ then they can be referenced as:
 - `@llvm_toolchain//:clang-format`
 - `@llvm_toolchain//:llvm-cov`
 
+### clangd and compiler wrappers
+
+A compilation database generated for this toolchain may name `cc_wrapper.sh`
+as the compiler. To let clangd query that wrapper for its system include paths,
+add a matching pattern to its `--query-driver` option. For example, in VS Code's
+clangd extension settings:
+
+```json
+"clangd.arguments": ["--query-driver=/**/cc_wrapper.sh"]
+```
+
+If you already allow other compiler drivers, include their patterns in the same
+comma-separated option. Use a narrower pattern matching your trusted toolchain
+location when possible: clangd may execute matching drivers when processing a
+compilation database. See [clangd's system headers documentation](https://clangd.llvm.org/guides/system-headers#query-driver)
+for details.
+
 ### Linker selection
 
 By default every generated toolchain uses the LLD linker bundled with its LLVM
