@@ -28,7 +28,7 @@ bazel_dep(name = "rules_cc", version = "0.2.31")
 bazel_dep(name = "rules_foreign_cc", version = "0.17.0")
 bazel_dep(name = "rules_go", version = "0.66.0", repo_name = "io_bazel_rules_go")
 bazel_dep(name = "rules_license", version = "1.0.0")
-bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "rules_rust", version = "0.76.2")
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "abseil-cpp", version = "20250814.2", repo_name = "com_google_absl")
 bazel_dep(name = "boringssl", version = "0.20261208.0")
@@ -57,6 +57,14 @@ go_sdk.download(
 use_repo(go_sdk, "go_toolchains")
 
 register_toolchains("@go_toolchains//:all")
+
+# The external suite runs rules_rust's interleaved_cc_info test directly.
+# Since 0.76 it loads rules_testing, a dev dependency hidden from consumers.
+single_version_override(
+    module_name = "rules_rust",
+    patch_strip = 1,
+    patches = ["//:rules_rust-testing.patch"],
+)
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(edition = "2023")
@@ -487,18 +495,17 @@ llvm.toolchain(
 )
 use_repo(llvm, "llvm_toolchain_linux_exec")
 
+# The two WebAssembly toolchains normally exercise LLVM 19 independently
+# of the host C++ toolchain. Ubuntu 26.04 needs a newer packaged wasm-ld.
+WASM_LLVM_VERSIONS = {"": "getenv(WASM_LLVM_VERSION,19.1.0)"}
+
 # Toolchain example for WebAssembly wasm* targets.
 llvm.toolchain(
     name = "llvm_toolchain_wasm",
     libclang_rt = {
         "@libclang_rt_wasm32//:libclang_rt.builtins-wasm32.a": "wasm32-unknown-unknown/libclang_rt.builtins.a",
     },
-    # WebAssembly tests use a separate (newer) version of LLVM to exercise
-    # support for experimental features such as wasm64.
-    llvm_versions = {
-        # The most recent LLVM as of 2024-10-17
-        "": "19.1.0",
-    },
+    llvm_versions = WASM_LLVM_VERSIONS,
     stdlib = {
         "wasm32": "libc",
         "wasm64": "none",
@@ -524,12 +531,7 @@ llvm.toolchain(
     libclang_rt = {
         "@libclang_rt_wasm32//:libclang_rt.builtins-wasm32.a": "wasm32-unknown-wasip1/libclang_rt.builtins.a",
     },
-    # WebAssembly tests use a separate (newer) version of LLVM to exercise
-    # support for experimental features such as wasm64.
-    llvm_versions = {
-        # The most recent LLVM as of 2024-10-17
-        "": "19.1.0",
-    },
+    llvm_versions = WASM_LLVM_VERSIONS,
     stdlib = {
         "wasip1-wasm32": "libc",
     },
