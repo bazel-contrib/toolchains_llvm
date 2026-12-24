@@ -16,6 +16,7 @@
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load("//toolchain/extensions:llvm.bzl", "testing")
+load("//toolchain/internal:sysroot.bzl", sysroot_testing = "testing")
 
 def _root(path = "", label = None, targets = []):
     return struct(path = path, label = label, targets = targets)
@@ -34,6 +35,15 @@ def _roots_test_impl(ctx):
                 _root(path = "/opt/x64", targets = ["linux-x86_64"]),
             ], kind, "llvm", True),
         )
+    # An omitted target list becomes the empty key and must apply as a
+    # fallback. Explicit target entries always take precedence.
+    roots = testing.root_dict([
+        _root(path = "/opt/default"),
+        _root(path = "/opt/arm64", targets = ["linux-aarch64"]),
+    ], "sysroot", "llvm", False)
+    asserts.equals(env, ("/opt/default", None), sysroot_testing.sysroot_path(roots, "linux", "x86_64"))
+    asserts.equals(env, ("/opt/arm64", None), sysroot_testing.sysroot_path(roots, "linux", "aarch64"))
+    asserts.equals(env, (None, None), sysroot_testing.sysroot_path({}, "linux", "x86_64"))
     return unittest.end(env)
 
 def _invalid_root_impl(ctx):
