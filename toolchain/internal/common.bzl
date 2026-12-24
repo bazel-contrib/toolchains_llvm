@@ -270,9 +270,17 @@ def attr_dict(attr):
 
     return dict(tuples)
 
-def toolchain_tools(os, llvm_bin = None):
+def archiver_path(target_os, tools_path_prefix):
+    """Use the configured Darwin wrapper or the real tool in absolute mode."""
+    tool = "libtool" if target_os == "darwin" else "llvm-ar"
+    if target_os == "darwin" and is_absolute_path(tools_path_prefix):
+        # Absolute mode does not create the repository's libtool wrapper.
+        tool = "llvm-libtool-darwin"
+    return paths.join(tools_path_prefix, tool)
+
+def toolchain_tools(os, llvm_bin = None, *, darwin_target = False):
     tools = dict(_toolchain_tools)
-    if os == "darwin":
+    if os == "darwin" or darwin_target:
         tools.update(_toolchain_tools_darwin)
     if llvm_bin != None:
         # Missing auxiliary tools must not prevent ordinary C/C++ builds.

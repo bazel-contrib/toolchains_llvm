@@ -1,0 +1,54 @@
+Allow consumers to supply CLI binaries without changing Kido's dependencies.
+Resolve default assets in Kido's mapping; configure the CLI as an execution tool.
+
+diff --git a/kido/private/toolchains.bzl b/kido/private/toolchains.bzl
+--- a/kido/private/toolchains.bzl
++++ b/kido/private/toolchains.bzl
+@@ -62,7 +62,7 @@
+ _LINUX_ATTRS = {
+     "image": attr.label(allow_single_file = True, mandatory = True),
+     "image_files": attr.label(allow_files = True, mandatory = True),
+-    "kido": attr.label(allow_single_file = True, mandatory = True),
++    "kido": attr.label(allow_single_file = True, cfg = "exec", mandatory = True),
+     "launcher": attr.label(allow_single_file = True, mandatory = True),
+     "_allowlist_function_transition": attr.label(
+         default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
+@@ -106,8 +106,11 @@
+     )
+ 
+ # buildifier: disable=unnamed-macro
+-def declare_toolchains():
+-    """Declares QEMU-backed Linux and native Darwin toolchains."""
++def declare_toolchains(kido_clis = {}):
++    """Declares toolchains, optionally overriding the amd64/arm64 CLI labels."""
++    for arch in kido_clis:
++        if arch not in ["amd64", "arm64"]:
++            fail("Unknown Kido CLI architecture: " + arch)
+     _native(name = "darwin_arm64")
+     _register(
+         "darwin_arm64",
+@@ -119,10 +122,10 @@
+     for arch, cpu in [("amd64", "x86_64"), ("arm64", "aarch64")]:
+         name = "linux_" + arch
+         attrs = dict(
+-            kido = "@kido_runtime_linux_{}//:kido".format(arch),
+-            launcher = "@kido_runtime_linux_{}//:kido-runner".format(arch),
+-            image = "@kido_guest//:index.json",
+-            image_files = "@kido_guest//:image",
++            kido = kido_clis.get(arch, Label("@kido_runtime_linux_{}//:kido".format(arch))),
++            launcher = Label("@kido_runtime_linux_{}//:kido-runner".format(arch)),
++            image = Label("@kido_guest//:index.json"),
++            image_files = Label("@kido_guest//:image"),
+             tags = ["manual"],
+         )
+         runner = name + "_runner_impl"
+diff --git a/kido/BUILD.bazel b/kido/BUILD.bazel
+--- a/kido/BUILD.bazel
++++ b/kido/BUILD.bazel
+@@ -13,5 +13,5 @@
+ 
+ toolchain_type(
+     name = "wrapper_toolchain_type",
+-    visibility = ["//kido:__subpackages__"],
++    visibility = ["//visibility:public"],
+ )

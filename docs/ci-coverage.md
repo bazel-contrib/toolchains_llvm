@@ -1,7 +1,7 @@
 # CI scenarios and runner allocation
 
-The Bzlmod-only workflow has 36 allocations, including its required gate:
-nine native macOS groups, thirteen Linux groups, three extra Linux standard-
+The Bzlmod-only workflow has 31 allocations, including its required gate:
+three native macOS groups, fourteen Linux groups, three extra Linux standard-
 library groups, nine Linux distribution/container cases, lint and the gate.
 Previously it had 113 allocations, including 38 macOS and 41 WORKSPACE legs.
 These are allocation counts, not measured runner-minute savings.
@@ -9,8 +9,15 @@ These are allocation counts, not measured runner-minute savings.
 ## Scenario mapping
 
 The executable inventory is [ci_suites.py](../tests/scripts/ci_suites.py).
-`python3 tests/scripts/run_ci.py macos linkers --list` prints a group's exact
+`python3 tests/scripts/run_ci.py macos apple-tooling --list` prints a group's exact
 commands without executing or downloading anything.
+
+The first cleanup stage reduced native allocations to nine. The Darwin follow-up
+packs the same native scenarios into three groups: `compatibility` (quick,
+core8/core9), `apple-tooling` (linkers, distributions, llvm22), and `consumers`
+(features, external, cross, plus the new generated-SDK comparison). The original
+group names below identify scenarios, not additional runner allocations. A
+regression test compares the complete before/after native scenario lists.
 
 | Previous job family                        | New required group / retained behavior                                                                                                                              |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -31,6 +38,7 @@ commands without executing or downloading anything.
 | abs_paths_test, sys_paths_test             | Linux absolute/system groups                                                                                                                                        |
 | msan_test                                  | Linux msan, including C and C++ execution/instrumentation checks                                                                                                    |
 | msan_catalogue_test                        | cross; native/cross/negative cases, former 7/WORKSPACE legacy-layout checks moved to 8/Bzlmod                                                                       |
+| Darwin SDK / guest                         | New Linux darwin-guest and native macOS consumers scenarios on Bazel 8/9/latest; C/C++ archiving/linking/execution and a source-built Darwin tool                   |
 | required_checks_done                       | Same branch-protection check name; every new group is required                                                                                                      |
 
 Only WORKSPACE/Bazel 7 repetitions and identical resolved-version aliases are
@@ -63,8 +71,8 @@ truncate the last complete record of earlier outcomes or recovery information.
 JSON results and logs are uploaded even if the group fails. Successful, failed
 and cancelled scenarios stop and wait for the whole child process group
 (including survivors after its leader exits) before reclaiming outputs. The gate rejects
-failures/cancellations/skipped required groups, missing dependencies, and ten or
-more native macOS allocations. Python regressions exercise these contracts.
+failures/cancellations/skipped required groups, missing dependencies, and more
+than three native macOS allocations. Python regressions exercise these contracts.
 
 One cancellation controller is installed before spawn and retained through wait
 and cleanup; startup and cleanup handoffs cannot skip the registered drain.
@@ -93,17 +101,28 @@ disk directory if needed; LLVM extractions can be several gigabytes.
 
 Measure actual durations, peak disk/memory and download volume from CI before
 claiming a performance improvement. BCR presubmits remain a separate release
-validation matrix and are not hidden within the nine-job macOS budget.
+validation matrix and are not hidden within the three-job macOS budget.
 
 Only Linux `core8`, `core9`, `cross` and `msan` groups lower mmap entropy for
 older sanitizer shadow mappings. Container groups retain the same workaround
 because their default suites run sanitizers against the host kernel. Other
 groups leave the disposable runner's address-space randomization unchanged.
 
-## Separate Darwin-on-Linux work
+## Darwin-on-Linux equivalence boundary
 
-Apple SDK cross-compilation and Kido execution will be introduced separately.
-Native tests are not replaced by compile-only/emulated checks in this cleanup.
-The later goal is two or three native macOS groups, subject to demonstrated
-equivalence. `darwin-*` currently means macOS in this project; other Apple target
-SDKs and a reduced Darwin guest are distinct configurations.
+The [comparison fixture](darwin-linux.md) runs the same source/tests with a
+generated macOS arm64 SDK on both hosts. Its Linux run executes Mach-O binaries
+and a source-built Darwin generator, not just a compile-only smoke test.
+The Linux fixture uses a pinned source-built Kido CLI with host-aligned TCG
+time, checks the clock configuration and actual CLI action input, and requires
+three independent functional repetitions to pass. It does not retry payload
+failures. The released runner and its VM cleanup remain unchanged.
+Existing Xcode SDK, Apple-linker/libLTO, sanitizer and external-consumer scenarios
+still run natively. No existing native scenario has been removed on the basis
+of this smaller fixture. Three allocations are achieved by sequential packing;
+this may increase the critical path, not reduce total native runner minutes.
+
+`darwin-*` currently means macOS in this project. Other Apple target SDKs and a
+reduced Darwin guest are distinct configurations. Extend the measured comparison
+before moving any further native scenarios. Rebalance using actual Actions
+durations; do not claim a performance improvement from allocation counts alone.

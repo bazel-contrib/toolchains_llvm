@@ -118,7 +118,10 @@ def target_sysroot_tuple(triple):
 def select_target_stdlib(stdlib, exec_os, exec_arch, target_os, target_arch, exec_root = "", target_root = ""):
     """Keep separate target libc++; sharing the exec root retains the fallback."""
     is_cross = exec_os != target_os or exec_arch != target_arch
-    is_darwin = exec_os == "darwin" and target_os == "darwin"
+
+    # Darwin's libc++ comes from the target SDK, not the execution compiler's
+    # bundled host libraries. This also applies when Clang executes on Linux.
+    is_darwin = target_os == "darwin"
     has_target_runtime = target_root and target_root != exec_root
     if stdlib == "builtin-libc++" and is_cross and not is_darwin and not has_target_runtime:
         return "stdc++"

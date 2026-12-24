@@ -284,7 +284,10 @@ def llvm_config_impl(rctx):
         wrapper_bin_prefix = "bin/"
         tools_path_prefix = "bin/"
         llvm_bin = rctx.path(Label(toolchain_root + ":BUILD.bazel")).dirname.get_child("bin")
-        tools = _toolchain_tools(os, llvm_bin)
+
+        # Do not add Darwin-only inputs to ordinary Linux toolchains just
+        # because the archive happens to ship the cross-archiver.
+        tools = _toolchain_tools(os, llvm_bin, darwin_target = any([target.startswith("darwin-") for target in rctx.attr.sysroot]))
         for tool_name, wrapper_name in tools.items():
             rctx.template(
                 paths.join(tools_path_prefix, wrapper_name),
@@ -294,7 +297,11 @@ def llvm_config_impl(rctx):
                     "%{tool_name}": tool_name,
                 },
             )
-            tool_inputs.append(llvm_dist_label_prefix + "bin/" + tool_name)
+
+            # Cross-Darwin libtool is declared by Darwin's ar_files below,
+            # not by every native Linux action/all_files group.
+            if os == "darwin" or tool_name != "llvm-libtool-darwin":
+                tool_inputs.append(llvm_dist_label_prefix + "bin/" + tool_name)
         if not rctx.attr.toolchain_roots:
             tool_libraries.append(llvm_dist_label_prefix + "runtime_shared_libraries")
         symlinked_tools_str = "".join([
@@ -1123,8 +1130,8 @@ config_setting(
         cxx_builtin_include_directories = _list_to_string(filtered_cxx_builtin_include_directories),
         cxx_builtin_include_label = "cxx_builtin_include" if bazel_features.rules.merkle_cache_v2 else "include",
         lib_label = "lib" if bazel_features.rules.merkle_cache_v2 else "lib_legacy",
-        # Darwin-to-Darwin archives with llvm-libtool-darwin; see use_libtool in cc_toolchain_config.bzl.
-        ar_label = "bin/llvm-libtool-darwin" if exec_os == "darwin" and target_os == "darwin" else "ar",
+        # Mach-O archives use libtool syntax, including when cross-compiling on Linux.
+        ar_label = "bin/llvm-libtool-darwin" if target_os == "darwin" else "ar",
         extra_compiler_files = ("\"%s\"," % _extra_compiler_label) if _extra_compiler_label else "",
         llvm_version = llvm_version,
         linker_path = repr(linker.path),

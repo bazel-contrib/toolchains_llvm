@@ -15,7 +15,7 @@
 """Tests for tool inputs from full and slim LLVM distributions."""
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":common.bzl", "toolchain_tools")
+load(":common.bzl", "archiver_path", "toolchain_tools")
 
 def _present_tool(_name):
     return struct(exists = True)
@@ -34,6 +34,14 @@ def _full_distribution_test_impl(ctx):
             toolchain_tools(os),
             toolchain_tools(os, struct(get_child = _present_tool)),
         )
+    return unittest.end(env)
+
+def _darwin_cross_tools_test_impl(ctx):
+    env = unittest.begin(ctx)
+    for available in [_present_tool, _missing_tool]:
+        distribution = struct(get_child = available)
+        asserts.equals(env, toolchain_tools("darwin", distribution), toolchain_tools("linux", distribution, darwin_target = True))
+        asserts.false(env, "llvm-libtool-darwin" in toolchain_tools("linux", distribution))
     return unittest.end(env)
 
 def _slim_distribution_test_impl(ctx):
@@ -58,6 +66,15 @@ def _slim_distribution_test_impl(ctx):
     )
     return unittest.end(env)
 
+def _archiver_path_test_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, "bin/libtool", archiver_path("darwin", "bin/"))
+    asserts.equals(env, "/opt/llvm/bin/llvm-libtool-darwin", archiver_path("darwin", "/opt/llvm/bin/"))
+    asserts.equals(env, "bin/llvm-ar", archiver_path("linux", "bin/"))
+    asserts.equals(env, "/opt/llvm/bin/llvm-ar", archiver_path("linux", "/opt/llvm/bin/"))
+    asserts.equals(env, "bin/llvm-ar", archiver_path("none", "bin/"))
+    return unittest.end(env)
+
 def _partial_distribution_test_impl(ctx):
     env = unittest.begin(ctx)
     tools = toolchain_tools("linux", struct(get_child = _coverage_tool))
@@ -70,6 +87,8 @@ def _partial_distribution_test_impl(ctx):
 _full_distribution_test = unittest.make(_full_distribution_test_impl)
 _slim_distribution_test = unittest.make(_slim_distribution_test_impl)
 _partial_distribution_test = unittest.make(_partial_distribution_test_impl)
+_darwin_cross_tools_test = unittest.make(_darwin_cross_tools_test_impl)
+_archiver_path_test = unittest.make(_archiver_path_test_impl)
 
 def toolchain_tools_test_suite(name):
     unittest.suite(
@@ -77,4 +96,6 @@ def toolchain_tools_test_suite(name):
         _full_distribution_test,
         _slim_distribution_test,
         _partial_distribution_test,
+        _darwin_cross_tools_test,
+        _archiver_path_test,
     )
