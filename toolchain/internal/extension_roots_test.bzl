@@ -35,6 +35,7 @@ def _roots_test_impl(ctx):
                 _root(path = "/opt/x64", targets = ["linux-x86_64"]),
             ], kind, "llvm", True),
         )
+
     # An omitted target list becomes the empty key and must apply as a
     # fallback. Explicit target entries always take precedence.
     roots = testing.root_dict([
