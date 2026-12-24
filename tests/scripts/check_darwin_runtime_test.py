@@ -107,7 +107,7 @@ class DarwinExampleTest(unittest.TestCase):
         self.assertNotRegex(fixture.read_text(), r"isolate\s*=\s*True")
         self.assertNotIn("--experimental_isolated_extension_usages", (self.root / "tests/scripts/run_darwin_linux_tests.sh").read_text())
 
-    def test_source_runtime_uses_only_pinned_upstream_patches(self):
+    def test_source_runtime_aligns_clock_after_upstream_patches(self):
         fixture = self.root / "tests/darwin_linux"
         tree = ast.parse((fixture / "MODULE.bazel").read_text())
         overrides = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
@@ -121,8 +121,12 @@ class DarwinExampleTest(unittest.TestCase):
             "@rules_kido//runner:kido-reported-capacity.patch",
             "@rules_kido//runner:kido-disk-scan.patch",
             "@rules_kido//release:kido-build.patch",
+            "//patches:kido_source_clock.patch",
         ])
-        self.assertFalse((fixture / "patches/kido_source_clock.patch").exists())
+        patch = (fixture / "patches/kido_source_clock.patch").read_text()
+        self.assertEqual(re.findall(r"^\+\+\+ b/(.+)$", patch, re.MULTILINE), ["internal/runtime/kvm_topology.go"])
+        additions = [line[1:].strip() for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++")]
+        self.assertEqual(additions, ['"-icount", "shift=3,sleep=on,align=on",'])
 
     def test_guest_regressions_do_not_invoke_upstream_unit_tests(self):
         build = (self.root / "tests/darwin_linux/BUILD.bazel").read_text()

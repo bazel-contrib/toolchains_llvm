@@ -25,7 +25,7 @@ behavior of native macOS.
 | Compiler             | hermetic-LLVM package `23.1.6.2`, exact catalog identity and checksum                                                    |
 | SDK                  | apple-sdk-gen `0.0.10`, `MacOSX.sdk.tar.zst`, SHA-256 `3281da9a07dc53fbbdb17f92d3c1bf2f1735a3c1bdbbbbd90880030647afce8d` |
 | Execution rules      | rules_kido `0.1.2`, checksum-pinned archive override with a generic CLI-selection hook                                   |
-| Kido CLI             | Pinned `0.6.0` source and Go `1.26.3`, with rules_kido's existing compatibility/build patches; released runner unchanged |
+| Kido CLI             | Pinned `0.6.0` source and Go `1.26.3`, with host-aligned guest timing and the released runner unchanged                  |
 | QEMU rules           | rules_qemu `0.4.0`, checksum-pinned archive override                                                                     |
 | Target               | `arm64-apple-macosx13.0`, macOS 26.5-generated arm64 SDK                                                                 |
 | C++ library / linker | SDK `builtin-libc++` / packaged Mach-O LLD                                                                               |
@@ -72,13 +72,12 @@ experimental extension isolation flag is required.
 The Kido archive override applies only
 [`rules_kido_cli_override.patch`](../tests/darwin_linux/patches/rules_kido_cli_override.patch):
 a generic optional CLI-label override and execution-tool configuration. Default
-registrations retain the released CLI. The source build reuses the existing
-compatibility/build patches from pinned rules_kido; it adds no clock-setting
-patch of its own and does not change Kido's test sources or build definitions.
-This fixture verifies payload and generator execution, not Kido's internal unit
-tests.
+registrations retain the released CLI. The example applies
+[the clock patch](../tests/darwin_linux/patches/kido_source_clock.patch)
+to the CLI source after the pinned rules_kido patches. It changes one QEMU
+argument. The fixture verifies payload and generator execution.
 
-When adopting this source-built example, copy its helper and CLI-selection patch,
+When adopting this source-built example, copy its helper and both patches,
 including [patches/BUILD.bazel](../tests/darwin_linux/patches/BUILD.bazel), into
 your repository. Use `patches = ["//patches:rules_kido_cli_override.patch"]` with
 `patch_strip = 1` for Kido's archive override. Bazel archive overrides accept
@@ -155,18 +154,18 @@ remain required; do not infer full macOS equivalence from a reduced guest.
 
 ### Guest clock and I/O
 
-The source CLI retains the pinned rules_kido configuration:
-`-icount shift=3,sleep=off` and single-threaded TCG. The example adds no
-`sleep=on,align=on` override. With `sleep=off`,
-[QEMU advances guest time to the next timer deadline when the virtual CPU sleeps](https://www.qemu.org/docs/master/system/invocation.html).
-The [hosted source-runtime comparison](https://github.com/helly25/toolchains_llvm/actions/runs/50953432707)
-passed all three functional repetitions with both clock settings, so that
-comparison did not establish a need for additional clock alignment.
+The upstream rules_kido patch selects single-threaded TCG with
+`-icount shift=3,sleep=off`. When a virtual CPU sleeps,
+[QEMU advances guest time to the next timer deadline](https://www.qemu.org/docs/master/system/invocation.html).
+This can let a guest I/O timeout expire while the host is servicing a request.
+The example uses `shift=3,sleep=on,align=on` to keep guest time closer to
+host time. This can slow down guest execution.
 
-Earlier [released-CLI controls](https://github.com/helly25/toolchains_llvm/actions/runs/50330273438)
-captured VirtIO timeouts before system libraries or `launchd` could load.
-Those failures do not prove a clock-setting bug, and source-built CLI results
-do not establish that the released CLI works on the same hosts.
+[Earlier checks](https://github.com/helly25/toolchains_llvm/actions/runs/50953432707)
+passed with both settings. [Later runs of the source-built CLI](https://github.com/bazel-contrib/toolchains_llvm/actions/runs/51458391704)
+with `sleep=off` failed during guest boot, including a VirtIO block timeout
+before the generator ran. Clock alignment mitigates this timing risk.
+The exact cause of the boot failures remains uncertain.
 
 The fixture builds only Kido's CLI from its checksum-pinned source using
 the pinned Go SDK; the released runner, guest and QEMU archives remain unchanged.
