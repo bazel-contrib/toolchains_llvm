@@ -18,6 +18,26 @@
 
 {
   "mold": {
+    "3.1.0": {
+      "linux-aarch64": {
+        "urls": [
+          "https://github.com/rui314/mold/releases/download/v3.1.0/mold-3.1.0-aarch64-linux.tar.gz"
+        ],
+        "sha256": "0d909d590c4e4bdba49722cf7a6c5afabc1475823d27e5af677eb58bb8f4118e",
+        "strip_prefix": "mold-3.1.0-aarch64-linux",
+        "binary": "bin/mold",
+        "linker_features": ["start_end_lib"]
+      },
+      "linux-x86_64": {
+        "urls": [
+          "https://github.com/rui314/mold/releases/download/v3.1.0/mold-3.1.0-x86_64-linux.tar.gz"
+        ],
+        "sha256": "9254744b9abdc64614d3a1fdd9b651344f5e41d2519e1a17dc41ff65a37bd76d",
+        "strip_prefix": "mold-3.1.0-x86_64-linux",
+        "binary": "bin/mold",
+        "linker_features": ["start_end_lib"]
+      }
+    },
     "3.0.0": {
       "linux-aarch64": {
         "urls": [
