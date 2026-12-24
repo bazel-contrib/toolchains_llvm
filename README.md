@@ -1148,7 +1148,7 @@ llvm.toolchain(
     name = "llvm_toolchain",
     llvm_version = "23.1.2",
     linker = {"": "mold"},
-    linker_version = "latest:>=2.40.0,<3.0.0",
+    linker_version = "3.1.0",
 )
 ```
 
@@ -1162,6 +1162,8 @@ Version requirements apply only to catalogue selections. They are ignored for
 `auto`, absolute paths, and the linker included in the LLVM distribution, so a
 default `linker_version` can be combined with platform-specific overrides.
 
+For Clang fat LTO objects, use [mold 3.1.0](https://github.com/rui314/mold/releases/tag/v3.1.0)
+or newer. Earlier versions always used the native code in those objects.
 Clang LTO with mold requires a compatible `LLVMgold.so` plugin and its runtime
 dependencies as declared linker inputs. The standalone mold download does not
 supply them; use the LLVM-distribution linker for LTO unless you provide the
@@ -1199,7 +1201,7 @@ llvm.toolchain(
 )
 ```
 
-The bundled catalogue includes mold 3.0.0 and retains previously catalogued
+The bundled catalogue includes mold 3.1.0 and retains previously catalogued
 versions. See [`linkers.jsonc`](toolchain/distributions/linkers.jsonc) for the
 complete version list.
 
