@@ -21,7 +21,7 @@ source "${scripts_dir}/bazel.sh"
 
 cd "${scripts_dir}"
 
-# Returns the absolute path of the //:stdlib_test binary. The cross-compiled
+# Returns the absolute path of a cross-compiled binary. The cross-compiled
 # output lands in the host-configuration bazel-bin (the `--platforms` flag does
 # not change the output directory mnemonic here), so we resolve it with
 # `bazel info bazel-bin` using only common_args. We must not pass `--platforms`
@@ -32,7 +32,7 @@ cd "${scripts_dir}"
 binpath_for() {
   local bazel_bin
   bazel_bin="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" bazel-bin)"
-  echo "${bazel_bin}/stdlib_test"
+  echo "${bazel_bin}/${1:-stdlib_test}"
 }
 
 # Runs the cross-compiled binary inside a container for the matching platform.
@@ -63,6 +63,7 @@ check_with_image() {
       return 1
       ;;
     esac
+    sysroot_repo="${5:-${sysroot_repo}}"
     local runner=()
     local current_arch
     current_arch="$(uname -m)"
@@ -119,7 +120,6 @@ xcompile_test() {
     "--jobs=${TEST_JOBS:-4}"
     "--local_resources=memory=${TEST_MEMORY_MB:-4096}"
     --platforms="${platform}"
-    --extra_toolchains="${toolchain}"
     --symlink_prefix=/
     --color=yes
     --show_progress_rate_limit=30
@@ -127,18 +127,44 @@ xcompile_test() {
 
   echo ""
   echo "Testing ${platform}: static linked user libraries and dynamic linked system libraries"
-  "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" //:stdlib_test
+  "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" --extra_toolchains="${toolchain}" //:stdlib_test
   local binpath
   binpath="$(binpath_for)"
   bash "${scripts_dir}/assert_file_type.sh" "${binpath}" "${arch_regex}"
   check_with_image "${docker_platform}" "gcr.io/distroless/cc-debian11" "${binpath}" dynamic # Need glibc image for system libraries.
+
+  local glibc_repo="@glibc_${platform##*-}//sysroot"
+  local mode symbols
+  local glibc_args=("${build_args[@]}" --extra_toolchains=@llvm_overlay//:all --spawn_strategy=sandboxed)
+  for mode in overlay glibc_only; do
+    echo "Testing ${platform}: packaged glibc (${mode})"
+    if [[ ${mode} == glibc_only ]]; then
+      glibc_args+=(--features=test_glibc_only)
+    fi
+    "${bazel}" --bazelrc=/dev/null build "${glibc_args[@]}" //libc_overlay:probe
+    binpath="$(binpath_for libc_overlay/probe)"
+    if [[ ${short_uname} == Linux ]]; then
+      # Local definitions live in .symtab. Only .dynsym reliably carries
+      # the GLIBC version suffixes on imported symbols with LLD.
+      symbols="$(readelf --wide --syms "${binpath}")"
+      if [[ ${mode} == overlay ]]; then
+        grep -E 'FUNC +LOCAL +HIDDEN +[0-9]+ +strlen$' <<<"${symbols}"
+        grep -E 'FUNC +LOCAL +HIDDEN +[0-9]+ +round$' <<<"${symbols}"
+      else
+        grep -E 'UND +strlen@GLIBC_' <<<"${symbols}"
+        grep -E 'UND +round@GLIBC_' <<<"${symbols}"
+      fi
+      grep -E 'UND +fopen@GLIBC_' <<<"${symbols}"
+    fi
+    check_with_image "${docker_platform}" "debian:bookworm-slim" "${binpath}" dynamic "${glibc_repo}"
+  done
 
   echo ""
   echo "Testing ${platform}: static linked user and system libraries"
   build_args+=(
     --features=fully_static_link
   )
-  "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" //:stdlib_test
+  "${bazel}" --bazelrc=/dev/null build "${build_args[@]}" --extra_toolchains="${toolchain}" //:stdlib_test
   binpath="$(binpath_for)"
   bash "${scripts_dir}/assert_file_type.sh" "${binpath}" "${arch_regex}"
   check_with_image "${docker_platform}" "gcr.io/distroless/static-debian11" "${binpath}" static

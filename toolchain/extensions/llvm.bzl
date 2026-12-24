@@ -65,6 +65,7 @@ def _llvm_impl_(module_ctx):
             }
             attrs["toolchain_roots"] = _root_dict([root for root in mod.tags.toolchain_root if root.name == name], "toolchain_root", name, True)
             attrs["target_toolchain_roots"] = _root_dict([root for root in mod.tags.target_toolchain_root if root.name == name], "target_toolchain_root", name, True)
+            attrs["libc_overlay"] = _root_dict([tag for tag in mod.tags.libc_overlay if tag.name == name], "libc_overlay", name, False)
             attrs["sysroot"] = _root_dict([sysroot for sysroot in mod.tags.sysroot if sysroot.name == name], "sysroot", name, False)
             attrs["extra_compiler_files_dict"] = _root_dict([tag for tag in mod.tags.extra_compiler_files if tag.name == name], "extra_compiler_files", name, False)
             attrs["extra_linker_files_dict"] = _root_dict([tag for tag in mod.tags.extra_linker_files if tag.name == name], "extra_linker_files", name, False)
@@ -94,6 +95,9 @@ def _llvm_impl_(module_ctx):
         for root in mod.tags.target_toolchain_root:
             if root.name not in toolchain_names:
                 fail("target_toolchain_root '%s' does not have a corresponding toolchain" % root.name)
+        for tag in mod.tags.libc_overlay:
+            if tag.name not in toolchain_names:
+                fail("libc_overlay '%s' does not have a corresponding toolchain" % tag.name)
         for root in mod.tags.sysroot:
             if root.name not in toolchain_names:
                 fail("sysroot '%s' does not have a corresponding toolchain" % root.name)
@@ -122,6 +126,7 @@ _attrs.update(_llvm_repo_attrs)
 
 _attrs.pop("toolchain_roots", None)
 _attrs.pop("target_toolchain_roots", None)
+_attrs.pop("libc_overlay", None)
 _attrs.pop("sysroot", None)
 _attrs.pop("extra_compiler_files_dict", None)
 _attrs.pop("extra_linker_files_dict", None)
@@ -215,6 +220,14 @@ pairs; an empty list applies to all.
                 "targets": attr.string_list(doc = "Target OS/arch pairs this root applies to (e.g. `linux-aarch64`); an empty list applies to all."),
                 "label": attr.label(doc = "Label whose package path is the target toolchain root package. Mutually exclusive with `path`."),
                 "path": attr.string(doc = "Absolute target LLVM root. Requires an absolute execution root. Mutually exclusive with `label`."),
+            },
+        ),
+        "libc_overlay": tag_class(
+            doc = "Link an LLVM libc overlay archive before the system math and C libraries.",
+            attrs = {
+                "name": attr.string(default = "llvm_toolchain"),
+                "targets": attr.string_list(mandatory = True, allow_empty = False, doc = "Explicit Linux targets for this archive (linux-x86_64 or linux-aarch64)."),
+                "label": attr.label(mandatory = True, doc = "Single file containing the target's libllvmlibc.a."),
             },
         ),
         "sysroot": tag_class(

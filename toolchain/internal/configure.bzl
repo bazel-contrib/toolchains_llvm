@@ -153,6 +153,11 @@ def llvm_config_impl(rctx):
     _check_os_arch_keys(rctx.attr.extra_exec_compatible_with)
     _check_os_arch_keys(rctx.attr.extra_target_compatible_with)
     _check_os_arch_keys(rctx.attr.stdlib)
+    for target in rctx.attr.libc_overlay:
+        if target not in ["linux-x86_64", "linux-aarch64"]:
+            fail("libc_overlay requires linux-x86_64 or linux-aarch64, got '{}'".format(target))
+        if _dict_value(rctx.attr.stdlib, target) == "none":
+            fail("libc_overlay needs a system libc and cannot be used with stdlib = 'none' for " + target)
     _check_os_arch_keys(rctx.attr.linker)
     _check_os_arch_keys(rctx.attr.linker_versions)
     _check_os_arch_keys(rctx.attr.target_system_name)
@@ -352,6 +357,7 @@ def llvm_config_impl(rctx):
         target_settings_dict = rctx.attr.target_settings,
         additional_include_dirs_dict = rctx.attr.cxx_builtin_include_directories,
         stdlib_dict = rctx.attr.stdlib,
+        libc_overlay = rctx.attr.libc_overlay,
         target_system_name_dict = rctx.attr.target_system_name,
         c_standard_dict = rctx.attr.c_standard,
         cxx_standard_dict = rctx.attr.cxx_standard,
@@ -615,6 +621,7 @@ def _cc_toolchain_str(
     else:
         sysroot_label_str = ""
 
+    libc_overlay = toolchain_info.libc_overlay.get(target_pair)
     _extra_compiler_label = (
         toolchain_info.extra_compiler_files_dict.get(target_pair) or
         toolchain_info.extra_compiler_files_dict.get("") or
@@ -793,6 +800,7 @@ cc_toolchain_config(
     compiler_configuration = {{
       "sysroot_path": "{sysroot_path}",
       "stdlib": "{stdlib}",
+      "libc_overlay": {libc_overlay},
       "multiarch": "{multiarch_override}",
       "cxx_include_layout": "{cxx_include_layout}",
       "libstdcxx_include_dirs": {libstdcxx_include_dirs},
@@ -863,6 +871,7 @@ filegroup(
     srcs = [
         ":sysroot-components-{suffix}",
         {extra_linker_files}
+        {libc_overlay_input}
     ],
 )
 
@@ -905,6 +914,7 @@ filegroup(
         "{target_toolchain_root}:{lib_label}",
         {linker_file}
         {extra_linker_files}
+        {libc_overlay_input}
     ],
 )
 
@@ -1074,6 +1084,8 @@ config_setting(
         sysroot_label_str = sysroot_label_str,
         sysroot_path = sysroot_path,
         stdlib = stdlib,
+        libc_overlay = repr(libc_overlay),
+        libc_overlay_input = repr(libc_overlay) + "," if libc_overlay else "",
         multiarch_override = toolchain_info.multiarch_dict.get(target_pair, ""),
         cxx_include_layout = toolchain_info.cxx_include_layout_dict.get(target_pair, ""),
         libstdcxx_include_dirs = _list_to_string(_dict_value(toolchain_info.libstdcxx_include_dirs_dict, target_pair)),

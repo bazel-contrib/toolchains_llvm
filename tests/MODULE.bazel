@@ -345,6 +345,74 @@ llvm.target_toolchain_root(
 )
 use_repo(llvm, "llvm_toolchain_with_system_llvm")
 
+# Assemble the system libc independently of the LLVM overlay.
+glibc_sysroot = use_repo_rule("@toolchains_llvm//toolchain:glibc.bzl", "glibc_sysroot")
+
+glibc_sysroot(
+    name = "glibc_x86_64",
+    arch = "x86_64",
+)
+
+glibc_sysroot(
+    name = "glibc_aarch64",
+    arch = "aarch64",
+)
+
+overlay = use_repo_rule("//libc_overlay:archive.bzl", "overlay")
+
+overlay(
+    name = "overlay_x64",
+    arch = "amd64",
+    sha256 = "bf37ba510525b74bd38b91e91359b234d52bcad447355159026758b49ef7aa64",
+)
+
+overlay(
+    name = "overlay_arm64",
+    arch = "arm64",
+    sha256 = "e86f3c33bb7d01a1611026e138af42b9fde1551b303cf0b7c393af1eb6c7a924",
+)
+
+llvm.toolchain(
+    name = "llvm_overlay",
+    extra_compiler_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
+    llvm_versions = LLVM_VERSIONS,
+    stdlib = {
+        "linux-x86_64": "stdc++",
+        "linux-aarch64": "stdc++",
+    },
+)
+llvm.toolchain_root(
+    name = "llvm_overlay",
+    label = "@llvm_toolchain_llvm//:BUILD",
+)
+llvm.sysroot(
+    name = "llvm_overlay",
+    label = "@glibc_x86_64//sysroot",
+    targets = ["linux-x86_64"],
+)
+llvm.sysroot(
+    name = "llvm_overlay",
+    label = "@glibc_aarch64//sysroot",
+    targets = ["linux-aarch64"],
+)
+llvm.libc_overlay(
+    name = "llvm_overlay",
+    label = "@overlay_x64//:usr/lib/llvm-19/lib/libllvmlibc.a",
+    targets = ["linux-x86_64"],
+)
+llvm.libc_overlay(
+    name = "llvm_overlay",
+    label = "@overlay_arm64//:usr/lib/llvm-19/lib/libllvmlibc.a",
+    targets = ["linux-aarch64"],
+)
+llvm.feature_override(
+    name = "llvm_overlay",
+    features = ["test_glibc_only"],
+    reset = ["libc_overlay"],
+)
+use_repo(llvm, "llvm_overlay")
+
 # Toolchain example with a sysroot.
 llvm.toolchain(
     name = "llvm_toolchain_with_sysroot",
