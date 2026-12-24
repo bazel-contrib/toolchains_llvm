@@ -44,7 +44,7 @@ def default_sysroot_path(rctx, os):
 
 # Return the sysroot path and the label to the files, if sysroot is not a system path.
 def _sysroot_path(sysroot_dict, os, arch):
-    sysroot = sysroot_dict.get(_os_arch_pair(os, arch))
+    sysroot = sysroot_dict.get(_os_arch_pair(os, arch), sysroot_dict.get(""))
     if not sysroot:
         return (None, None)
 
@@ -84,3 +84,6 @@ def sysroot_paths_dict(rctx, sysroot_dict, use_absolute_paths):
         labels_dict[target_pair] = label
 
     return paths_dict, labels_dict
+
+# Exposed for unit tests.
+testing = struct(sysroot_path = _sysroot_path)
