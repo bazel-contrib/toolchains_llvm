@@ -753,7 +753,7 @@ def _cc_toolchain_str(
         sysroot_prefix = "%sysroot%"
     if target_os == "linux":
         if add_cxx_builtin_include_dirs_before_sysroot:
-            cxx_builtin_include_directories.extend(toolchain_info.additional_include_dirs_dict.get(target_pair, []))
+            cxx_builtin_include_directories.extend(_dict_value(toolchain_info.additional_include_dirs_dict, target_pair, []))
 
             # Add GCC C++ headers from sysroot when using libstdc++.
             # These paths are needed because clang doesn't automatically add them
@@ -788,7 +788,7 @@ def _cc_toolchain_str(
         fail("Unreachable")
 
     if not add_cxx_builtin_include_dirs_before_sysroot:
-        cxx_builtin_include_directories.extend(toolchain_info.additional_include_dirs_dict.get(target_pair, []))
+        cxx_builtin_include_directories.extend(_dict_value(toolchain_info.additional_include_dirs_dict, target_pair, []))
 
     template = """
 # CC toolchain for cc-clang-{suffix}.

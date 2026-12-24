@@ -231,7 +231,8 @@ _compiler_configuration_attrs = {
         doc = ("Additional builtin include directories to be added to the default system " +
                "directories, for each target OS and arch pair you want to support " +
                "({}); ".format(_target_pairs) +
-               "see documentation for bazel's create_cc_toolchain_config_info."),
+               "an empty key supplies a default for target pairs without an explicit entry. " +
+               "See documentation for bazel's create_cc_toolchain_config_info."),
     ),
     "libc_overlay": attr.string_dict(
         doc = "LLVM libc overlay archive labels by Linux target, supplied by llvm.libc_overlay.",
