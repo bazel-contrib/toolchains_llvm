@@ -1156,16 +1156,23 @@ and execution platform. Optional linker capabilities are declared in
 `first`, `latest`, and constrained selections consider only versions that have
 an artifact for the current execution platform.
 
-[mold](https://github.com/rui314/mold) is available for Linux execution
-platforms and Linux/ELF targets. It is never selected by default or by `auto`.
-Select it like any other catalogued linker and provide a version requirement
-using the same syntax as `llvm_version`:
+[mold](https://github.com/rui314/mold) is available on Linux x86_64 and
+AArch64, and on Apple Silicon Macs starting with
+[mold 3.1.0](https://github.com/rui314/mold/releases/tag/v3.1.0). Upstream
+marks Mach-O support as beta. The macOS archive runs on arm64 and can link
+both arm64 and x86_64 Mach-O targets. Intel Macs have no prebuilt archive.
+The toolchain invokes `ld64.mold` for Darwin targets and keeps the ELF driver
+for Linux targets, including when cross-compiling from macOS.
+
+Select mold explicitly and provide a version requirement using the same
+syntax as `llvm_version`. This example uses mold only for macOS arm64 targets.
+Use `linker = {"": "mold"}` to select it for all targets.
 
 ```starlark
 llvm.toolchain(
     name = "llvm_toolchain",
-    llvm_version = "23.1.2",
-    linker = {"": "mold"},
+    llvm_version = "23.1.5",
+    linker = {"darwin-aarch64": "mold"},
     linker_version = "3.1.0",
 )
 ```
@@ -1174,13 +1181,14 @@ For per-target requirements use `linker_versions`, keyed like the `linker`
 map. Setting both `linker_version` and `linker_versions` is an error.
 `linker_version = "latest"` selects the newest mold release known to the
 catalogue. To use an already installed mold instead of downloading one, provide
-its absolute path, for example `linker = {"": "/usr/bin/mold"}`. The `auto`
-selection resolves the platform's native `ld`; it does not search for mold.
+its absolute path, for example `linker = {"": "/usr/bin/mold"}` on Linux.
+For Darwin targets, point to the installed `ld64.mold` executable. The `auto`
+selection resolves the platform's native `ld`. It does not search for mold.
 Version requirements apply only to catalogue selections. They are ignored for
 `auto`, absolute paths, and the linker included in the LLVM distribution, so a
 default `linker_version` can be combined with platform-specific overrides.
 
-For Clang fat LTO objects, use [mold 3.1.0](https://github.com/rui314/mold/releases/tag/v3.1.0)
+For Clang fat LTO objects on ELF targets, use mold 3.1.0
 or newer. Earlier versions always used the native code in those objects.
 Clang LTO with mold requires a compatible `LLVMgold.so` plugin and its runtime
 dependencies as declared linker inputs. The standalone mold download does not

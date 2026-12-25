@@ -47,12 +47,14 @@ def _select(selection, candidates, *, key = None, allow_prereleases = False):
         exclude_requirements = None if allow_prereleases else _semver.is_prerelease,
     )
 
-def _resolve(version_or_requirements, available_versions, *, allow_prereleases = False):
+def _resolve(version_or_requirements, available_versions, *, allow_prereleases = False, allow_missing = False):
     """Resolve an exact version or first/latest requirement against versions."""
     if not version_or_requirements:
         fail("ERROR: Empty version selection.")
     if not _is_selector(version_or_requirements):
         if version_or_requirements not in available_versions:
+            if allow_missing:
+                return None
             fail("ERROR: Version '{}' is not available; supported versions: {}".format(
                 version_or_requirements,
                 ", ".join(_semver.sorted(available_versions)),
@@ -60,7 +62,7 @@ def _resolve(version_or_requirements, available_versions, *, allow_prereleases =
         return version_or_requirements
 
     selected = _select(version_or_requirements, available_versions, allow_prereleases = allow_prereleases)
-    if selected != None:
+    if selected != None or allow_missing:
         return selected
     fail("ERROR: No version matches '{}' in: {}".format(
         version_or_requirements,

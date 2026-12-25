@@ -176,6 +176,8 @@ function sanitize_option() {
     exit 86
   elif [[ ${opt} == */cc_wrapper.sh ]]; then
     printf "%s" "${toolchain_path_prefix}bin/clang"
+  elif [[ ${opt} == --ld-path=bin/linkers/* ]]; then
+    printf "%s" "--ld-path=${script_dir}/${opt#--ld-path=bin/}"
   elif [[ ${opt} == "--ld-path=ld.lld" || ${opt} == "--ld-path=ld64.lld" ]]; then
     local ld_name=${opt#--ld-path=}
     echo "--ld-path=${toolchain_path_prefix_abs}bin/${ld_name}"

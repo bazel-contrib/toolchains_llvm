@@ -118,6 +118,8 @@ for release artifacts and the [README](README.md) for configuration and requirem
 
 ### Archive updates and selection
 
+- Add mold 3.1.0 for Apple Silicon Macs. Darwin targets use the beta Mach-O
+  linker `ld64.mold`, while Linux targets continue to use the ELF linker.
 - Add checksum-pinned LLVM 23.1.6 and 23.1.7 archives for Linux ARM64/x86_64
   and Windows ARM64/x86_64, retaining both xz and zstd metadata. These updates
   do not add macOS archives; existing versions remain available.

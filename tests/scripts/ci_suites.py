@@ -58,6 +58,7 @@ def scenarios(host, group):
     if group == "linkers":
         result = versions("local-linker", "run_local_linker_tests.sh", ("9.*", "latest"))
         if host == "macos":
+            result += versions("mold-manual", "run_mold_linker_tests.sh", ("8.*", "9.*"), "mold_manual")
             result += [script("packaged-sdk-compatibility", "9.*", "run_native_sdk_linker_test.sh")]
             result += versions("thin-lto", "run_darwin_thin_lto_tests.sh", ("8.*", "9.*", "latest"))
             result += [script("unsupported-msan", "9.0.0", "run_unsupported_msan_test.sh")]
