@@ -87,6 +87,10 @@ def resolve_linker_distribution(catalogue, linker, version_selection, platform, 
     versions = catalogue.get(linker)
     if not versions:
         fail("unknown linker '{}'; known linkers: {}".format(linker, ", ".join(sorted(catalogue.keys()))))
+    if allow_missing:
+        # Skip cross-only selections only if they are valid somewhere in the
+        # catalogue. Unknown versions must still report a configuration error.
+        version_selectors.resolve(version_selection, versions.keys(), allow_prereleases = allow_prereleases)
     available_versions = [
         version
         for version, platforms in versions.items()

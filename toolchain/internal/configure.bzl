@@ -582,7 +582,7 @@ def _linker_descriptor(rctx, selection, version, linker_paths, exec_os, target_o
 
         # mold dispatches on argv[0]. One execution platform can link both
         # Mach-O and ELF, so choose the executable name by target OS.
-        if selection == "mold" and target_os == "darwin":
+        if reference.partition("@")[0] == "mold" and target_os == "darwin":
             path = "bin/linkers/darwin/{}/ld64.mold".format(linker_info.name)
         else:
             path = "bin/linkers/{}".format(linker_info.name)
