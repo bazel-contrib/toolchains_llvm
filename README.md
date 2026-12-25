@@ -1277,6 +1277,8 @@ Bazel shares linker inputs within each toolchain configuration. Enabling
 the test linker makes its executable a declared input for that configuration.
 Configuring LLVMgold and enabling fat objects also adds the release linker
 and plugin to the inputs. Only matching link actions invoke those tools.
+With a custom catalogue, Bazel uses ordinary archives unless all selected
+linkers advertise `start_end_lib`.
 
 ### C++ named modules
 
@@ -1371,11 +1373,17 @@ bazel build -c opt --features=fat_lto_objects //:app
 | `features = ["fat_lto_link"]` | With `fat_lto_objects` enabled, use full LTO on this final link. The default release linker is the bundled LLD.     |
 
 The bundled LLD in minimal hermetic-LLVM supports this workflow directly.
-Unmarked targets keep their configured linker. Bazel's `is_cc_test` guard
-keeps tests native even if they inherit the release marker. A `testonly` helper binary is still
-a binary, so mark releases individually or opt helpers out with
-`features = ["-fat_lto_link"]`. The marker alone has no effect. Bazel's
-`thin_lto` takes precedence over these features.
+Unmarked targets keep their configured linker. Both the `cc_test` executable
+and the helper library built by `dynamic_link_test_srcs` link natively even
+if they inherit the release marker. A `testonly` helper binary is still a
+binary, so mark releases individually or opt helpers out with
+`features = ["-fat_lto_link"]`.
+
+The marker alone has no effect. Set `features = ["-fat_lto_objects"]` on a
+test or test-only library to skip bitcode generation for its own sources.
+Its dependencies still use their usual settings. Bazel's `thin_lto` takes
+precedence. The `asan`, `msan` and `tsan` features suppress FatLTO to avoid
+[duplicate instrumentation](https://github.com/llvm/llvm-project/issues/159629).
 
 Keep compilation options, platforms and configurations consistent so Bazel
 can reuse library objects. PIC and non-PIC objects remain separate. A final

@@ -17,13 +17,52 @@
 load("@rules_cc//cc/toolchains:args.bzl", "cc_args")
 load("@rules_cc//cc/toolchains:feature.bzl", "cc_feature")
 load("@rules_cc//cc/toolchains:feature_constraint.bzl", "cc_feature_constraint")
+load("@rules_cc//cc/toolchains/impl:documented_api.bzl", "cc_external_feature")
 
 _COMPILE_FLAGS = ["-flto=full", "-ffat-lto-objects"]
+
+# dynamic_link_test_srcs also links a nodeps shared library without setting
+# is_cc_test. Only final executables and full shared library links opt in.
 _FINAL_LINKS = [
     "@rules_cc//cc/toolchains/actions:cpp_link_executable",
     "@rules_cc//cc/toolchains/actions:cpp_link_dynamic_library",
-    "@rules_cc//cc/toolchains/actions:cpp_link_nodeps_dynamic_library",
 ]
+
+_LinkerInfo = provider(
+    "Capabilities declared by the selected linker distribution.",
+    fields = ["supports_start_end_lib"],
+)
+
+def _catalogued_linker_impl(ctx):
+    return [
+        DefaultInfo(files = depset([ctx.file.src])),
+        _LinkerInfo(supports_start_end_lib = "start_end_lib" in ctx.attr.linker_features),
+    ]
+
+catalogued_linker = rule(
+    implementation = _catalogued_linker_impl,
+    attrs = {
+        "src": attr.label(allow_single_file = True, mandatory = True),
+        "linker_features": attr.string_list(),
+    },
+)
+
+def _optional_linker_files_impl(ctx):
+    # Bazel decides whether to pass archives or object groups for the whole
+    # configuration. Every selected linker must support the latter.
+    supported = all([linker[_LinkerInfo].supports_start_end_lib for linker in ctx.attr.linkers])
+    return [
+        DefaultInfo(files = depset(ctx.files.linkers + ctx.files.plugins)),
+        config_common.FeatureFlagInfo(value = "enabled" if supported else "disabled"),
+    ]
+
+_optional_linker_files = rule(
+    implementation = _optional_linker_files_impl,
+    attrs = {
+        "linkers": attr.label_list(providers = [_LinkerInfo]),
+        "plugins": attr.label_list(allow_files = True),
+    },
+)
 
 def _requested(setting, labels):
     return select({
@@ -48,6 +87,19 @@ def _test_link_mold(name, mold, without_thin_lto):
     return _requested("test_link_mold", [":" + name + "_test_link_mold"])
 
 def _fat_lto(name, lld, mold, llvmgold, without_thin_lto):
+    # Avoid running sanitizer instrumentation twice (llvm/llvm-project#159629).
+    # Check action features so this also covers rule-local sanitizer requests.
+    sanitizers = [":" + name + "_msan"]
+    for feature in ["asan", "tsan"]:
+        label = name + "_fat_lto_" + feature
+        cc_external_feature(name = label, feature_name = feature, overridable = False)
+        sanitizers.append(":" + label)
+    cc_feature_constraint(
+        name = name + "_allow_fat_lto",
+        all_of = without_thin_lto,
+        none_of = sanitizers,
+    )
+    allow_fat_lto = [":" + name + "_allow_fat_lto"]
     cc_args(
         name = name + "_fat_compile_args",
         actions = [
@@ -55,7 +107,7 @@ def _fat_lto(name, lld, mold, llvmgold, without_thin_lto):
             "@rules_cc//cc/toolchains/actions:cpp_compile",
         ],
         args = _COMPILE_FLAGS,
-        requires_any_of = without_thin_lto,
+        requires_any_of = allow_fat_lto,
     )
     cc_feature(
         name = name + "_fat_objects",
@@ -86,7 +138,7 @@ def _fat_lto(name, lld, mold, llvmgold, without_thin_lto):
         actions = _FINAL_LINKS,
         args = release_args,
         format = substitutions,
-        requires_any_of = without_thin_lto,
+        requires_any_of = allow_fat_lto,
         requires_false = "@rules_cc//cc/toolchains/variables:is_cc_test",
     )
     cc_feature(
@@ -107,15 +159,21 @@ def link_features(name, *, test_mold, release_mold, llvmgold, lld, llvm_major):
     )
     without_thin_lto = [":" + name + "_without_thin_lto"]
     features = []
-    inputs = []
+    linkers = []
+    plugins = []
     if test_mold:
         features = features + _test_link_mold(name, test_mold, without_thin_lto)
-        inputs = inputs + _requested("test_link_mold", [test_mold])
+        linkers = linkers + _requested("test_link_mold", [test_mold])
 
     if llvm_major >= 18:
         features = features + _fat_lto(name, lld, release_mold, llvmgold, without_thin_lto)
         if llvmgold:
-            inputs = inputs + _requested("fat_lto_objects", [release_mold, llvmgold])
+            linkers = linkers + _requested("fat_lto_objects", [release_mold])
+            plugins = _requested("fat_lto_objects", [llvmgold])
 
-    native.filegroup(name = name + "_optional_linker_files", srcs = inputs)
+    _optional_linker_files(name = name + "_optional_linker_files", linkers = linkers, plugins = plugins)
+    native.config_setting(
+        name = name + "_supports_start_end_lib",
+        flag_values = {":" + name + "_optional_linker_files": "enabled"},
+    )
     return features

@@ -2,6 +2,7 @@ module(name = "fat_lto_tests")
 
 bazel_dep(name = "toolchains_llvm", version = "0.0.0")
 local_path_override(module_name = "toolchains_llvm", path = "../..")
+bazel_dep(name = "bazel_skylib", version = "1.8.2")
 bazel_dep(name = "rules_cc", version = "0.2.31")
 
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")

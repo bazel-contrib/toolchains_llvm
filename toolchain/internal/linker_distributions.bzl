@@ -179,7 +179,12 @@ package(default_visibility = ["//visibility:public"])
 exports_files(["linkers.json"])
 """
     if len(manifest) == 1:
-        build += 'filegroup(name = "linker", srcs = [{}])\n'.format(repr(manifest.values()[0]["path"]))
+        [entry] = manifest.values()
+        build = 'load("{}", "catalogued_linker")\n'.format(Label("//toolchain/internal:link_features.bzl")) + build
+        build += 'catalogued_linker(name = "linker", src = {}, linker_features = {})\n'.format(
+            repr(entry["path"]),
+            repr(entry["linker_features"]),
+        )
     rctx.file("BUILD.bazel", build)
 
 linker_distributions_repository = repository_rule(

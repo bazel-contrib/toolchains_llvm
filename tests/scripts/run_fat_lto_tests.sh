@@ -31,8 +31,9 @@ bazel_test=(
 
 # Keep symbols so we can distinguish cross-file inlining from native linking.
 run_targets() {
-  "${bazel_test[@]}" "$@" //:guarded //:plain //:release //:shared
+  "${bazel_test[@]}" "$@" //:guarded //:plain //:marker_only //:release //:shared
   "${bin}/plain"
+  "${bin}/marker_only"
   "${bin}/release"
   python3 - "${bin}/libshared.so" <<'PY'
 import ctypes
@@ -67,6 +68,7 @@ check_selective_links() {
   done
   check_symbol guarded present
   check_symbol plain present
+  check_symbol marker_only present
   for binary in release libshared.so; do
     check_symbol "${binary}" absent
     check_linker "${binary}" "${release_linker}"
@@ -83,8 +85,11 @@ fi
 
 # An unusable mold pin must not fetch or affect LLD-only builds.
 old_mold=--repo_env=TEST_MOLD_VERSION=3.0.0
-run_targets --features=fat_lto_objects "${old_mold}"
+run_targets --features=fat_lto_objects "${old_mold}" --nostart_end_lib //:native_actions
 check_selective_links 'Linker: LLD'
+for archive in common program; do
+  readelf -SW "${bin}/lib${archive}.a" | grep -F .llvm.lto
+done
 check_linker guarded 'Linker: LLD'
 
 features=(--features=fat_lto_objects --features=test_link_mold)
@@ -117,6 +122,6 @@ check_symbol guarded present
 run_targets --features=fat_lto_objects --extra_toolchains=@gold//:all "${old_mold}"
 check_selective_links 'mold 3.'
 
-run_targets "${features[@]}" --extra_toolchains=@gold//:all
+run_targets "${features[@]}" --extra_toolchains=@gold//:all //:native_actions
 check_selective_links 'mold 3.'
 check_linker guarded 'mold 3.'

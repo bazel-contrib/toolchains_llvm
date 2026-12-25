@@ -1158,6 +1158,11 @@ def cc_toolchain_config(
             lld = paths.join(toolchain_path_prefix, "bin/ld.lld"),
             llvm_major = major_llvm_version,
         )
+        if supports_start_end_lib:
+            supports_start_end_lib = select({
+                ":" + name + "_supports_start_end_lib": True,
+                "//conditions:default": False,
+            })
     else:
         native.filegroup(name = name + "_optional_linker_files", srcs = [])
 
@@ -1206,7 +1211,7 @@ def cc_toolchain_config(
         coverage_compile_flags = coverage_compile_flags,
         coverage_link_flags = coverage_link_flags,
         # Mach-O linkers do not implement ELF's --start-lib/--end-lib protocol.
-        supports_start_end_lib = supports_start_end_lib and target_os != "darwin",
+        supports_start_end_lib = False if target_os == "darwin" else supports_start_end_lib,
         builtin_sysroot = sysroot_path,
         extra_enabled_features = nomsan_feature_labels + [":" + name + "_module_map_home_cwd"] + cpp_modules_enabled_features + extra_enabled_features + sanitizer_runtime_features + darwin_thin_lto_features + darwin_legacy_features,
         extra_known_features = msan_feature_labels + extra_known_features,

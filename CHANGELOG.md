@@ -14,7 +14,7 @@ for release artifacts and the [README](README.md) for configuration and requirem
 - Share native code and LLVM bitcode in C and C++ objects with
   `--features=fat_lto_objects`. Mark release binaries and shared libraries
   with `features = ["fat_lto_link"]` for full LTO using bundled LLD by default.
-  Bazel's ThinLTO pipeline takes precedence.
+  Bazel's ThinLTO pipeline and the ASan, MSan and TSan features take precedence.
 
 ### Optional Linux linkers
 
