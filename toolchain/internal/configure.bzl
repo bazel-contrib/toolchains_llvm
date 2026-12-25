@@ -1168,15 +1168,8 @@ def _convenience_targets_str(rctx, use_absolute_paths, llvm_dist_rel_path, llvm_
     tools = _aliased_tools + [name for name in _optional_aliased_tools if llvm_bin.get_child(name).exists]
     if use_absolute_paths:
         llvm_dist_label_prefix = ":"
-        filenames = []
         for libname in _aliased_libs:
             filename = "lib/{}.{}".format(libname, exec_dl_ext)
-            filenames.append(filename)
-        for toolname in tools:
-            filename = "bin/{}".format(toolname)
-            filenames.append(filename)
-
-        for filename in filenames:
             rctx.symlink(paths.join(llvm_dist_rel_path, filename), filename)
 
     lib_target_strs = []
@@ -1190,12 +1183,19 @@ cc_import(
 
     tool_target_strs = []
     for name in tools:
+        src = "bin/" + name
+        if use_absolute_paths:
+            # internal-use-tools can stage the whole bin/ directory for every
+            # compile and link. Keep optional tools out of those inputs.
+            if name in _optional_aliased_tools:
+                src = "optional-tools/" + name
+            rctx.symlink(llvm_bin.get_child(name), src)
         template = """
 native_binary(
     name = "{name}",
     out = "{name}",
-    src = "{{llvm_dist_label_prefix}}bin/{name}",
-)""".format(name = name)
+    src = "{{llvm_dist_label_prefix}}{src}",
+)""".format(name = name, src = src)
         tool_target_strs.append(template)
 
     return "\n".join(lib_target_strs + tool_target_strs).format(
