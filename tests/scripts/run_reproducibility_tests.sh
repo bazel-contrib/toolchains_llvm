@@ -23,7 +23,11 @@ source "${scripts_dir}/bazel.sh"
 cd "${scripts_dir}/../hermetic_llvm"
 
 work="$(mktemp -d "${TEST_BAZEL_OUTPUT_ROOT:-${TMPDIR:-/tmp}}/llvm-repro.XXXXXXXX")"
-trap 'rm -rf "${work}"' EXIT
+# In CI, run_ci.py owns the output tree and waits for all descendants
+# before removing it. Only standalone runs need their own cleanup.
+if [[ -z ${TEST_BAZEL_OUTPUT_ROOT:-} ]]; then
+  trap 'rm -rf "${work}"' EXIT
+fi
 
 for attempt in first second; do
   # Only downloads may be reused. Separate output bases and disabled action
