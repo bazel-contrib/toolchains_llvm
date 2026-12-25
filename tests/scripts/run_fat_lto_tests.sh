@@ -92,7 +92,7 @@ if "${bazel_test[@]}" "${features[@]}" "${old_mold}" //:guarded >"${scratch}/old
   echo >&2 "Unexpectedly accepted a mold version without FatLTO support"
   exit 1
 fi
-grep -F 'mold 3.0.0 is too old for FatLTO' "${scratch}/old.log"
+grep -F 'mold 3.0.0 is too old' "${scratch}/old.log"
 
 # Native test links are independently selectable without compiling bitcode.
 "${bazel_test[@]}" --features=test_link_mold //:guarded
@@ -108,7 +108,13 @@ check_linker plain 'Linker: LLD'
 "${bazel_test[@]}" "${features[@]}" --features=thin_lto //:guarded //:release
 check_linker guarded 'Linker: LLD'
 
-run_targets --features=fat_lto_objects --extra_toolchains=@gold//:all
+# The release plugin and test linker have independent catalogue pins.
+"${bazel_test[@]}" --extra_toolchains=@gold//:all --features=test_link_mold \
+  --repo_env=RELEASE_MOLD_VERSION=3.0.0 //:guarded
+check_linker guarded 'mold 3.'
+check_symbol guarded present
+
+run_targets --features=fat_lto_objects --extra_toolchains=@gold//:all "${old_mold}"
 check_selective_links 'mold 3.'
 
 run_targets "${features[@]}" --extra_toolchains=@gold//:all

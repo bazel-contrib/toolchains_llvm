@@ -8,9 +8,9 @@ llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 llvm.toolchain(
     name = "tc",
     extra_llvm_distribution_files = ["@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc"],
-    fat_lto_mold_version = "getenv(TEST_MOLD_VERSION,3.1.0)",
     llvm_version = "23.1.6.2",
     stdlib = {"": "stdc++"},
+    test_mold_version = "getenv(TEST_MOLD_VERSION,3.1.0)",
     use_builtin_llvm_distributions = False,
 )
 use_repo(llvm, "tc", "tc_llvm")
@@ -27,8 +27,10 @@ new_local_repository(
 llvm.toolchain(
     name = "gold",
     fat_lto_llvmgold = "@llvmgold//:LLVMgold.so",
+    fat_lto_mold_version = "getenv(RELEASE_MOLD_VERSION,3.1.0)",
     llvm_version = "19.1.1",
     stdlib = {"": "stdc++"},
+    test_mold_version = "getenv(TEST_MOLD_VERSION,3.1.0)",
 )
 llvm.toolchain_root(name = "gold", path = "/usr/lib/llvm-19")
 llvm.target_toolchain_root(name = "gold", path = "/usr/lib/llvm-19")

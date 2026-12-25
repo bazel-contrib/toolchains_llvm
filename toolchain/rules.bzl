@@ -123,14 +123,18 @@ def _llvm_toolchain(name, **kwargs):
         use_builtin_catalogue = kwargs.get("use_builtin_linker_distributions", True),
     )
 
-    # Referenced lazily by the Linux toolchain's feature-selected linker inputs.
-    # An ordinary build or a FatLTO build with LLD needs no mold download.
-    linker_distributions_repository(
-        name = name + "_fat_lto_mold",
-        linkers = {"": "mold@" + (kwargs.get("fat_lto_mold_version") or "3.1.0")},
-        minimum_version = "3.1.0",
-        **linker_settings
-    )
+    # Resolve test and release pins independently, only when their respective
+    # linker inputs are requested. LLD-only builds need neither repository.
+    mold_roles = ["test_mold"]
+    if kwargs.get("fat_lto_llvmgold"):
+        mold_roles.append("fat_lto_mold")
+    for role in mold_roles:
+        linker_distributions_repository(
+            name = name + "_" + role,
+            linkers = {"": "mold@" + (kwargs.get(role + "_version") or "3.1.0")},
+            minimum_version = "3.1.0",
+            **linker_settings
+        )
     if catalogued_linkers:
         linker_distributions_repository(
             name = name + "_linkers",

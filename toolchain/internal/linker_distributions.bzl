@@ -151,7 +151,7 @@ def _linker_distributions_repository_impl(rctx):
             continue
         version, distribution = resolved
         if rctx.attr.minimum_version and _semver.lt(version, rctx.attr.minimum_version):
-            fail("{} {} is too old for FatLTO, need {} or newer".format(linker, version, rctx.attr.minimum_version))
+            fail("{} {} is too old, need {} or newer".format(linker, version, rctx.attr.minimum_version))
 
         extraction_dir = "_extract/{}".format(index)
         rctx.download_and_extract(

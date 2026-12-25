@@ -522,8 +522,11 @@ llvm_config_attrs.update({
     "feature_condition": attr.label(doc = "Internal configuration predicate for a feature-conditioned toolchain variant."),
     "feature_variants": attr.label_list(doc = "Internal registration manifests for feature-conditioned toolchain variants."),
     "feature_base_llvm": attr.label(doc = "Internal shared LLVM archive for a feature variant."),
+    "test_mold_version": attr.string(
+        doc = "Catalogue version or selector for test_link_mold. Defaults to mold 3.1.0.",
+    ),
     "fat_lto_mold_version": attr.string(
-        doc = "Catalogue version or selector for test_link_mold and LLVMgold release links. Defaults to mold 3.1.0.",
+        doc = "Catalogue version or selector for release links with fat_lto_llvmgold. Defaults to mold 3.1.0.",
     ),
     "fat_lto_llvmgold": attr.label(
         allow_single_file = True,

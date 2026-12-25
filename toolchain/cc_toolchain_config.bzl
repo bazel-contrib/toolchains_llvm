@@ -31,7 +31,7 @@ load(
     _check_os_arch_keys = "check_os_arch_keys",
     _os_arch_pair = "os_arch_pair",
 )
-load("//toolchain/internal:fat_lto.bzl", "fat_lto_features")
+load("//toolchain/internal:link_features.bzl", "link_features")
 load("//toolchain/internal:target_triples.bzl", "select_target_stdlib", "target_libc_from_triple")
 
 CPP_MODULE_ACTIONS = [
@@ -116,6 +116,7 @@ def cc_toolchain_config(
         llvm_version,
         linker_path = "",
         linker_supports_start_end_lib = True,
+        test_mold = None,
         fat_lto_mold = None,
         fat_lto_llvmgold = None):
     exec_os_arch_key = _os_arch_pair(exec_os, exec_arch)
@@ -1148,15 +1149,17 @@ def cc_toolchain_config(
         )
         extra_enabled_features = extra_enabled_features + [":" + name + "_libc_overlay"]
 
-    if fat_lto_mold:
-        extra_known_features = extra_known_features + fat_lto_features(
+    if target_os == "linux":
+        extra_known_features = extra_known_features + link_features(
             name,
-            mold = fat_lto_mold,
+            test_mold = test_mold,
+            release_mold = fat_lto_mold,
             llvmgold = fat_lto_llvmgold,
             lld = paths.join(toolchain_path_prefix, "bin/ld.lld"),
-            linux = target_os == "linux",
             llvm_major = major_llvm_version,
         )
+    else:
+        native.filegroup(name = name + "_optional_linker_files", srcs = [])
 
     # rules_cc >= 0.2.30's Unix helper has only ELF/Linux defaults. Preserve
     # Darwin's archive flags, dylib names/install names, rpaths and sanitizer

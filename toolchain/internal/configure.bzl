@@ -848,6 +848,7 @@ cc_toolchain_config(
     llvm_version = "{llvm_version}",
     linker_path = {linker_path},
     linker_supports_start_end_lib = {linker_supports_start_end_lib},
+    test_mold = {test_mold},
     fat_lto_mold = {fat_lto_mold},
     fat_lto_llvmgold = {fat_lto_llvmgold},
 )
@@ -880,7 +881,7 @@ filegroup(
 filegroup(
     name = "linker-components-{suffix}",
     srcs = [
-        ":local-{suffix}_fat_lto_linker_files",
+        ":local-{suffix}_optional_linker_files",
         ":sysroot-components-{suffix}",
         {linker_file}
         {extra_linker_files}
@@ -920,7 +921,7 @@ filegroup(
 filegroup(
     name = "linker-components-{suffix}",
     srcs = [
-        ":local-{suffix}_fat_lto_linker_files",
+        ":local-{suffix}_optional_linker_files",
         ":sysroot-components-{suffix}",
         "{toolchain_root}:clang",
         "{toolchain_root}:ld",
@@ -1142,7 +1143,8 @@ config_setting(
         extra_compiler_files = ("\"%s\"," % _extra_compiler_label) if _extra_compiler_label else "",
         llvm_version = llvm_version,
         linker_path = repr(linker.path),
-        fat_lto_mold = repr("@@{}_fat_lto_mold//:linker".format(rctx.attr.name)),
+        test_mold = repr("@@{}_test_mold//:linker".format(rctx.attr.name)),
+        fat_lto_mold = repr("@@{}_fat_lto_mold//:linker".format(rctx.attr.name)) if rctx.attr.fat_lto_llvmgold else "None",
         fat_lto_llvmgold = repr(str(rctx.attr.fat_lto_llvmgold)) if rctx.attr.fat_lto_llvmgold else "None",
         linker_supports_start_end_lib = linker.supports_start_end_lib,
         # With Merkle-tree directory inputs, internal-use-tools already owns

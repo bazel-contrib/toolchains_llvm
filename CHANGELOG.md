@@ -13,10 +13,15 @@ for release artifacts and the [README](README.md) for configuration and requirem
 
 - Share native code and LLVM bitcode in C and C++ objects with
   `--features=fat_lto_objects`. Mark release binaries and shared libraries
-  with `features = ["fat_lto_link"]` for full LTO using bundled LLD or mold
-  with a supplied `fat_lto_llvmgold` plugin.
+  with `features = ["fat_lto_link"]` for full LTO using bundled LLD by default.
+  Bazel's ThinLTO pipeline takes precedence.
+
+### Optional Linux linkers
+
 - Use `--features=test_link_mold` to link `cc_test` executables natively with
-  catalogued mold. Bazel's ThinLTO pipeline takes precedence.
+  catalogued mold. Set `test_mold_version` to choose the test linker version.
+- Supply `fat_lto_llvmgold` to use mold for marked release links. Its
+  `fat_lto_mold_version` setting is independent of the test linker.
 
 ### Bzlmod-only installation
 
