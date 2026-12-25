@@ -68,10 +68,8 @@ common_attrs = {
     ),
     "extra_llvm_distributions": attr.string_dict(
         mandatory = False,
-        doc = ("A dictionary that maps distributions to their SHA256 values. " +
-               "It allows for simple additon of llvm distributiosn using the " +
-               "'utils/lvm_checksums.sh' tool. This also allows to use the " +
-               "distributions lists of future toolchain versions."),
+        doc = ("Map additional distribution names or URLs to their SHA-256 values. " +
+               "Use utils/extra_distributions.sh -v <version> for official LLVM releases."),
     ),
     "extra_llvm_distribution_files": attr.label_list(
         allow_files = [".json", ".jsonc"],
