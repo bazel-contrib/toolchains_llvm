@@ -24,7 +24,8 @@ def _probe_impl(ctx):
         ctx = ctx,
         cc_toolchain = toolchain,
         requested_features = ctx.features,
-        unsupported_features = ctx.disabled_features,
+        # This probe has no module map or module_name for layering_check.
+        unsupported_features = ctx.disabled_features + ["layering_check"],
     )
     variables = cc_common.create_compile_variables(
         feature_configuration = features,
