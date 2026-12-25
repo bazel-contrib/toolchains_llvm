@@ -28,10 +28,12 @@ trap 'rm -rf "${work}"' EXIT
 for attempt in first second; do
   # Only downloads may be reused. Separate output bases and disabled action
   # caches force a fresh compilation, archive and link on each pass.
+  # Request the libraries explicitly. With --start-lib, Linux can link
+  # stdlib_test directly from objects without creating either archive.
   "${bazel}" --output_base="${work}/${attempt}" --bazelrc=/dev/null test \
     "${common_test_args[@]}" --lockfile_mode=off \
     --repo_env=LLVM_VERSION=23.1.6.2 --disk_cache= --remote_cache= \
-    --symlink_prefix="${work}/${attempt}-" //:stdlib_test
+    --symlink_prefix="${work}/${attempt}-" //:c_part //:cpp_part //:stdlib_test
 done
 
 for artifact in libc_part.a libcpp_part.a stdlib_test; do
