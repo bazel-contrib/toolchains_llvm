@@ -219,7 +219,7 @@ llvm.toolchain(
     extra_linker_files = "@llvm_toolchain_llvm//:runtime_shared_libraries",
     cxx_standard = {"": "c++17"},
     llvm_versions = LLVM_VERSIONS,
-    linker = {"linux-x86_64": "mold"},
+    linker = {"darwin-aarch64": "mold", "linux-x86_64": "mold"},
     linker_version = "latest:>=3.1.0,<4",
 )
 use_repo(llvm, "llvm_toolchain_mold")

@@ -323,20 +323,10 @@ def llvm_config_impl(rctx):
         manifest_path = rctx.path(rctx.attr.linker_repository)
         for reference, entry in json.decode(rctx.read(manifest_path)).items():
             source = entry["path"]
-            destination = "bin/linkers/{}".format(source.split("/")[-1])
-
-            # Do not symlink across external repositories. Bazel's repository
-            # contents cache may relocate this repository independently and
-            # leave such a symlink pointing at its staging directory.
-            rctx.file(
-                destination,
-                rctx.read("{}/{}".format(manifest_path.dirname, source)),
-                executable = True,
-                legacy_utf8 = False,
-            )
             linker_paths[reference] = struct(
                 features = entry.get("linker_features", []),
-                path = destination,
+                name = source.split("/")[-1],
+                source = manifest_path.dirname.get_child(source),
             )
 
     sysroot_paths_dict, sysroot_labels_dict = _sysroot_paths_dict(
@@ -589,9 +579,21 @@ def _linker_descriptor(rctx, selection, version, linker_paths, exec_os, target_o
             if exec_os != target_os:
                 return None
             fail("catalogued linker '{}' was not materialized".format(reference))
+
+        # mold dispatches on argv[0]. One execution platform can link both
+        # Mach-O and ELF, so choose the executable name by target OS.
+        if selection == "mold" and target_os == "darwin":
+            path = "bin/linkers/darwin/{}/ld64.mold".format(linker_info.name)
+        else:
+            path = "bin/linkers/{}".format(linker_info.name)
+
+        # Keep a single copy for targets sharing a driver. Symlinks across
+        # repositories break when Bazel relocates its repository contents cache.
+        if not rctx.path(path).exists:
+            rctx.file(path, rctx.read(linker_info.source), executable = True, legacy_utf8 = False)
         return struct(
-            file = linker_info.path,
-            path = linker_info.path,
+            file = path,
+            path = path,
             supports_start_end_lib = "start_end_lib" in linker_info.features,
         )
 
@@ -877,6 +879,7 @@ filegroup(
     name = "linker-components-{suffix}",
     srcs = [
         ":sysroot-components-{suffix}",
+        {linker_file}
         {extra_linker_files}
         {libc_overlay_input}
     ],

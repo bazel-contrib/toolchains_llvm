@@ -36,6 +36,15 @@
         "strip_prefix": "mold-3.1.0-x86_64-linux",
         "binary": "bin/mold",
         "linker_features": ["start_end_lib"]
+      },
+      "darwin-aarch64": {
+        "urls": [
+          "https://github.com/rui314/mold/releases/download/v3.1.0/mold-3.1.0-arm64-macos.tar.gz"
+        ],
+        "sha256": "32602187f7f472116b528c996ff0f2b6ec86c0f63f2fc0aeb166e5006ac4ba30",
+        "strip_prefix": "mold-3.1.0-arm64-macos",
+        "binary": "bin/mold",
+        "linker_features": ["start_end_lib"]
       }
     },
     "3.0.0": {

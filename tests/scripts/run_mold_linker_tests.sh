@@ -17,11 +17,6 @@ set -euo pipefail
 
 system_name="$(uname -s)"
 machine="$(uname -m)"
-if [[ ${system_name}-${machine} != "Linux-x86_64" ]]; then
-  echo "The mold integration fixture requires Linux-x86_64" >&2
-  exit 1
-fi
-
 scripts_dir="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
 source "${scripts_dir}/bazel.sh"
 "${bazel}" version
@@ -35,6 +30,20 @@ mold_module | mold_manual) ;;
   exit 1
   ;;
 esac
+if [[ ${system_name}-${machine} == "Darwin-arm64" && ${fixture} == mold_manual ]]; then
+  cd "${scripts_dir}/.."
+  # Verify the Mach-O driver actually linked the runnable C++ test.
+  log="$(mktemp)"
+  trap 'rm -f "${log}"' EXIT
+  "${bazel}" --bazelrc=/dev/null test "${common_test_args[@]}" \
+    --extra_toolchains=@llvm_toolchain_mold//:cc-toolchain-aarch64-darwin \
+    --linkopt=-Wl,-v //:stdlib_test 2>&1 | tee "${log}"
+  grep -F 'mold-macho ' "${log}"
+  exit 0
+elif [[ ${system_name}-${machine} != "Linux-x86_64" ]]; then
+  echo "Unsupported mold fixture: ${fixture} on ${system_name}-${machine}" >&2
+  exit 1
+fi
 if [[ ${fixture} == mold_manual ]]; then
   # Port the full former WORKSPACE test, not merely an empty link smoke test.
   # tests/MODULE.bazel deliberately has no mold dependency or inject_repo.

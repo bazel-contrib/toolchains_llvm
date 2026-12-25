@@ -198,6 +198,23 @@ class UpdateTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "lacks a GitHub SHA-256"):
             update.collect_mold_catalogue([release("2.42.1", "")], ["2.42.1"])
 
+    def test_optional_macos_asset_does_not_replace_linux_assets(self):
+        current = release("3.1.0")
+        current["assets"].extend([
+            {"name": "mold-3.1.0-arm64-macos.tar.gz", "digest": "sha256:" + "b" * 64, "browser_download_url": "https://example/macos"},
+            {"name": "mold-3.1.0-aarch64-linux-musl.tar.gz"},
+        ])
+        platforms = update.collect_mold_catalogue([current], ["3.1.0"])["mold"]["3.1.0"]
+        self.assertEqual(set(platforms), {"linux-aarch64", "linux-x86_64", "darwin-aarch64"})
+        self.assertEqual(platforms["darwin-aarch64"], {
+            "urls": ["https://example/macos"], "sha256": "b" * 64,
+            "strip_prefix": "mold-3.1.0-arm64-macos", "binary": "bin/mold",
+            "linker_features": ["start_end_lib"],
+        })
+        current["assets"].pop(0)
+        with self.assertRaisesRegex(RuntimeError, "lacks required Linux assets"):
+            update.collect_mold_catalogue([current], ["3.1.0"])
+
     def test_catalogue_platforms_and_determinism(self):
         catalogue = update.collect_mold_catalogue([release("2.42.1")], ["2.42.1"])
         self.assertEqual(set(catalogue["mold"]["2.42.1"]), {"linux-aarch64", "linux-x86_64"})
