@@ -78,7 +78,7 @@ jobs:
             ci-results/**/*.json
             ci-results/**/*.log
   linux_arm64:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
