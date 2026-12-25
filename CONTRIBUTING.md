@@ -1,0 +1,57 @@
+# Contributing to toolchains_llvm
+
+Start from `master`. For a bug, include the host and target OS and architecture,
+Bazel and LLVM versions, the relevant `MODULE.bazel` tags and a small failing
+command. A regression test that fails before your change helps reviewers
+verify the fix.
+
+## Choose a local check
+
+Run these commands from the repository root. Use Python 3.9 or newer for the
+script tests and CI scenarios. Use Bazel 8 or 9 for the Starlark tests.
+Bazelisk can select a version with `USE_BAZEL_VERSION`. Bazel may download
+dependencies on the first run.
+
+- For changes to repository rules, selection logic or catalogue data, run
+  `bazel test --check_direct_dependencies=off //toolchain/...`.
+- For distribution scripts, run
+  `python3 -m unittest discover -s utils -p '*_test.py'`.
+- For compiler wrappers, run
+  `python3 -m unittest discover -s tests -p '*_wrapper_test.py'`.
+- For CI or README examples, run
+  `python3 -m unittest discover -s tests/scripts -p '*_test.py'`.
+
+The root module tests the toolchain implementation. The separate
+[`tests` module](tests/MODULE.bazel) consumes the local checkout. To test an
+actual compilation, choose a scenario for your host from the
+[CI guide](docs/ci-coverage.md). List the commands without downloads first.
+
+```sh
+python3 tests/scripts/run_ci.py linux quick --list
+python3 tests/scripts/run_ci.py macos compatibility --list
+```
+
+For example, run just the wrapper tests on Linux or macOS with the matching
+command below. Replace `tool-wrappers` with another name from the list, or omit
+`--scenario tool-wrappers` to run the entire group.
+
+```sh
+python3 tests/scripts/run_ci.py linux quick --scenario tool-wrappers
+python3 tests/scripts/run_ci.py macos compatibility --scenario tool-wrappers
+```
+
+The driver prints a results directory containing logs and `results.json`.
+Compiler scenarios download Bazelisk, Bazel and toolchains and can require
+several gigabytes of disk. Check the [workflow](.github/workflows/tests.yml)
+for platform prerequisites such as Xcode on macOS or QEMU for Linux cross
+tests. Leave disposable runner setup to CI.
+
+## Submit a pull request
+
+Explain the behavior change, link the issue, and list the checks you ran and
+the platforms you could test. CI runs additional platforms and checks formatting
+with [Trunk](.trunk/trunk.yaml). Address review threads before merging.
+
+[Code owners](.github/CODEOWNERS) are the review contacts for this repository.
+The [Bazel Central Registry metadata](https://github.com/bazelbuild/bazel-central-registry/blob/main/modules/toolchains_llvm/metadata.json)
+lists maintainers for the published module.

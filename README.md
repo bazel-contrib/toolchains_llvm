@@ -85,8 +85,8 @@ toolchain.
 
 Installation uses Bzlmod; legacy WORKSPACE setup is no longer supported.
 See the [changelog](CHANGELOG.md) for feature availability,
-and [rules.bzl](toolchain/rules.bzl) for configuration attributes. To use your own
-LLVM installation or archives, see [Bring Your Own LLVM](#bring-your-own-llvm).
+and the [attribute reference](#customizations) for configuration options.
+To use your own LLVM installation or archives, see [Bring Your Own LLVM](#bring-your-own-llvm).
 
 <!-- Release notes template: .github/workflows/release_notes_template.txt -->
 
@@ -123,9 +123,20 @@ llvm.toolchain(
 
 ### Customizations
 
-We currently offer limited customizability through attributes of the
-[llvm_toolchain\_\* rules](toolchain/rules.bzl). You can send us a PR to add
-more configuration attributes.
+The [LLVM extension](toolchain/extensions/llvm.bzl) defines the tags available in
+`MODULE.bazel`. The [attribute definitions](toolchain/internal/repo.bzl) give
+the types, defaults and descriptions behind `llvm.toolchain`.
+
+- `common_attrs` covers execution platforms and archive selection.
+- `llvm_repo_attrs` adds download settings such as `llvm_mirror` and `strip_prefix`.
+- `_compiler_configuration_attrs` covers target-specific compilation and linking.
+  For example, `compile_flags = {"": ["-Wextra"]}` appends `-Wextra` to the
+  defaults for every target. `extra_compile_flags` appends more flags after
+  those. `opt_compile_flags` replaces the default list for optimized builds.
+- `llvm_config_attrs` adds linker selection and path handling. The extension
+  removes internal settings and exposes some inputs through separate tags.
+  Use `llvm.toolchain_root`, `llvm.target_toolchain_root` and `llvm.sysroot`
+  for roots, matching the `name` of the toolchain.
 
 Each toolchains_llvm release contains a snapshot of the LLVM distributions
 known when it was published. You do not have to wait for another
@@ -1051,6 +1062,52 @@ the / read-only mount. Note that this will make your builds non-hermetic.
 The toolchain is tested to work with `rules_go`, `rules_rust`, and
 `rules_foreign_cc`.
 
+### Objective-C on macOS
+
+`objc_library` requires the Apple CC toolchain. The Unix C/C++ configuration
+used here does not provide Objective-C actions. Registering it for macOS can
+cause the error "Compiling objc_library targets requires the Apple CC toolchain".
+
+For a project that uses LLVM on Linux and Objective-C on macOS, configure
+[apple_support](https://github.com/bazelbuild/apple_support#toolchain-setup)
+and set `supported_platforms = ["linux"]` on `llvm.toolchain`. Keep the
+`@llvm_toolchain//:all` registration. This leaves all native macOS C/C++ and
+Objective-C targets to the other registered toolchains. The
+[platform restriction](#restricting-configuration-to-selected-platforms)
+applies to the execution host, so it does not select different compilers by
+source language or prevent cross-compilation.
+
+### Clang configuration files
+
+To pass a [Clang configuration file](https://clang.llvm.org/docs/UsersManual.html#configuration-files)
+to sandboxed actions, declare it as an input and pass its execution-root path
+to the driver. For example, put `compile.cfg` and `link.cfg` next to your root
+`BUILD.bazel` and add `exports_files(["compile.cfg", "link.cfg"])` to that file.
+Add these settings to the Quickstart toolchain:
+
+```starlark
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "23.1.5",
+    extra_compiler_files = "//:compile.cfg",
+    extra_compile_flags = {"": ["--config=./compile.cfg"]},
+    extra_linker_files = "//:link.cfg",
+    extra_link_flags = {"": ["--config=./link.cfg"]},
+)
+```
+
+Try `-DPROJECT_CONFIG=42` in `compile.cfg` and `-Wl,-v` in `link.cfg`.
+The `./` makes Clang read an explicit path instead of searching configuration
+directories. Declare any included files too, for example with a `filegroup`.
+Ordinary config options precede command-line flags, so later flags can override
+them. This example uses source files in the main module and assumes the Clang
+driver supports `--config`.
+
+### Code coverage
+
+See [C++ code coverage with LLVM](docs/code-coverage.md) for a combined LCOV
+report and a per-test HTML report with branch counts using `llvm-cov show`.
+
 ### Accessing tools
 
 The LLVM distribution also provides several tools like `clang-format`. You can
@@ -1571,6 +1628,11 @@ The repository rename changed the checksums and `strip_prefix` values of generat
 source archives for releases before 0.10.1. Read the
 [repository rename notes](REPO_RENAME.md) for the updated values. Releases starting
 with 0.10.1 provide stable release artifacts instead.
+
+## Contributing
+
+See the [contributor guide](CONTRIBUTING.md) for local tests, CI scenarios and
+review contacts.
 
 ## Related projects and resources
 

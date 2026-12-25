@@ -66,7 +66,16 @@ def llvm_feature_override(features = [], targets = [], reset = [], **settings):
     return make_override(features = features, targets = targets, reset = reset, **settings)
 
 def llvm_toolchain(name, feature_overrides = [], **kwargs):
-    """Create a toolchain and optional complete variants selected by features."""
+    """Create a toolchain and optional complete variants selected by features.
+
+    Args:
+      name: Repository name shared by the toolchain and its associated tags.
+      feature_overrides: Ordered variants created by llvm_feature_override.
+      **kwargs: See common_attrs, llvm_repo_attrs and llvm_config_attrs in
+        toolchain/internal/repo.bzl for types, defaults and descriptions.
+        Specify exactly one of llvm_version and llvm_versions. For MODULE.bazel
+        use the tags defined in toolchain/extensions/llvm.bzl.
+    """
     if feature_overrides:
         conditions_name = name + "_feature_conditions"
         feature_conditions_repository(
