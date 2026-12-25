@@ -1,7 +1,8 @@
 # CI scenarios and runner allocation
 
-The Bzlmod-only workflow has 31 allocations, including its required gate:
-three native macOS groups, fourteen Linux groups, three extra Linux standard-
+The Bzlmod-only workflow has 32 allocations, including its required gate:
+three native macOS groups, fourteen Linux x86-64 groups, one native
+Linux ARM64 group, three extra Linux standard-
 library groups, nine Linux distribution/container cases, lint and the gate.
 Previously it had 113 allocations, including 38 macOS and 41 WORKSPACE legs.
 These are allocation counts, not measured runner-minute savings.
@@ -57,6 +58,21 @@ patch makes gnulib check the actual `posix_spawn_file_actions_addchdir` link sym
 instead of guessing availability from the macOS deployment target. This avoids
 conflicting system/replacement spawn declarations on newer SDKs; the real
 PCRE/M4 build remains part of native coverage.
+
+## Native builds and reproducibility
+
+The `linux_arm64` job checks for an AArch64 host and runs
+`python3 tests/scripts/run_ci.py linux arm64`. It builds and executes the
+C/C++ standard-library test on a native Ubuntu ARM64 runner. The pinned
+hermetic-LLVM compiler package avoids dependencies on the x86-64 compatibility
+packages installed by the other Linux jobs.
+
+Linux x86-64 and macOS also run the same scenario in the distributions group.
+Each invocation builds and executes the test in two separate Bazel output
+bases with disk and remote action caches disabled. It compares both static
+archives and the executable byte for byte on the same host. This covers the
+fixture's default build mode, including Darwin archiving. It does not compare
+different SDKs, hosts or debug configurations.
 
 ## Failure handling and resource policy
 

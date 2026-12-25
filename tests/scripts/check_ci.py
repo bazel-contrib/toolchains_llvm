@@ -24,6 +24,11 @@ def validate(workflow):
             raise ValueError("Scenario groups missing or duplicated in " + name)
         if job["strategy"].get("fail-fast", True):
             raise ValueError("Independent scenario groups must not cancel each other: " + name)
+    arm = jobs.get("linux_arm64", {})
+    if arm.get("runs-on") != "ubuntu-24.04-arm" or not any(
+        "tests/scripts/run_ci.py linux arm64" in step.get("run", "") for step in arm.get("steps", [])
+    ):
+        raise ValueError("Missing native Linux ARM64 scenario")
     tuning = [step for step in jobs["linux"].get("steps", []) if "vm.mmap_rnd_bits" in step.get("run", "")]
     if len(tuning) != 1 or tuning[0].get("if") != sanitizer_condition():
         raise ValueError("Sanitizer address-space tuning must be scoped to " + ", ".join(SANITIZER_GROUPS))

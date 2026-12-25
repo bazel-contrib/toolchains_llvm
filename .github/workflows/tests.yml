@@ -77,6 +77,22 @@ jobs:
           path: |
             ci-results/**/*.json
             ci-results/**/*.log
+  linux_arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build, run and compare native ARM64 outputs
+        run: |
+          test "$(uname -m)" = aarch64
+          python3 tests/scripts/run_ci.py linux arm64
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-arm64
+          path: |
+            ci-results/**/*.json
+            ci-results/**/*.log
   macos:
     # Three allocations; all stage-1 native scenarios remain. Linux guest
     # coverage is additive, not a replacement for Xcode/Apple-linker checks.
@@ -143,7 +159,7 @@ jobs:
       - run: tests/scripts/${{ matrix.script }}_test.sh
   required_checks_done:
     name: required_checks_done
-    needs: [lint, linux, macos, external_stdlib, container]
+    needs: [lint, linux, linux_arm64, macos, external_stdlib, container]
     if: always()
     runs-on: ubuntu-latest
     steps:

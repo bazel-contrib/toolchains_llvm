@@ -66,11 +66,14 @@ def scenarios(host, group):
             result += versions("mold-module", "run_mold_linker_tests.sh", ("8.*", "9.*", "latest"), "mold_module")
             result += versions("mold-manual", "run_mold_linker_tests.sh", ("8.*", "9.*", "latest"), "mold_manual")
         return result
+    if group == "arm64" and host == "linux":
+        return [script("reproducibility", "9.*", "run_reproducibility_tests.sh")]
     if group == "distributions":
         return [
             script("archive-xz", "9.2.0", "run_llvm_23_archive_test.sh", EXPECTED_LLVM_ARCHIVE_SUFFIX=".tar.xz"),
             script("archive-zstd", "9.3.0", "run_llvm_23_archive_test.sh", EXPECTED_LLVM_ARCHIVE_SUFFIX=".tar.zst"),
             *versions("hermetic-catalog", "run_hermetic_llvm_tests.sh"),
+            script("reproducibility", "9.*", "run_reproducibility_tests.sh"),
         ]
     if group == "external":
         return versions("external-default", "run_external_tests.sh", TEST_STDLIB="default")
