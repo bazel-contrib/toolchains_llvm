@@ -1,0 +1,13 @@
+load(":probe.bzl", "coverage_probe")
+
+coverage_probe(
+    name = "included",
+    selected = True,
+    tags = ["manual"],
+)
+
+coverage_probe(
+    name = "excluded",
+    selected = False,
+    tags = ["manual"],
+)
