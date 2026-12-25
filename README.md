@@ -361,6 +361,30 @@ See [bazel
 tutorial](https://docs.bazel.build/versions/main/tutorial/cc-toolchain-config.html)
 for how CC toolchains work in general.
 
+### Query available LLVM versions
+
+To list compiler versions for a dependency update bot, add this repository to
+`MODULE.bazel` alongside the `toolchains_llvm` dependency:
+
+```starlark
+llvm_versions = use_repo_rule("@toolchains_llvm//toolchain:versions.bzl", "llvm_versions")
+llvm_versions(name = "available_llvm")
+```
+
+Run `bazel run @available_llvm//:list` to print a JSON array of version strings
+in ascending version order. Bazel targets can also read
+`@available_llvm//:versions.json`. This query uses the pinned catalogue and
+does not download a compiler.
+
+The list follows automatic archive selection for the execution host and Bazel
+version. It includes one entry per unambiguous compiler release, omitting
+package revisions and, by default, prereleases. It can be empty. To match a
+custom selection, pass the same `exec_os`, `exec_arch`,
+`use_builtin_llvm_distributions`, `extra_llvm_distribution_files`,
+`extra_llvm_distributions` and `llvm_version_allow_prereleases` settings as
+your toolchain. Explicit URLs, local installations and target runtime
+requirements are outside this catalogue query.
+
 ### Requirements
 
 Expression-based selectors and the independent prerelease controls below are
