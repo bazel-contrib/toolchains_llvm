@@ -563,10 +563,23 @@ sysroot(
 )
 
 # arm64 sysroot used to exercise cross-compilation to linux-aarch64 from any host.
+ARM64_SYSROOT_SHA256 = "e39b700d8858d18868544c8c84922f6adfa8419f3f42471b92024ba38eff7aca"
+
+ARM64_SYSROOT_URLS = ["https://commondatastorage.googleapis.com/chrome-linux-sysroot/toolchain/2202c161310ffde63729f29d27fe7bb24a0bc540/debian_stretch_arm64_sysroot.tar.xz"]
+
 sysroot(
     name = "org_chromium_sysroot_linux_arm64",
-    sha256 = "e39b700d8858d18868544c8c84922f6adfa8419f3f42471b92024ba38eff7aca",
-    urls = ["https://commondatastorage.googleapis.com/chrome-linux-sysroot/toolchain/2202c161310ffde63729f29d27fe7bb24a0bc540/debian_stretch_arm64_sysroot.tar.xz"],
+    sha256 = ARM64_SYSROOT_SHA256,
+    urls = ARM64_SYSROOT_URLS,
+)
+
+# Reuse the same download to check the opt-in file layout on a small subset.
+sysroot(
+    name = "sysroot_file_inputs",
+    include_patterns = ["*usr/include/stdio.h"],
+    sha256 = ARM64_SYSROOT_SHA256,
+    urls = ARM64_SYSROOT_URLS,
+    use_file_glob = True,
 )
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")

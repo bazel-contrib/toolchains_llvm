@@ -26,15 +26,19 @@ def _sysroot_impl(rctx):
     #   - They serve as a signal to the Merkle tree cache machinery since they can be memoized as a single node.
     # Since sysroots are usually a ton of files, it can improve build performance to declare them as source directories.
 
+    # Bazel 8 can lose local action-cache hits for headers inside a source
+    # directory after a server restart with a disk or remote cache (#740).
+    srcs = 'glob(["**"], exclude = ["BUILD.bazel"])' if rctx.attr.use_file_glob else '["."]'
+
     # Also, create the BUILD file before extracting because `bsdtar` expects the target
     # directory to exist, and this way Bazel creates it for us without needing `mkdir`.
     rctx.file(
         "sysroot/BUILD.bazel",
         """filegroup(
     name = "sysroot",
-    srcs = ["."],
+    srcs = {srcs},
     visibility = ["//visibility:public"],
-)""",
+)""".format(srcs = srcs),
     )
 
     host_bsdtar = Label("@bsd_tar_toolchains_%s//:tar" % repo_utils.platform(rctx))
@@ -75,6 +79,10 @@ sysroot = repository_rule(
     attrs = {
         "url": attr.string(),
         "urls": attr.string_list(),
+        "use_file_glob": attr.bool(
+            default = False,
+            doc = "Declare individual sysroot files instead of a source directory for Bazel 8 action-cache reuse. This increases analysis and sandbox setup costs.",
+        ),
         "strip_components": attr.int(
             doc = "Number of components to strip when extracting (similar to strip_prefix).",
         ),

@@ -21,6 +21,15 @@ source "${scripts_dir}/bazel.sh"
 
 cd "${scripts_dir}"
 
+# The opt-in sysroot must declare the header itself, without the directory
+# or the generated BUILD file. The normal tests still exercise directory inputs.
+sysroot_inputs="$("${bazel}" --bazelrc=/dev/null query "${common_args[@]}" \
+  'labels(srcs, @sysroot_file_inputs//sysroot)')"
+if [[ ${sysroot_inputs} != "@sysroot_file_inputs//sysroot:usr/include/stdio.h" ]]; then
+  echo >&2 "Unexpected sysroot inputs: ${sysroot_inputs}"
+  exit 1
+fi
+
 # Returns the absolute path of a cross-compiled binary. The cross-compiled
 # output lands in the host-configuration bazel-bin (the `--platforms` flag does
 # not change the output directory mnemonic here), so we resolve it with
