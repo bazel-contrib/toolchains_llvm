@@ -18,6 +18,7 @@ load(
     "//toolchain:aliases.bzl",
     _aliased_libs = "aliased_libs",
     _aliased_tools = "aliased_tools",
+    _optional_aliased_tools = "optional_aliased_tools",
 )
 load(
     "//toolchain/internal:common.bzl",
@@ -310,6 +311,7 @@ def llvm_config_impl(rctx):
         ])
     else:
         llvm_dist_rel_path = llvm_dist_path_prefix
+        llvm_bin = rctx.path(llvm_dist_path_prefix).get_child("bin")
         llvm_dist_label_prefix = llvm_dist_path_prefix
 
         # Path to individual tool binaries.
@@ -413,6 +415,7 @@ def llvm_config_impl(rctx):
         llvm_dist_rel_path,
         llvm_dist_label_prefix,
         exec_dl_ext,
+        llvm_bin,
     )
 
     # BUILD file with all the generated toolchain definitions.
@@ -1152,7 +1155,7 @@ config_setting(
 def _is_remote(rctx, exec_os, exec_arch):
     return not (_os_from_rctx(rctx) == exec_os and _arch_from_rctx(rctx) == exec_arch)
 
-def _convenience_targets_str(rctx, use_absolute_paths, llvm_dist_rel_path, llvm_dist_label_prefix, exec_dl_ext):
+def _convenience_targets_str(rctx, use_absolute_paths, llvm_dist_rel_path, llvm_dist_label_prefix, exec_dl_ext, llvm_bin):
     """Generate `cc_import`/`native_binary` aliases for the exec-platform LLVM distribution.
 
     These aliases (`clang`, `llvm-cov`, host `libc++`, ...) reference only the
@@ -1162,17 +1165,11 @@ def _convenience_targets_str(rctx, use_absolute_paths, llvm_dist_rel_path, llvm_
     target-platform libraries live under the corresponding entry in
     `target_toolchain_roots` and should be referenced from there directly.
     """
+    tools = _aliased_tools + [name for name in _optional_aliased_tools if llvm_bin.get_child(name).exists]
     if use_absolute_paths:
         llvm_dist_label_prefix = ":"
-        filenames = []
         for libname in _aliased_libs:
             filename = "lib/{}.{}".format(libname, exec_dl_ext)
-            filenames.append(filename)
-        for toolname in _aliased_tools:
-            filename = "bin/{}".format(toolname)
-            filenames.append(filename)
-
-        for filename in filenames:
             rctx.symlink(paths.join(llvm_dist_rel_path, filename), filename)
 
     lib_target_strs = []
@@ -1185,13 +1182,20 @@ cc_import(
         lib_target_strs.append(template)
 
     tool_target_strs = []
-    for name in _aliased_tools:
+    for name in tools:
+        src = "bin/" + name
+        if use_absolute_paths:
+            # internal-use-tools can stage the whole bin/ directory for every
+            # compile and link. Keep optional tools out of those inputs.
+            if name in _optional_aliased_tools:
+                src = "optional-tools/" + name
+            rctx.symlink(llvm_bin.get_child(name), src)
         template = """
 native_binary(
     name = "{name}",
     out = "{name}",
-    src = "{{llvm_dist_label_prefix}}bin/{name}",
-)""".format(name = name)
+    src = "{{llvm_dist_label_prefix}}{src}",
+)""".format(name = name, src = src)
         tool_target_strs.append(template)
 
     return "\n".join(lib_target_strs + tool_target_strs).format(

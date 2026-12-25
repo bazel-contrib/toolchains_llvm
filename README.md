@@ -1050,6 +1050,21 @@ then they can be referenced as:
 - `@llvm_toolchain//:clang-format`
 - `@llvm_toolchain//:llvm-cov`
 
+### Debugging with LLDB
+
+When the execution distribution includes `bin/lldb`, the configuration
+repository exposes it as `@llvm_toolchain//:lldb`. For a local debug build:
+
+```sh
+bazel run @llvm_toolchain//:lldb -- --version
+bazel run -c dbg --run_under='@llvm_toolchain//:lldb --' //:hello
+```
+
+At the LLDB prompt, set a breakpoint with `breakpoint set --name main`
+and enter `run`. Debugging requires the distribution's runtime libraries and
+host support for launching a debugger. A distribution without LLDB still
+works for ordinary C/C++ builds.
+
 ### clangd and compiler wrappers
 
 A compilation database generated for this toolchain may name `cc_wrapper.sh`

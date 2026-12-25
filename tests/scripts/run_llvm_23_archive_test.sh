@@ -61,3 +61,22 @@ if [[ -n ${EXPECTED_LLVM_ARCHIVE_SUFFIX:-} ]]; then
     exit 1
   fi
 fi
+
+# Exercise the configuration repository alias and load the built test in
+# LLDB without requiring permission to start a debug session on the runner.
+"${bazel}" --bazelrc=/dev/null run \
+  "${common_test_args[@]}" \
+  --extra_toolchains="${toolchain}" \
+  --repo_env="LLVM_VERSION=first:==${llvm_version}" \
+  --run_under='@llvm_toolchain//:lldb --batch --no-lldbinit -o "target list" --' \
+  //:stdlib_test
+
+# Absolute-path configurations stage bin/ for compilation. Keep the debugger
+# out of that directory even when the selected archive includes LLDB.
+lldb_src="$("${bazel}" --bazelrc=/dev/null query "${common_args[@]}" \
+  --repo_env="LLVM_VERSION=first:==${llvm_version}" \
+  'labels(src, @llvm_toolchain_with_absolute_paths//:lldb)')"
+if [[ ${lldb_src} != "@llvm_toolchain_with_absolute_paths//:optional-tools/lldb" ]]; then
+  echo >&2 "Unexpected absolute-path LLDB source: ${lldb_src}"
+  exit 1
+fi
