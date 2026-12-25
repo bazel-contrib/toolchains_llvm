@@ -44,6 +44,13 @@ binpath_for() {
   echo "${bazel_bin}/${1:-stdlib_test}"
 }
 
+# Both sysroots expose a single input. Only the directory is an umbrella.
+"${bazel}" --bazelrc=/dev/null build "${common_test_args[@]}" \
+  //sysroot_inputs:one_header //sysroot_inputs:directory
+map_dir="$(binpath_for sysroot_inputs)"
+grep -E 'textual header ".*/sysroot/usr/include/stdio.h"$' "${map_dir}/one_header.modulemap"
+grep -E 'umbrella ".*/sysroot"$' "${map_dir}/directory.modulemap"
+
 # Runs the cross-compiled binary inside a container for the matching platform.
 # Skipped in CI because the macOS GitHub Action runners do not have docker.
 check_with_image() {

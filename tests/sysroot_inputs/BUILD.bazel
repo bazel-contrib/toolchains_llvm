@@ -1,0 +1,16 @@
+load(":maps.bzl", "sysroot_map")
+
+filegroup(
+    name = "empty",
+    srcs = [],
+)
+
+sysroot_map(
+    name = "one_header",
+    sysroot = "@sysroot_file_inputs//sysroot",
+)
+
+sysroot_map(
+    name = "directory",
+    sysroot = "@org_chromium_sysroot_linux_arm64//sysroot",
+)
