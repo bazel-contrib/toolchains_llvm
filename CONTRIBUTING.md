@@ -7,9 +7,10 @@ verify the fix.
 
 ## Choose a local check
 
-Run these commands from the repository root. Use Python 3 for the script tests
-and Bazel 8 or 9 for the Starlark tests. Bazelisk can select a version with
-`USE_BAZEL_VERSION`. Bazel may download dependencies on the first run.
+Run these commands from the repository root. Use Python 3.9 or newer for the
+script tests and CI scenarios. Use Bazel 8 or 9 for the Starlark tests.
+Bazelisk can select a version with `USE_BAZEL_VERSION`. Bazel may download
+dependencies on the first run.
 
 - For changes to repository rules, selection logic or catalogue data, run
   `bazel test --check_direct_dependencies=off //toolchain/...`.

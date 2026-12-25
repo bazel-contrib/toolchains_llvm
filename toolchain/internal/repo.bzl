@@ -275,14 +275,13 @@ _compiler_configuration_attrs = {
                "and the compiler's default C standard is used."),
     ),
     # For default values of all the below flags overrides, consult
-    # cc_toolchain_config.bzl in this directory.
+    # toolchain/cc_toolchain_config.bzl.
     "compile_flags": attr.string_list_dict(
         mandatory = False,
-        doc = ("Override for compile_flags, replacing the default values. " +
+        doc = ("Append to the default compile_flags before extra_compile_flags. " +
                "`{toolchain_path_prefix}` in the flags will be substituted by the path " +
                "to the root LLVM distribution directory. Provide one list for each " +
-               "target OS and arch pair you want to override " +
-               "({}); empty key overrides all.".format(_target_pairs)),
+               "target OS and arch pair ({}). An empty key applies to all.".format(_target_pairs)),
     ),
     "conly_flags": attr.string_list_dict(
         mandatory = False,
@@ -292,19 +291,17 @@ _compiler_configuration_attrs = {
     ),
     "cxx_flags": attr.string_list_dict(
         mandatory = False,
-        doc = ("Override for cxx_flags, replacing the default values. " +
+        doc = ("Append to the default cxx_flags before extra_cxx_flags. " +
                "`{toolchain_path_prefix}` in the flags will be substituted by the path " +
                "to the root LLVM distribution directory. Provide one list for each " +
-               "target OS and arch pair you want to override " +
-               "({}); empty key overrides all.".format(_target_pairs)),
+               "target OS and arch pair ({}). An empty key applies to all.".format(_target_pairs)),
     ),
     "link_flags": attr.string_list_dict(
         mandatory = False,
-        doc = ("Override for link_flags, replacing the default values. " +
+        doc = ("Append to the default link_flags before extra_link_flags. " +
                "`{toolchain_path_prefix}` in the flags will be substituted by the path " +
                "to the root LLVM distribution directory. Provide one list for each " +
-               "target OS and arch pair you want to override " +
-               "({}); empty key overrides all.".format(_target_pairs)),
+               "target OS and arch pair ({}). An empty key applies to all.".format(_target_pairs)),
     ),
     "archive_flags": attr.string_list_dict(
         mandatory = False,

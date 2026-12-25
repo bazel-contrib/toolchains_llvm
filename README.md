@@ -130,8 +130,9 @@ the types, defaults and descriptions behind `llvm.toolchain`.
 - `common_attrs` covers execution platforms and archive selection.
 - `llvm_repo_attrs` adds download settings such as `llvm_mirror` and `strip_prefix`.
 - `_compiler_configuration_attrs` covers target-specific compilation and linking.
-  For example, `extra_compile_flags = {"": ["-Wall"]}` appends a flag to the
-  defaults, while `compile_flags` replaces the default list.
+  For example, `compile_flags = {"": ["-Wextra"]}` appends `-Wextra` to the
+  defaults for every target. `extra_compile_flags` appends more flags after
+  those. `opt_compile_flags` replaces the default list for optimized builds.
 - `llvm_config_attrs` adds linker selection and path handling. The extension
   removes internal settings and exposes some inputs through separate tags.
   Use `llvm.toolchain_root`, `llvm.target_toolchain_root` and `llvm.sysroot`
