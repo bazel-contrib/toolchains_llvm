@@ -28,3 +28,8 @@ aliased_tools = [
     "llvm-profdata",
     "llvm-symbolizer",
 ]
+
+# Only expose tools actually shipped by the execution distribution.
+optional_aliased_tools = [
+    "lldb",
+]

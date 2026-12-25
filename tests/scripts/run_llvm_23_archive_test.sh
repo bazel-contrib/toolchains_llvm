@@ -61,3 +61,12 @@ if [[ -n ${EXPECTED_LLVM_ARCHIVE_SUFFIX:-} ]]; then
     exit 1
   fi
 fi
+
+# Exercise the configuration repository alias and load the built test in
+# LLDB without requiring permission to start a debug session on the runner.
+"${bazel}" --bazelrc=/dev/null run \
+  "${common_test_args[@]}" \
+  --extra_toolchains="${toolchain}" \
+  --repo_env="LLVM_VERSION=first:==${llvm_version}" \
+  --run_under='@llvm_toolchain//:lldb --batch --no-lldbinit -o "target list" --' \
+  //:stdlib_test
