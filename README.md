@@ -371,10 +371,10 @@ llvm_versions = use_repo_rule("@toolchains_llvm//toolchain:versions.bzl", "llvm_
 llvm_versions(name = "available_llvm")
 ```
 
-Run `bazel run @available_llvm//:list` to print a JSON array of version strings
-in ascending version order. Bazel targets can also read
-`@available_llvm//:versions.json`. This query uses the pinned catalogue and
-does not download a compiler.
+On Linux and macOS, `bazel run @available_llvm//:list` prints a JSON array of
+version strings in ascending order. The launcher requires `/bin/sh`. Bazel
+targets can read `@available_llvm//:versions.json` directly without the
+launcher. The query uses the pinned catalogue and does not download a compiler.
 
 The list follows automatic archive selection for the execution host and Bazel
 version. It includes one entry per unambiguous compiler release, omitting
