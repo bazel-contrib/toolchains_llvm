@@ -9,6 +9,15 @@ for release artifacts and the [README](README.md) for configuration and requirem
 
 ## 2.0.0
 
+### Selective FatLTO on Linux
+
+- Share native code and LLVM bitcode in C and C++ objects with
+  `--features=fat_lto_objects`. Mark release binaries and shared libraries
+  with `features = ["fat_lto_link"]` for full LTO using bundled LLD or mold
+  with a supplied `fat_lto_llvmgold` plugin.
+- Use `--features=test_link_mold` to link `cc_test` executables natively with
+  catalogued mold. Bazel's ThinLTO pipeline takes precedence.
+
 ### Bzlmod-only installation
 
 - Remove legacy WORKSPACE dependency setup and integration fixtures. Configure

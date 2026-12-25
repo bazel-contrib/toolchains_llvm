@@ -1188,13 +1188,10 @@ Version requirements apply only to catalogue selections. They are ignored for
 `auto`, absolute paths, and the linker included in the LLVM distribution, so a
 default `linker_version` can be combined with platform-specific overrides.
 
-For Clang fat LTO objects on ELF targets, use mold 3.1.0
-or newer. Earlier versions always used the native code in those objects.
-Clang LTO with mold requires a compatible `LLVMgold.so` plugin and its runtime
-dependencies as declared linker inputs. The standalone mold download does not
-supply them; use the LLVM-distribution linker for LTO unless you provide the
-matching plugin. Bazel's `thin_lto` feature also requires a linker compatible
-with its indexing actions.
+For [selective FatLTO](#selective-fatlto-linux), mold 3.1.0 or newer can link
+tests natively and optionally perform release LTO with a supplied LLVMgold
+plugin. Bazel's `thin_lto` feature requires a linker compatible with its
+indexing actions.
 
 ##### Optional mold module version inference
 
@@ -1306,6 +1303,72 @@ The toolchain supports Bazel's `layering_check` feature, which relies on
 deps (also known as "depend on what you use") for `cc_*` rules. This feature
 can be enabled by enabling the `layering_check` feature on a per-target,
 per-package or global basis.
+
+### Selective FatLTO (Linux)
+
+Use [LLVM FatLTO](https://llvm.org/docs/FatLTO.html) to share C and C++
+objects between native test links and optimized release links. For Linux ELF
+targets with Clang and LLD 18 or newer, enable the same compilation feature
+for both builds. Mark each release `cc_binary` or `cc_shared_library` with a
+rule feature.
+
+```starlark
+cc_library(name = "core", srcs = ["core.cc"], linkstatic = True)
+cc_test(name = "core_test", srcs = ["core_test.cc"], deps = [":core"])
+cc_binary(
+    name = "app",
+    srcs = ["main.cc"],
+    features = ["fat_lto_link"],
+    deps = [":core"],
+)
+```
+
+```sh
+bazel test -c opt --features=fat_lto_objects --features=test_link_mold //:core_test
+bazel build -c opt --features=fat_lto_objects --features=test_link_mold //:app
+```
+
+| Selection                     | Effect                                                                                                                |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `--features=fat_lto_objects`  | Compile with `-flto=full -ffat-lto-objects`. Each object contains machine code and an embedded `.llvm.lto` section.   |
+| `--features=test_link_mold`   | Use catalogued mold for `cc_test` executables and explicitly select native code. This flag also works without FatLTO. |
+| `features = ["fat_lto_link"]` | With `fat_lto_objects` enabled, use full LTO on this final link. The default release linker is the bundled LLD.       |
+
+Unmarked targets keep their configured linker. Omit `test_link_mold` to use
+that linker for tests as well. Bazel's `is_cc_test` guard keeps tests native
+even if they inherit the release marker. A `testonly` helper binary is still
+a binary, so mark releases individually or opt helpers out with
+`features = ["-fat_lto_link"]`. The marker alone has no effect. Bazel's
+`thin_lto` takes precedence over these features.
+
+Keep compilation options, platforms and configurations consistent so Bazel
+can reuse library objects. PIC and non-PIC objects remain separate. A final
+link can optimize across its bitcode inputs, including static library members.
+Already linked shared libraries retain their own optimization boundaries.
+Fat objects cost additional compile time and storage.
+
+#### Using mold for release LTO
+
+The default works with the minimal hermetic-LLVM distribution. To have mold
+perform release LTO, supply a single-file label for a compatible
+`LLVMgold.so` built for the execution platform and matching the compiler.
+The plugin and any required shared libraries must be available to sandboxed
+and remote links. Neither the minimal archive nor mold supplies the plugin.
+
+```starlark
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "23.1.5",
+    fat_lto_mold_version = "3.1.0",
+    fat_lto_llvmgold = "@my_llvm_plugins//:LLVMgold.so",
+    extra_linker_files = "@my_llvm_plugins//:runtime_libraries",
+)
+```
+
+`fat_lto_mold_version` defaults to `3.1.0` and uses the
+[linker catalogue](#catalogued-linkers) independently of `linker_version`.
+Use mold 3.1.0 or newer. The plugin is passed only to marked release links.
+See the [integration tests](tests/fat_lto) for examples with both linkers.
 
 ### ThinLTO
 

@@ -1,0 +1,41 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_shared_library", "cc_test")
+
+cc_library(
+    name = "common",
+    srcs = ["answer.c"],
+    linkstatic = True,
+)
+
+cc_binary(
+    name = "plain",
+    srcs = ["main.cc"],
+    deps = [":common"],
+)
+
+cc_binary(
+    name = "release",
+    srcs = ["main.cc"],
+    features = ["fat_lto_link"],
+    deps = [":common"],
+)
+
+cc_test(
+    name = "guarded",
+    srcs = ["main.cc"],
+    features = ["fat_lto_link"],
+    linkstatic = True,
+    deps = [":common"],
+)
+
+cc_library(
+    name = "public_api",
+    srcs = ["api.c"],
+    linkstatic = True,
+    deps = [":common"],
+)
+
+cc_shared_library(
+    name = "shared",
+    features = ["fat_lto_link"],
+    deps = [":public_api"],
+)

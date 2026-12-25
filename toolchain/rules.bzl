@@ -115,16 +115,28 @@ def _llvm_toolchain(name, **kwargs):
         reference = catalogued_linker_reference(selection, version)
         if reference:
             catalogued_linkers[target] = reference
+    linker_settings = dict(
+        linker_version_allow_prereleases = kwargs.get("linker_version_allow_prereleases", False),
+        exec_arch = kwargs.get("exec_arch", ""),
+        exec_os = kwargs.get("exec_os", ""),
+        extra_catalogues = kwargs.get("extra_linker_distribution_files", []),
+        use_builtin_catalogue = kwargs.get("use_builtin_linker_distributions", True),
+    )
+
+    # Referenced lazily by the Linux toolchain's feature-selected linker inputs.
+    # An ordinary build or a FatLTO build with LLD needs no mold download.
+    linker_distributions_repository(
+        name = name + "_fat_lto_mold",
+        linkers = {"": "mold@" + (kwargs.get("fat_lto_mold_version") or "3.1.0")},
+        minimum_version = "3.1.0",
+        **linker_settings
+    )
     if catalogued_linkers:
         linker_distributions_repository(
             name = name + "_linkers",
-            linker_version_allow_prereleases = kwargs.get("linker_version_allow_prereleases", False),
-            exec_arch = kwargs.get("exec_arch", ""),
-            exec_os = kwargs.get("exec_os", ""),
-            extra_catalogues = kwargs.get("extra_linker_distribution_files", []),
             linkers = catalogued_linkers,
             mold_source = "@mold//:src/entry.cc" if "mold" in catalogued_linkers.values() else None,
-            use_builtin_catalogue = kwargs.get("use_builtin_linker_distributions", True),
+            **linker_settings
         )
         kwargs["linker_repository"] = "@{}_linkers//:linkers.json".format(name)
 

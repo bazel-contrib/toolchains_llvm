@@ -1,0 +1,116 @@
+#!/bin/bash
+# Copyright 2026 The Bazel Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+set -euo pipefail
+
+scripts_dir="${BASH_SOURCE[0]%/*}"
+# shellcheck source=tests/scripts/bazel.sh
+source "${scripts_dir}/bazel.sh"
+cd "${scripts_dir}/../fat_lto"
+scratch="$(mktemp -d)"
+trap 'rm -rf "${scratch}"' EXIT
+bin="${scratch}/bin"
+
+bazel_test=(
+  "${bazel}" --bazelrc=/dev/null test "${common_test_args[@]}"
+  --lockfile_mode=off --repositories_without_autoloads=cc_compatibility_proxy
+  --symlink_prefix="${scratch}/" -c opt --strip=never
+)
+
+# Keep symbols so we can distinguish cross-file inlining from native linking.
+run_targets() {
+  "${bazel_test[@]}" "$@" //:guarded //:plain //:release //:shared
+  "${bin}/plain"
+  "${bin}/release"
+  python3 - "${bin}/libshared.so" <<'PY'
+import ctypes
+import sys
+
+assert ctypes.CDLL(sys.argv[1]).exported_answer() == 42
+PY
+}
+
+check_symbol() {
+  local binary="$1" expected="$2" actual=absent
+  nm "${bin}/${binary}" >"${scratch}/symbols"
+  if grep -qw fat_lto_answer "${scratch}/symbols"; then
+    actual=present
+  fi
+  if [[ ${actual} != "${expected}" ]]; then
+    echo >&2 "${binary}: fat_lto_answer is ${actual}, expected ${expected}"
+    exit 1
+  fi
+}
+
+check_linker() {
+  readelf -p .comment "${bin}/$1" | grep -F "$2"
+}
+
+check_selective_links() {
+  local release_linker="$1"
+  # Each shared dependency must carry real machine code and bitcode.
+  for obj in "${bin}"/_objs/common/answer{,.pic}.o; do
+    readelf -SW "${obj}" | grep -F .llvm.lto
+    nm "${obj}" | grep -w fat_lto_answer
+  done
+  check_symbol guarded present
+  check_symbol plain present
+  for binary in release libshared.so; do
+    check_symbol "${binary}" absent
+    check_linker "${binary}" "${release_linker}"
+  done
+}
+
+# A marker alone is inert. No FatLTO objects or mold are needed by default.
+run_targets
+check_symbol release present
+if readelf -SW "${bin}"/_objs/common/answer.o | grep -F .llvm.lto; then
+  echo >&2 "Unexpected FatLTO section in a default build"
+  exit 1
+fi
+
+# An unusable mold pin must not fetch or affect LLD-only builds.
+old_mold=--repo_env=TEST_MOLD_VERSION=3.0.0
+run_targets --features=fat_lto_objects "${old_mold}"
+check_selective_links 'Linker: LLD'
+check_linker guarded 'Linker: LLD'
+
+features=(--features=fat_lto_objects --features=test_link_mold)
+if "${bazel_test[@]}" "${features[@]}" "${old_mold}" //:guarded >"${scratch}/old.log" 2>&1; then
+  echo >&2 "Unexpectedly accepted a mold version without FatLTO support"
+  exit 1
+fi
+grep -F 'mold 3.0.0 is too old for FatLTO' "${scratch}/old.log"
+
+# Native test links are independently selectable without compiling bitcode.
+"${bazel_test[@]}" --features=test_link_mold //:guarded
+check_linker guarded 'mold 3.'
+check_symbol guarded present
+
+run_targets "${features[@]}"
+check_selective_links 'Linker: LLD'
+check_linker guarded 'mold 3.'
+check_linker plain 'Linker: LLD'
+
+# Bazel retains control of indexing, backend actions and the final link.
+"${bazel_test[@]}" "${features[@]}" --features=thin_lto //:guarded //:release
+check_linker guarded 'Linker: LLD'
+
+run_targets --features=fat_lto_objects --extra_toolchains=@gold//:all
+check_selective_links 'mold 3.'
+
+run_targets "${features[@]}" --extra_toolchains=@gold//:all
+check_selective_links 'mold 3.'
+check_linker guarded 'mold 3.'

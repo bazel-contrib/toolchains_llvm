@@ -149,7 +149,9 @@ def _linker_distributions_repository_impl(rctx):
         )
         if resolved == None:
             continue
-        _, distribution = resolved
+        version, distribution = resolved
+        if rctx.attr.minimum_version and _semver.lt(version, rctx.attr.minimum_version):
+            fail("{} {} is too old for FatLTO, need {} or newer".format(linker, version, rctx.attr.minimum_version))
 
         extraction_dir = "_extract/{}".format(index)
         rctx.download_and_extract(
@@ -171,11 +173,14 @@ def _linker_distributions_repository_impl(rctx):
         }
 
     rctx.file("linkers.json", json.encode(manifest) + "\n")
-    rctx.file("BUILD.bazel", """\
+    build = """\
 package(default_visibility = ["//visibility:public"])
 
 exports_files(["linkers.json"])
-""")
+"""
+    if len(manifest) == 1:
+        build += 'filegroup(name = "linker", srcs = [{}])\n'.format(repr(manifest.values()[0]["path"]))
+    rctx.file("BUILD.bazel", build)
 
 linker_distributions_repository = repository_rule(
     implementation = _linker_distributions_repository_impl,
@@ -189,6 +194,7 @@ linker_distributions_repository = repository_rule(
         "exec_os": attr.string(),
         "extra_catalogues": attr.label_list(allow_files = [".json", ".jsonc"]),
         "linkers": attr.string_dict(mandatory = True),
+        "minimum_version": attr.string(),
         "mold_source": attr.label(allow_single_file = True),
         "use_builtin_catalogue": attr.bool(default = True),
     },

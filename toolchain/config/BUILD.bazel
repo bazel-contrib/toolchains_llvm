@@ -29,6 +29,34 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
+requested_feature(
+    name = "requested_test_link_mold",
+    feature_name = "test_link_mold",
+)
+
+requested_feature(
+    name = "requested_fat_lto_objects",
+    feature_name = "fat_lto_objects",
+)
+
+config_setting(
+    name = "use_test_link_mold",
+    flag_values = {
+        ":requested_test_link_mold": "enabled",
+        ":requested_thin_lto": "disabled",
+    },
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "use_fat_lto_objects",
+    flag_values = {
+        ":requested_fat_lto_objects": "enabled",
+        ":requested_thin_lto": "disabled",
+    },
+    visibility = ["//visibility:public"],
+)
+
 bool_flag(
     name = "libunwind",
     build_setting_default = True,
