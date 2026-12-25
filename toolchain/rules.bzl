@@ -124,16 +124,32 @@ def _llvm_toolchain(name, **kwargs):
         reference = catalogued_linker_reference(selection, version)
         if reference:
             catalogued_linkers[target] = reference
+    linker_settings = dict(
+        linker_version_allow_prereleases = kwargs.get("linker_version_allow_prereleases", False),
+        exec_arch = kwargs.get("exec_arch", ""),
+        exec_os = kwargs.get("exec_os", ""),
+        extra_catalogues = kwargs.get("extra_linker_distribution_files", []),
+        use_builtin_catalogue = kwargs.get("use_builtin_linker_distributions", True),
+    )
+
+    # Resolve test and release pins independently, only when their respective
+    # linker inputs are requested. LLD-only builds need neither repository.
+    mold_roles = ["test_mold"]
+    if kwargs.get("fat_lto_llvmgold"):
+        mold_roles.append("fat_lto_mold")
+    for role in mold_roles:
+        linker_distributions_repository(
+            name = name + "_" + role,
+            linkers = {"": "mold@" + (kwargs.get(role + "_version") or "3.1.0")},
+            minimum_version = "3.1.0",
+            **linker_settings
+        )
     if catalogued_linkers:
         linker_distributions_repository(
             name = name + "_linkers",
-            linker_version_allow_prereleases = kwargs.get("linker_version_allow_prereleases", False),
-            exec_arch = kwargs.get("exec_arch", ""),
-            exec_os = kwargs.get("exec_os", ""),
-            extra_catalogues = kwargs.get("extra_linker_distribution_files", []),
             linkers = catalogued_linkers,
             mold_source = "@mold//:src/entry.cc" if "mold" in catalogued_linkers.values() else None,
-            use_builtin_catalogue = kwargs.get("use_builtin_linker_distributions", True),
+            **linker_settings
         )
         kwargs["linker_repository"] = "@{}_linkers//:linkers.json".format(name)
 

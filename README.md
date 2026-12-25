@@ -1284,14 +1284,6 @@ Version requirements apply only to catalogue selections. They are ignored for
 `auto`, absolute paths, and the linker included in the LLVM distribution, so a
 default `linker_version` can be combined with platform-specific overrides.
 
-For Clang fat LTO objects on ELF targets, use mold 3.1.0
-or newer. Earlier versions always used the native code in those objects.
-Clang LTO with mold requires a compatible `LLVMgold.so` plugin and its runtime
-dependencies as declared linker inputs. The standalone mold download does not
-supply them; use the LLVM-distribution linker for LTO unless you provide the
-matching plugin. Bazel's `thin_lto` feature also requires a linker compatible
-with its indexing actions.
-
 ##### Optional mold module version inference
 
 Depending on the mold Bazel module is entirely optional. It does not enable the
@@ -1339,6 +1331,63 @@ Catalogued executables are copied into the generated toolchain's declared linker
 inputs, so sandboxed and remote actions receive them. A selected linker cannot
 be built with the toolchain that is supposed to use it because that would create
 a linker bootstrap cycle.
+
+#### Native test links with mold (Linux)
+
+Use `--features=test_link_mold` to select mold for `cc_test` executables.
+This works with ordinary C and C++ compilation. Other targets keep their
+configured linker.
+
+```sh
+bazel test --features=test_link_mold //:core_test
+```
+
+The test linker defaults to mold 3.1.0. Set `test_mold_version` on
+`llvm.toolchain` to choose another catalogued version at least that recent.
+Tests use the native code when objects also contain bitcode. Bazel's
+`thin_lto` pipeline takes precedence when enabled.
+
+#### Optional mold release links with LLVMgold (Linux)
+
+[Selective FatLTO](#selective-fatlto-linux) uses bundled LLD by default.
+To select mold for marked release links, supply a single-file label for a compatible
+`LLVMgold.so` built for the execution platform and matching the compiler.
+Neither the minimal archive nor mold supplies the plugin. If it needs shared
+libraries, include them in the plugin target's runfiles so sandboxed and
+remote links receive them with the plugin. This example assumes the plugin
+can load the libraries from their paths in the plugin repository.
+
+```starlark
+filegroup(
+    name = "plugin",
+    srcs = ["LLVMgold.so"],
+    data = [":runtime_libraries"],
+    visibility = ["//visibility:public"],
+)
+```
+
+Use the single-file target in your module.
+
+```starlark
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "23.1.5",
+    fat_lto_mold_version = "3.1.0",
+    fat_lto_llvmgold = "@my_llvm_plugins//:plugin",
+)
+```
+
+`fat_lto_mold_version` defaults to `3.1.0` and uses the
+[linker catalogue](#catalogued-linkers) independently of `test_mold_version`
+and `linker_version`.
+Use mold 3.1.0 or newer. The plugin is passed only to marked release links.
+Bazel shares linker inputs within each toolchain configuration. Enabling
+the test linker makes its executable a declared input for that configuration.
+Configuring LLVMgold and enabling fat objects also adds the release linker
+and plugin to the inputs. Global ThinLTO, ASan, MSan or TSan requests skip
+those release inputs. Only matching link actions invoke those tools.
+With a custom catalogue, Bazel uses ordinary archives unless all selected
+linkers advertise `start_end_lib`.
 
 ### C++ named modules
 
@@ -1402,6 +1451,54 @@ The toolchain supports Bazel's `layering_check` feature, which relies on
 deps (also known as "depend on what you use") for `cc_*` rules. This feature
 can be enabled by enabling the `layering_check` feature on a per-target,
 per-package or global basis.
+
+### Selective FatLTO (Linux)
+
+Use [LLVM FatLTO](https://llvm.org/docs/FatLTO.html) to share C and C++
+objects between native test links and optimized release links. For Linux ELF
+targets with Clang and LLD 18 or newer, enable the same compilation feature
+for both builds. Mark each release `cc_binary` or `cc_shared_library` with a
+rule feature.
+
+```starlark
+cc_library(name = "core", srcs = ["core.cc"], linkstatic = True)
+cc_test(name = "core_test", srcs = ["core_test.cc"], deps = [":core"])
+cc_binary(
+    name = "app",
+    srcs = ["main.cc"],
+    features = ["fat_lto_link"],
+    deps = [":core"],
+)
+```
+
+```sh
+bazel test -c opt --features=fat_lto_objects //:core_test
+bazel build -c opt --features=fat_lto_objects //:app
+```
+
+| Selection                     | Effect                                                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `--features=fat_lto_objects`  | Compile with `-flto=full -ffat-lto-objects`. Each object contains machine code and an embedded `.llvm.lto` section. |
+| `features = ["fat_lto_link"]` | With `fat_lto_objects` enabled, use full LTO on this final link. The default release linker is the bundled LLD.     |
+
+The bundled LLD in minimal hermetic-LLVM supports this workflow directly.
+Unmarked targets keep their configured linker. Both the `cc_test` executable
+and the helper library built by `dynamic_link_test_srcs` link natively even
+if they inherit the release marker. A `testonly` helper binary is still a
+binary, so mark releases individually or opt helpers out with
+`features = ["-fat_lto_link"]`.
+
+The marker alone has no effect. Set `features = ["-fat_lto_objects"]` on a
+test or test-only library to skip bitcode generation for its own sources.
+Its dependencies still use their usual settings. Bazel's `thin_lto` takes
+precedence. The `asan`, `msan` and `tsan` features suppress FatLTO to avoid
+[duplicate instrumentation](https://github.com/llvm/llvm-project/issues/159629).
+
+Keep compilation options, platforms and configurations consistent so Bazel
+can reuse library objects. PIC and non-PIC objects remain separate. A final
+link can optimize across its bitcode inputs, including static library members.
+Already linked shared libraries retain their own optimization boundaries.
+Fat objects cost additional compile time and storage.
 
 ### ThinLTO
 

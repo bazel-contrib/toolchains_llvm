@@ -31,6 +31,7 @@ load(
     _check_os_arch_keys = "check_os_arch_keys",
     _os_arch_pair = "os_arch_pair",
 )
+load("//toolchain/internal:link_features.bzl", "link_features")
 load("//toolchain/internal:target_triples.bzl", "select_target_stdlib", "target_libc_from_triple")
 
 CPP_MODULE_ACTIONS = [
@@ -114,7 +115,10 @@ def cc_toolchain_config(
         extra_enabled_features,
         llvm_version,
         linker_path = "",
-        linker_supports_start_end_lib = True):
+        linker_supports_start_end_lib = True,
+        test_mold = None,
+        fat_lto_mold = None,
+        fat_lto_llvmgold = None):
     exec_os_arch_key = _os_arch_pair(exec_os, exec_arch)
     target_os_arch_key = _os_arch_pair(target_os, target_arch)
     _check_os_arch_keys([exec_os_arch_key, target_os_arch_key])
@@ -1145,6 +1149,23 @@ def cc_toolchain_config(
         )
         extra_enabled_features = extra_enabled_features + [":" + name + "_libc_overlay"]
 
+    if target_os == "linux":
+        extra_known_features = extra_known_features + link_features(
+            name,
+            test_mold = test_mold,
+            release_mold = fat_lto_mold,
+            llvmgold = fat_lto_llvmgold,
+            lld = paths.join(toolchain_path_prefix, "bin/ld.lld"),
+            llvm_major = major_llvm_version,
+        )
+        if supports_start_end_lib:
+            supports_start_end_lib = select({
+                ":" + name + "_supports_start_end_lib": True,
+                "//conditions:default": False,
+            })
+    else:
+        native.filegroup(name = name + "_optional_linker_files", srcs = [])
+
     # rules_cc >= 0.2.30's Unix helper has only ELF/Linux defaults. Preserve
     # Darwin's archive flags, dylib names/install names, rpaths and sanitizer
     # behavior independently, while still using the selected LLVM binaries.
@@ -1190,7 +1211,7 @@ def cc_toolchain_config(
         coverage_compile_flags = coverage_compile_flags,
         coverage_link_flags = coverage_link_flags,
         # Mach-O linkers do not implement ELF's --start-lib/--end-lib protocol.
-        supports_start_end_lib = supports_start_end_lib and target_os != "darwin",
+        supports_start_end_lib = False if target_os == "darwin" else supports_start_end_lib,
         builtin_sysroot = sysroot_path,
         extra_enabled_features = nomsan_feature_labels + [":" + name + "_module_map_home_cwd"] + cpp_modules_enabled_features + extra_enabled_features + sanitizer_runtime_features + darwin_thin_lto_features + darwin_legacy_features,
         extra_known_features = msan_feature_labels + extra_known_features,
