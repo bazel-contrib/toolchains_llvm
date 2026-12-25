@@ -530,7 +530,7 @@ llvm_config_attrs.update({
     ),
     "fat_lto_llvmgold": attr.label(
         allow_single_file = True,
-        doc = "Optional matching LLVMgold.so for fat_lto_link. Selects mold instead of bundled LLD for marked Linux links. Supply its runtime dependencies via extra_linker_files.",
+        doc = "Optional matching LLVMgold.so for fat_lto_link. Selects mold for marked Linux links. Include runtime libraries in the plugin target's runfiles.",
     ),
     "linker": attr.string_dict(
         mandatory = False,

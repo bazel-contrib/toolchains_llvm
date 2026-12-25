@@ -2,7 +2,7 @@ module(name = "fat_lto_tests")
 
 bazel_dep(name = "toolchains_llvm", version = "0.0.0")
 local_path_override(module_name = "toolchains_llvm", path = "../..")
-bazel_dep(name = "bazel_skylib", version = "1.8.2")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "rules_cc", version = "0.2.31")
 
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
@@ -15,19 +15,26 @@ llvm.toolchain(
     use_builtin_llvm_distributions = False,
 )
 use_repo(llvm, "tc", "tc_llvm")
-register_toolchains("@tc//:all")
 
 # The compiler-only distribution omits LLVMgold. Use a matching system
 # compiler and plugin to exercise the opt-in mold release path separately.
 new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
 new_local_repository(
     name = "llvmgold",
-    build_file_content = 'exports_files(["LLVMgold.so"])',
+    # Use libLTO from the same package as a probe for plugin runfiles.
+    build_file_content = """
+filegroup(
+    name = "plugin",
+    srcs = ["LLVMgold.so"],
+    data = glob(["libLTO.so.*"], allow_empty = False),
+    visibility = ["//visibility:public"],
+)
+""",
     path = "/usr/lib/llvm-19/lib",
 )
 llvm.toolchain(
     name = "gold",
-    fat_lto_llvmgold = "@llvmgold//:LLVMgold.so",
+    fat_lto_llvmgold = "@llvmgold//:plugin",
     fat_lto_mold_version = "getenv(RELEASE_MOLD_VERSION,3.1.0)",
     llvm_version = "19.1.1",
     stdlib = {"": "stdc++"},

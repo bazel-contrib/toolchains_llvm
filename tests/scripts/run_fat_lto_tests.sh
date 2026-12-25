@@ -23,11 +23,12 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "${scratch}"' EXIT
 bin="${scratch}/bin"
 
-bazel_test=(
+test_args=(
   "${bazel}" --bazelrc=/dev/null test "${common_test_args[@]}"
   --lockfile_mode=off --repositories_without_autoloads=cc_compatibility_proxy
   --symlink_prefix="${scratch}/" -c opt --strip=never
 )
+bazel_test=("${test_args[@]}" --extra_toolchains=@tc//:all)
 
 # Keep symbols so we can distinguish cross-file inlining from native linking.
 run_targets() {
@@ -78,7 +79,8 @@ check_selective_links() {
 # A marker alone is inert. No FatLTO objects or mold are needed by default.
 run_targets
 check_symbol release present
-if readelf -SW "${bin}"/_objs/common/answer.o | grep -F .llvm.lto; then
+readelf -SW "${bin}"/_objs/common/answer.o >"${scratch}/sections"
+if grep -F .llvm.lto "${scratch}/sections"; then
   echo >&2 "Unexpected FatLTO section in a default build"
   exit 1
 fi
@@ -113,15 +115,20 @@ check_linker plain 'Linker: LLD'
 "${bazel_test[@]}" "${features[@]}" --features=thin_lto //:guarded //:release
 check_linker guarded 'Linker: LLD'
 
+# Use the system toolchain alone. The minimal distribution rejects sanitizers.
+bazel_test=("${test_args[@]}" --extra_toolchains=@gold//:all)
+"${bazel_test[@]}" --features=fat_lto_objects --features=asan \
+  --repo_env=RELEASE_MOLD_VERSION=3.0.0 //:native_actions_asan_test
+
 # The release plugin and test linker have independent catalogue pins.
-"${bazel_test[@]}" --extra_toolchains=@gold//:all --features=test_link_mold \
+"${bazel_test[@]}" --features=test_link_mold \
   --repo_env=RELEASE_MOLD_VERSION=3.0.0 //:guarded
 check_linker guarded 'mold 3.'
 check_symbol guarded present
 
-run_targets --features=fat_lto_objects --extra_toolchains=@gold//:all "${old_mold}"
+run_targets --features=fat_lto_objects "${old_mold}"
 check_selective_links 'mold 3.'
 
-run_targets "${features[@]}" --extra_toolchains=@gold//:all //:native_actions
+run_targets "${features[@]}" //:native_actions
 check_selective_links 'mold 3.'
 check_linker guarded 'mold 3.'

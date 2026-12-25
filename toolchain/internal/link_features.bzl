@@ -51,8 +51,12 @@ def _optional_linker_files_impl(ctx):
     # Bazel decides whether to pass archives or object groups for the whole
     # configuration. Every selected linker must support the latter.
     supported = all([linker[_LinkerInfo].supports_start_end_lib for linker in ctx.attr.linkers])
+
+    # A single-file plugin target can carry its shared libraries as runfiles.
+    # Keep them in the same configuration as the plugin itself.
+    runtimes = [plugin[DefaultInfo].default_runfiles.files for plugin in ctx.attr.plugins]
     return [
-        DefaultInfo(files = depset(ctx.files.linkers + ctx.files.plugins)),
+        DefaultInfo(files = depset(ctx.files.linkers + ctx.files.plugins, transitive = runtimes)),
         config_common.FeatureFlagInfo(value = "enabled" if supported else "disabled"),
     ]
 

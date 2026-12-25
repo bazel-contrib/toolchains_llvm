@@ -1256,16 +1256,28 @@ Tests use the native code when objects also contain bitcode. Bazel's
 [Selective FatLTO](#selective-fatlto-linux) uses bundled LLD by default.
 To select mold for marked release links, supply a single-file label for a compatible
 `LLVMgold.so` built for the execution platform and matching the compiler.
-The plugin and any required shared libraries must be available to sandboxed
-and remote links. Neither the minimal archive nor mold supplies the plugin.
+Neither the minimal archive nor mold supplies the plugin. If it needs shared
+libraries, include them in the plugin target's runfiles so sandboxed and
+remote links receive them with the plugin. This example assumes the plugin
+can load the libraries from their paths in the plugin repository.
+
+```starlark
+filegroup(
+    name = "plugin",
+    srcs = ["LLVMgold.so"],
+    data = [":runtime_libraries"],
+    visibility = ["//visibility:public"],
+)
+```
+
+Use the single-file target in your module.
 
 ```starlark
 llvm.toolchain(
     name = "llvm_toolchain",
     llvm_version = "23.1.5",
     fat_lto_mold_version = "3.1.0",
-    fat_lto_llvmgold = "@my_llvm_plugins//:LLVMgold.so",
-    extra_linker_files = "@my_llvm_plugins//:runtime_libraries",
+    fat_lto_llvmgold = "@my_llvm_plugins//:plugin",
 )
 ```
 
@@ -1276,7 +1288,8 @@ Use mold 3.1.0 or newer. The plugin is passed only to marked release links.
 Bazel shares linker inputs within each toolchain configuration. Enabling
 the test linker makes its executable a declared input for that configuration.
 Configuring LLVMgold and enabling fat objects also adds the release linker
-and plugin to the inputs. Only matching link actions invoke those tools.
+and plugin to the inputs. Global ThinLTO, ASan, MSan or TSan requests skip
+those release inputs. Only matching link actions invoke those tools.
 With a custom catalogue, Bazel uses ordinary archives unless all selected
 linkers advertise `start_end_lib`.
 

@@ -24,6 +24,9 @@ def _native_actions_impl(ctx):
     compiles = [a for a in actions if a.mnemonic == "CppCompile"]
     asserts.true(env, len(compiles) > 0)
     asserts.equals(env, 1 if ctx.attr.sanitizer else 2, len(links))
+    for link in links:
+        files = [f.basename for f in link.inputs.to_list()]
+        asserts.equals(env, "LLVMgold.so" in files, any([f.startswith("libLTO.so.") for f in files]))
     for action in links + compiles:
         output = action.outputs.to_list()[0].short_path
         if ctx.attr.sanitizer:

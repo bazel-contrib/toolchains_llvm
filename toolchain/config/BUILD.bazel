@@ -37,6 +37,12 @@ requested_feature(
 requested_feature(
     name = "requested_fat_lto_objects",
     feature_name = "fat_lto_objects",
+    # Don't resolve release tools when the whole configuration skips FatLTO.
+    incompatible_features = [
+        "asan",
+        "msan",
+        "tsan",
+    ],
 )
 
 config_setting(
