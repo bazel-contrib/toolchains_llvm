@@ -49,10 +49,9 @@ absolute_args=("${common_test_args[@]}" --platforms=@rules_kido//platforms:darwi
   --output=jsonproto 'mnemonic("Cpp(Link|Archive)", deps(//:payload))' >"${actions}"
 distribution_archiver="$("${bazel}" --bazelrc=/dev/null cquery "${absolute_args[@]}" \
   --output=files @llvm_darwin_llvm//:bin/llvm-libtool-darwin)"
-# Resolve the repository directory, but preserve the executable's basename:
-# LLVM distributions may use a symlink to a multicall binary.
+# Match the repository path used by rctx.path. With Bazel 9's contents
+# cache the repository itself can be a symlink to the shared extraction.
 output_base="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" --lockfile_mode=off output_base)"
 # Absolute-mode inputs need not be staged under execution_root/external.
-expected_binary="$(python3 -c 'from pathlib import Path; import sys; p = Path(sys.argv[1]) / sys.argv[2]; print(p.parent.resolve(strict=True) / p.name)' \
-  "${output_base}" "${distribution_archiver}")"
+expected_binary="${output_base}/${distribution_archiver}"
 python3 "${scripts_dir}/check_darwin_actions.py" "${actions}" --absolute --expected-archiver "${expected_binary}"
