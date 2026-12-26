@@ -713,6 +713,38 @@ filesystem for the image you want. Another way is to use the build scripts
 provided by the [Chromium
 project](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/linux/sysroot.md).
 
+#### Sysroot inputs and the Bazel 8 action cache
+
+The [sysroot archive rule](toolchain/sysroot.bzl) normally declares the
+extracted tree as one directory. Bazel can stage it with a single symlink
+and reuse its Merkle tree. With a disk or remote cache, Bazel 8 may look up
+compile actions again after a server restart even when the headers have
+not changed. If you see this in the build summary, try `use_file_glob = True`
+on the archive rule:
+
+```starlark
+sysroot = use_repo_rule("@toolchains_llvm//toolchain:sysroot.bzl", "sysroot")
+sysroot(
+    name = "linux_sysroot",
+    urls = ["https://commondatastorage.googleapis.com/chrome-linux-sysroot/toolchain/2202c161310ffde63729f29d27fe7bb24a0bc540/debian_stretch_arm64_sysroot.tar.xz"],
+    sha256 = "e39b700d8858d18868544c8c84922f6adfa8419f3f42471b92024ba38eff7aca",
+    use_file_glob = True,
+)
+llvm.sysroot(
+    name = "llvm_toolchain",
+    label = "@linux_sysroot//sysroot",
+    targets = ["linux-aarch64"],
+)
+```
+
+The label stays the same. The filegroup now contains individual files, which
+costs more analysis and sandbox setup for large trees. Bazel globs stop at
+nested packages and do not preserve empty directories. Check that the archive
+has no nested BUILD files or problematic symlinks before enabling this mode.
+To compare the two modes, build the same target twice with the same cache
+settings and run `bazel shutdown` between builds. Compare the action cache and
+disk or remote cache hit counts on the second build.
+
 #### GNU glibc from separate packages
 
 To supply GNU glibc without building a sysroot archive, use

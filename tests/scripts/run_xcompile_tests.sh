@@ -21,6 +21,15 @@ source "${scripts_dir}/bazel.sh"
 
 cd "${scripts_dir}"
 
+# The opt-in sysroot must declare the header itself, without the directory
+# or the generated BUILD file. The normal tests still exercise directory inputs.
+sysroot_inputs="$("${bazel}" --bazelrc=/dev/null query "${common_args[@]}" \
+  'labels(srcs, @sysroot_file_inputs//sysroot)')"
+if [[ ${sysroot_inputs} != "@sysroot_file_inputs//sysroot:usr/include/stdio.h" ]]; then
+  echo >&2 "Unexpected sysroot inputs: ${sysroot_inputs}"
+  exit 1
+fi
+
 # Returns the absolute path of a cross-compiled binary. The cross-compiled
 # output lands in the host-configuration bazel-bin (the `--platforms` flag does
 # not change the output directory mnemonic here), so we resolve it with
@@ -34,6 +43,13 @@ binpath_for() {
   bazel_bin="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" bazel-bin)"
   echo "${bazel_bin}/${1:-stdlib_test}"
 }
+
+# Both sysroots expose a single input. Only the directory is an umbrella.
+"${bazel}" --bazelrc=/dev/null build "${common_test_args[@]}" \
+  //sysroot_inputs:one_header //sysroot_inputs:directory
+map_dir="$(binpath_for sysroot_inputs)"
+grep -E 'textual header ".*/sysroot/usr/include/stdio.h"$' "${map_dir}/one_header.modulemap"
+grep -E 'umbrella ".*/sysroot"$' "${map_dir}/directory.modulemap"
 
 # Runs the cross-compiled binary inside a container for the matching platform.
 # Skipped in CI because the macOS GitHub Action runners do not have docker.

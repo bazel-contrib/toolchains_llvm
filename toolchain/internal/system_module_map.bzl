@@ -91,24 +91,16 @@ def _system_module_map(ctx):
         allow_closure = True,
     )
 
-    # We don't have a good way to detect a source directory, so check if it's a single File...
-    sysroot_files = ctx.attr.sysroot_files[DefaultInfo].files.to_list()
-    if len(sysroot_files) == 1:
-        template_dict.add("%sysroot%", umbrella_submodule_closure(sysroot_files[0]))
-    else:
-        if sysroot_files and bazel_features.rules.merkle_cache_v2:
-            # buildifier: disable=print
-            print("WARNING: Sysroot {} resolved to {} files. Consider using the `sysroot` repository rule in @toolchains_llvm//toolchain:sysroot.bzl which provides a single-file (directory) sysroot for more efficient builds.".format(
-                ctx.attr.sysroot_files.label,
-                len(sysroot_files),
-            ))
-        template_dict.add_joined(
-            "%sysroot%",
-            ctx.attr.sysroot_files[DefaultInfo].files,
-            join_with = "\n",
-            map_each = textual_header_closure,
-            allow_closure = True,
-        )
+    # Only the sysroot package directory itself is an umbrella. A file
+    # glob can contain a single header, which still needs a textual entry.
+    sysroot_path = paths.normalize(ctx.attr.sysroot_path)
+    template_dict.add_joined(
+        "%sysroot%",
+        ctx.attr.sysroot_files[DefaultInfo].files,
+        join_with = "\n",
+        map_each = lambda file: umbrella_submodule_closure(file) if file.path == sysroot_path else textual_header_closure(file),
+        allow_closure = True,
+    )
 
     template_dict.add_joined(
         "%umbrella_submodules%",
