@@ -232,20 +232,24 @@ def collect_mold_catalogue(releases, versions, existing=None):
         if version not in by_version:
             raise RuntimeError(f"mold {version} has no GitHub release")
         platforms = {}
-        pattern = re.compile(rf"^mold-{re.escape(version)}-(aarch64|x86_64)-linux\.tar\.gz$")
+        execution_platforms = {
+            f"mold-{version}-aarch64-linux.tar.gz": "linux-aarch64",
+            f"mold-{version}-x86_64-linux.tar.gz": "linux-x86_64",
+            f"mold-{version}-arm64-macos.tar.gz": "darwin-aarch64",
+        }
         for asset in by_version[version].get("assets", []):
-            match = pattern.fullmatch(asset["name"])
-            if not match:
+            platform = execution_platforms.get(asset["name"])
+            if not platform:
                 continue
             digest = (asset.get("digest") or "").removeprefix("sha256:")
             if not SHA256_RE.fullmatch(digest):
                 raise RuntimeError(asset["name"] + " lacks a GitHub SHA-256 digest")
-            platforms["linux-" + match.group(1)] = {
+            platforms[platform] = {
                 "urls": [asset["browser_download_url"]], "sha256": digest,
                 "strip_prefix": asset["name"].removesuffix(".tar.gz"), "binary": "bin/mold",
                 "linker_features": ["start_end_lib"],
             }
-        if set(platforms) != {"linux-aarch64", "linux-x86_64"}:
+        if not {"linux-aarch64", "linux-x86_64"}.issubset(platforms):
             raise RuntimeError(f"mold {version} lacks required Linux assets")
         mold.setdefault(version, {}).update(platforms)
     catalogue["mold"] = {

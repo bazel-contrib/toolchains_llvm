@@ -18,6 +18,7 @@ load(
     "//toolchain:aliases.bzl",
     _aliased_libs = "aliased_libs",
     _aliased_tools = "aliased_tools",
+    _optional_aliased_tools = "optional_aliased_tools",
 )
 load(
     "//toolchain/internal:common.bzl",
@@ -310,6 +311,7 @@ def llvm_config_impl(rctx):
         ])
     else:
         llvm_dist_rel_path = llvm_dist_path_prefix
+        llvm_bin = rctx.path(llvm_dist_path_prefix).get_child("bin")
         llvm_dist_label_prefix = llvm_dist_path_prefix
 
         # Path to individual tool binaries.
@@ -323,20 +325,10 @@ def llvm_config_impl(rctx):
         manifest_path = rctx.path(rctx.attr.linker_repository)
         for reference, entry in json.decode(rctx.read(manifest_path)).items():
             source = entry["path"]
-            destination = "bin/linkers/{}".format(source.split("/")[-1])
-
-            # Do not symlink across external repositories. Bazel's repository
-            # contents cache may relocate this repository independently and
-            # leave such a symlink pointing at its staging directory.
-            rctx.file(
-                destination,
-                rctx.read("{}/{}".format(manifest_path.dirname, source)),
-                executable = True,
-                legacy_utf8 = False,
-            )
             linker_paths[reference] = struct(
                 features = entry.get("linker_features", []),
-                path = destination,
+                name = source.split("/")[-1],
+                source = manifest_path.dirname.get_child(source),
             )
 
     sysroot_paths_dict, sysroot_labels_dict = _sysroot_paths_dict(
@@ -423,6 +415,7 @@ def llvm_config_impl(rctx):
         llvm_dist_rel_path,
         llvm_dist_label_prefix,
         exec_dl_ext,
+        llvm_bin,
     )
 
     # BUILD file with all the generated toolchain definitions.
@@ -589,9 +582,21 @@ def _linker_descriptor(rctx, selection, version, linker_paths, exec_os, target_o
             if exec_os != target_os:
                 return None
             fail("catalogued linker '{}' was not materialized".format(reference))
+
+        # mold dispatches on argv[0]. One execution platform can link both
+        # Mach-O and ELF, so choose the executable name by target OS.
+        if reference.partition("@")[0] == "mold" and target_os == "darwin":
+            path = "bin/linkers/darwin/{}/ld64.mold".format(linker_info.name)
+        else:
+            path = "bin/linkers/{}".format(linker_info.name)
+
+        # Keep a single copy for targets sharing a driver. Symlinks across
+        # repositories break when Bazel relocates its repository contents cache.
+        if not rctx.path(path).exists:
+            rctx.file(path, rctx.read(linker_info.source), executable = True, legacy_utf8 = False)
         return struct(
-            file = linker_info.path,
-            path = linker_info.path,
+            file = path,
+            path = path,
             supports_start_end_lib = "start_end_lib" in linker_info.features,
         )
 
@@ -753,7 +758,7 @@ def _cc_toolchain_str(
         sysroot_prefix = "%sysroot%"
     if target_os == "linux":
         if add_cxx_builtin_include_dirs_before_sysroot:
-            cxx_builtin_include_directories.extend(toolchain_info.additional_include_dirs_dict.get(target_pair, []))
+            cxx_builtin_include_directories.extend(_dict_value(toolchain_info.additional_include_dirs_dict, target_pair, []))
 
             # Add GCC C++ headers from sysroot when using libstdc++.
             # These paths are needed because clang doesn't automatically add them
@@ -788,7 +793,7 @@ def _cc_toolchain_str(
         fail("Unreachable")
 
     if not add_cxx_builtin_include_dirs_before_sysroot:
-        cxx_builtin_include_directories.extend(toolchain_info.additional_include_dirs_dict.get(target_pair, []))
+        cxx_builtin_include_directories.extend(_dict_value(toolchain_info.additional_include_dirs_dict, target_pair, []))
 
     template = """
 # CC toolchain for cc-clang-{suffix}.
@@ -846,6 +851,9 @@ cc_toolchain_config(
     llvm_version = "{llvm_version}",
     linker_path = {linker_path},
     linker_supports_start_end_lib = {linker_supports_start_end_lib},
+    test_mold = {test_mold},
+    fat_lto_mold = {fat_lto_mold},
+    fat_lto_llvmgold = {fat_lto_llvmgold},
 )
 
 {toolchain_registration}
@@ -876,7 +884,9 @@ filegroup(
 filegroup(
     name = "linker-components-{suffix}",
     srcs = [
+        ":local-{suffix}_optional_linker_files",
         ":sysroot-components-{suffix}",
+        {linker_file}
         {extra_linker_files}
         {libc_overlay_input}
     ],
@@ -914,6 +924,7 @@ filegroup(
 filegroup(
     name = "linker-components-{suffix}",
     srcs = [
+        ":local-{suffix}_optional_linker_files",
         ":sysroot-components-{suffix}",
         "{toolchain_root}:clang",
         "{toolchain_root}:ld",
@@ -1135,6 +1146,9 @@ config_setting(
         extra_compiler_files = ("\"%s\"," % _extra_compiler_label) if _extra_compiler_label else "",
         llvm_version = llvm_version,
         linker_path = repr(linker.path),
+        test_mold = repr("@@{}_test_mold//:linker".format(rctx.attr.name)),
+        fat_lto_mold = repr("@@{}_fat_lto_mold//:linker".format(rctx.attr.name)) if rctx.attr.fat_lto_llvmgold else "None",
+        fat_lto_llvmgold = repr(str(rctx.attr.fat_lto_llvmgold)) if rctx.attr.fat_lto_llvmgold else "None",
         linker_supports_start_end_lib = linker.supports_start_end_lib,
         # With Merkle-tree directory inputs, internal-use-tools already owns
         # the complete bin directory. Listing a file below it separately
@@ -1149,7 +1163,7 @@ config_setting(
 def _is_remote(rctx, exec_os, exec_arch):
     return not (_os_from_rctx(rctx) == exec_os and _arch_from_rctx(rctx) == exec_arch)
 
-def _convenience_targets_str(rctx, use_absolute_paths, llvm_dist_rel_path, llvm_dist_label_prefix, exec_dl_ext):
+def _convenience_targets_str(rctx, use_absolute_paths, llvm_dist_rel_path, llvm_dist_label_prefix, exec_dl_ext, llvm_bin):
     """Generate `cc_import`/`native_binary` aliases for the exec-platform LLVM distribution.
 
     These aliases (`clang`, `llvm-cov`, host `libc++`, ...) reference only the
@@ -1159,17 +1173,11 @@ def _convenience_targets_str(rctx, use_absolute_paths, llvm_dist_rel_path, llvm_
     target-platform libraries live under the corresponding entry in
     `target_toolchain_roots` and should be referenced from there directly.
     """
+    tools = _aliased_tools + [name for name in _optional_aliased_tools if llvm_bin.get_child(name).exists]
     if use_absolute_paths:
         llvm_dist_label_prefix = ":"
-        filenames = []
         for libname in _aliased_libs:
             filename = "lib/{}.{}".format(libname, exec_dl_ext)
-            filenames.append(filename)
-        for toolname in _aliased_tools:
-            filename = "bin/{}".format(toolname)
-            filenames.append(filename)
-
-        for filename in filenames:
             rctx.symlink(paths.join(llvm_dist_rel_path, filename), filename)
 
     lib_target_strs = []
@@ -1182,13 +1190,20 @@ cc_import(
         lib_target_strs.append(template)
 
     tool_target_strs = []
-    for name in _aliased_tools:
+    for name in tools:
+        src = "bin/" + name
+        if use_absolute_paths:
+            # internal-use-tools can stage the whole bin/ directory for every
+            # compile and link. Keep optional tools out of those inputs.
+            if name in _optional_aliased_tools:
+                src = "optional-tools/" + name
+            rctx.symlink(llvm_bin.get_child(name), src)
         template = """
 native_binary(
     name = "{name}",
     out = "{name}",
-    src = "{{llvm_dist_label_prefix}}bin/{name}",
-)""".format(name = name)
+    src = "{{llvm_dist_label_prefix}}{src}",
+)""".format(name = name, src = src)
         tool_target_strs.append(template)
 
     return "\n".join(lib_target_strs + tool_target_strs).format(

@@ -15,10 +15,14 @@
 """Expose configuration-level feature requests without activating C++ machinery."""
 
 def _requested_feature_impl(ctx):
-    enabled = ctx.attr.feature_name in ctx.features and ctx.attr.feature_name not in ctx.disabled_features
+    active = [feature for feature in ctx.features if feature not in ctx.disabled_features]
+    enabled = ctx.attr.feature_name in active and not any([feature in active for feature in ctx.attr.incompatible_features])
     return [config_common.FeatureFlagInfo(value = "enabled" if enabled else "disabled")]
 
 requested_feature = rule(
     implementation = _requested_feature_impl,
-    attrs = {"feature_name": attr.string(mandatory = True)},
+    attrs = {
+        "feature_name": attr.string(mandatory = True),
+        "incompatible_features": attr.string_list(),
+    },
 )

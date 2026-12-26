@@ -16,7 +16,7 @@
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load("@llvm_distributions_data//:data.bzl", "LLVM_DISTRIBUTIONS")
-load(":llvm_distributions.bzl", _testing = "testing")
+load(":llvm_distributions.bzl", "available_llvm_versions", _testing = "testing")
 
 def _host(os = "linux", arch = "x86_64"):
     return struct(os = os, arch = arch, dist = struct(name = "ubuntu" if os == "linux" else os, version = "24.04" if os == "linux" else ""))
@@ -136,6 +136,36 @@ def _version_selectors_test_impl(ctx):
     asserts.equals(env, "LLVM-23.1.3-Linux-X64.tar.xz", basename)
     return unittest.end(env)
 
+def _available_versions_test_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # Duplicate compression formats are one version. A different platform,
+    # ambiguous identities and releases outside the custom catalogue are absent.
+    extras = {name: "1" * 64 for name in [
+        "LLVM-23.1.10-Linux-X64.tar.xz",
+        "LLVM-23.1.2-Linux-X64.tar.gz",
+        "LLVM-23.1.2-Linux-X64.tar.xz",
+        "LLVM-23.1.7-macOS-ARM64.tar.xz",
+        "LLVM-23.1.12-Linux-X64.tar.zst",
+        "LLVM-24.1.0-rc1-Linux-X64.tar.xz",
+        "https://one.example/LLVM-23.1.3-Linux-X64.tar.xz",
+        "https://two.example/LLVM-23.1.3-Linux-X64.tar.xz",
+    ]}
+    for allow in [False, True]:
+        rctx = struct(attr = struct(
+            exec_os = "linux",
+            exec_arch = "x86_64",
+            extra_llvm_distribution_files = [],
+            extra_llvm_distributions = extras,
+            llvm_version_allow_prereleases = allow,
+            use_builtin_llvm_distributions = False,
+        ))
+        expected = ["23.1.2", "23.1.10"] + (["24.1.0-rc1"] if allow else [])
+        asserts.equals(env, expected, available_llvm_versions(rctx, "8.5.1"))
+        expected = ["23.1.2", "23.1.10", "23.1.12"] + (["24.1.0-rc1"] if allow else [])
+        asserts.equals(env, expected, available_llvm_versions(rctx, "9.3.0"))
+    return unittest.end(env)
+
 def _published_archives_test_impl(ctx):
     env = unittest.begin(ctx)
     for os, arch, stem in [
@@ -154,6 +184,7 @@ _platforms_test = unittest.make(_platforms_test_impl)
 _fallbacks_test = unittest.make(_fallbacks_test_impl)
 _prefix_matching_test = unittest.make(_prefix_matching_test_impl)
 _version_selectors_test = unittest.make(_version_selectors_test_impl)
+_available_versions_test = unittest.make(_available_versions_test_impl)
 _published_archives_test = unittest.make(_published_archives_test_impl)
 
 def archive_selection_test_suite(name):
@@ -165,6 +196,7 @@ def archive_selection_test_suite(name):
         "fallbacks": _fallbacks_test,
         "prefix_matching": _prefix_matching_test,
         "version_selectors": _version_selectors_test,
+        "available_versions": _available_versions_test,
         "published_archives": _published_archives_test,
     }.items():
         test = name + "_" + suffix + "_test"

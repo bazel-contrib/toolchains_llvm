@@ -97,6 +97,13 @@ class DarwinLtoLibraryTest(unittest.TestCase):
         self.assertEqual(actual[:-4], args)
         self.assert_matching_library(actual)
 
+    def test_catalogued_linker_is_relative_to_wrapper(self):
+        for driver in ("linker_0", "darwin/linker_0/ld64.mold"):
+            for response_file in (False, True):
+                with self.subTest(driver=driver, response_file=response_file):
+                    actual = self.invoke([f"--ld-path=bin/linkers/{driver}", "input.o"], response_file)
+                    self.assertEqual(actual[0], f"--ld-path=external/config/bin/linkers/{driver}")
+
     def test_absolute_toolchain_prefix(self):
         self.write_wrapper(str(self.distribution) + "/")
         self.assert_matching_library(self.invoke(["input.o"]))

@@ -85,8 +85,8 @@ toolchain.
 
 Installation uses Bzlmod; legacy WORKSPACE setup is no longer supported.
 See the [changelog](CHANGELOG.md) for feature availability,
-and [rules.bzl](toolchain/rules.bzl) for configuration attributes. To use your own
-LLVM installation or archives, see [Bring Your Own LLVM](#bring-your-own-llvm).
+and the [attribute reference](#customizations) for configuration options.
+To use your own LLVM installation or archives, see [Bring Your Own LLVM](#bring-your-own-llvm).
 
 <!-- Release notes template: .github/workflows/release_notes_template.txt -->
 
@@ -123,9 +123,20 @@ llvm.toolchain(
 
 ### Customizations
 
-We currently offer limited customizability through attributes of the
-[llvm_toolchain\_\* rules](toolchain/rules.bzl). You can send us a PR to add
-more configuration attributes.
+The [LLVM extension](toolchain/extensions/llvm.bzl) defines the tags available in
+`MODULE.bazel`. The [attribute definitions](toolchain/internal/repo.bzl) give
+the types, defaults and descriptions behind `llvm.toolchain`.
+
+- `common_attrs` covers execution platforms and archive selection.
+- `llvm_repo_attrs` adds download settings such as `llvm_mirror` and `strip_prefix`.
+- `_compiler_configuration_attrs` covers target-specific compilation and linking.
+  For example, `compile_flags = {"": ["-Wextra"]}` appends `-Wextra` to the
+  defaults for every target. `extra_compile_flags` appends more flags after
+  those. `opt_compile_flags` replaces the default list for optimized builds.
+- `llvm_config_attrs` adds linker selection and path handling. The extension
+  removes internal settings and exposes some inputs through separate tags.
+  Use `llvm.toolchain_root`, `llvm.target_toolchain_root` and `llvm.sysroot`
+  for roots, matching the `name` of the toolchain.
 
 Each toolchains_llvm release contains a snapshot of the LLVM distributions
 known when it was published. You do not have to wait for another
@@ -360,6 +371,30 @@ vim bin/cc_wrapper.sh # Review to ensure relative paths, etc. are good.
 See [bazel
 tutorial](https://docs.bazel.build/versions/main/tutorial/cc-toolchain-config.html)
 for how CC toolchains work in general.
+
+### Query available LLVM versions
+
+To list compiler versions for a dependency update bot, add this repository to
+`MODULE.bazel` alongside the `toolchains_llvm` dependency:
+
+```starlark
+llvm_versions = use_repo_rule("@toolchains_llvm//toolchain:versions.bzl", "llvm_versions")
+llvm_versions(name = "available_llvm")
+```
+
+On Linux and macOS, `bazel run @available_llvm//:list` prints a JSON array of
+version strings in ascending order. The launcher requires `/bin/sh`. Bazel
+targets can read `@available_llvm//:versions.json` directly without the
+launcher. The query uses the pinned catalogue and does not download a compiler.
+
+The list follows automatic archive selection for the execution host and Bazel
+version. It includes one entry per unambiguous compiler release, omitting
+package revisions and, by default, prereleases. It can be empty. To match a
+custom selection, pass the same `exec_os`, `exec_arch`,
+`use_builtin_llvm_distributions`, `extra_llvm_distribution_files`,
+`extra_llvm_distributions` and `llvm_version_allow_prereleases` settings as
+your toolchain. Explicit URLs, local installations and target runtime
+requirements are outside this catalogue query.
 
 ### Requirements
 
@@ -1027,6 +1062,52 @@ the / read-only mount. Note that this will make your builds non-hermetic.
 The toolchain is tested to work with `rules_go`, `rules_rust`, and
 `rules_foreign_cc`.
 
+### Objective-C on macOS
+
+`objc_library` requires the Apple CC toolchain. The Unix C/C++ configuration
+used here does not provide Objective-C actions. Registering it for macOS can
+cause the error "Compiling objc_library targets requires the Apple CC toolchain".
+
+For a project that uses LLVM on Linux and Objective-C on macOS, configure
+[apple_support](https://github.com/bazelbuild/apple_support#toolchain-setup)
+and set `supported_platforms = ["linux"]` on `llvm.toolchain`. Keep the
+`@llvm_toolchain//:all` registration. This leaves all native macOS C/C++ and
+Objective-C targets to the other registered toolchains. The
+[platform restriction](#restricting-configuration-to-selected-platforms)
+applies to the execution host, so it does not select different compilers by
+source language or prevent cross-compilation.
+
+### Clang configuration files
+
+To pass a [Clang configuration file](https://clang.llvm.org/docs/UsersManual.html#configuration-files)
+to sandboxed actions, declare it as an input and pass its execution-root path
+to the driver. For example, put `compile.cfg` and `link.cfg` next to your root
+`BUILD.bazel` and add `exports_files(["compile.cfg", "link.cfg"])` to that file.
+Add these settings to the Quickstart toolchain:
+
+```starlark
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "23.1.5",
+    extra_compiler_files = "//:compile.cfg",
+    extra_compile_flags = {"": ["--config=./compile.cfg"]},
+    extra_linker_files = "//:link.cfg",
+    extra_link_flags = {"": ["--config=./link.cfg"]},
+)
+```
+
+Try `-DPROJECT_CONFIG=42` in `compile.cfg` and `-Wl,-v` in `link.cfg`.
+The `./` makes Clang read an explicit path instead of searching configuration
+directories. Declare any included files too, for example with a `filegroup`.
+Ordinary config options precede command-line flags, so later flags can override
+them. This example uses source files in the main module and assumes the Clang
+driver supports `--config`.
+
+### Code coverage
+
+See [C++ code coverage with LLVM](docs/code-coverage.md) for a combined LCOV
+report and a per-test HTML report with branch counts using `llvm-cov show`.
+
 ### Accessing tools
 
 The LLVM distribution also provides several tools like `clang-format`. You can
@@ -1049,6 +1130,39 @@ then they can be referenced as:
 - `@llvm_toolchain//:omp`
 - `@llvm_toolchain//:clang-format`
 - `@llvm_toolchain//:llvm-cov`
+
+### Debugging with LLDB
+
+When the execution distribution includes `bin/lldb`, the configuration
+repository exposes it as `@llvm_toolchain//:lldb`. For a local debug build:
+
+```sh
+bazel run @llvm_toolchain//:lldb -- --version
+bazel run -c dbg --run_under='@llvm_toolchain//:lldb --' //:hello
+```
+
+At the LLDB prompt, set a breakpoint with `breakpoint set --name main`
+and enter `run`. Debugging requires the distribution's runtime libraries and
+host support for launching a debugger. A distribution without LLDB still
+works for ordinary C/C++ builds.
+
+### clangd and compiler wrappers
+
+A compilation database generated for this toolchain may name `cc_wrapper.sh`
+as the compiler. To let clangd query that wrapper for its system include paths,
+add its path to clangd's `--query-driver` option. Find the wrapper in the
+compilation database and replace the placeholder below with its absolute path
+after confirming it belongs to your trusted toolchain. For example, in VS Code's
+clangd extension settings:
+
+```json
+"clangd.arguments": ["--query-driver=/absolute/path/to/trusted/cc_wrapper.sh"]
+```
+
+If you already allow other compiler drivers, include their patterns in the same
+comma-separated option. clangd may execute matching drivers when processing a
+compilation database, so allow only paths you trust. See [clangd's system headers documentation](https://clangd.llvm.org/guides/system-headers#query-driver)
+for details.
 
 ### Linker selection
 
@@ -1138,17 +1252,24 @@ and execution platform. Optional linker capabilities are declared in
 `first`, `latest`, and constrained selections consider only versions that have
 an artifact for the current execution platform.
 
-[mold](https://github.com/rui314/mold) is available for Linux execution
-platforms and Linux/ELF targets. It is never selected by default or by `auto`.
-Select it like any other catalogued linker and provide a version requirement
-using the same syntax as `llvm_version`:
+[mold](https://github.com/rui314/mold) is available on Linux x86_64 and
+AArch64, and on Apple Silicon Macs starting with
+[mold 3.1.0](https://github.com/rui314/mold/releases/tag/v3.1.0). Upstream
+marks Mach-O support as beta. The macOS archive runs on arm64 and can link
+both arm64 and x86_64 Mach-O targets. Intel Macs have no prebuilt archive.
+The toolchain invokes `ld64.mold` for Darwin targets and keeps the ELF driver
+for Linux targets, including when cross-compiling from macOS.
+
+Select mold explicitly and provide a version requirement using the same
+syntax as `llvm_version`. This example uses mold only for macOS arm64 targets.
+Use `linker = {"": "mold"}` to select it for all targets.
 
 ```starlark
 llvm.toolchain(
     name = "llvm_toolchain",
-    llvm_version = "23.1.2",
-    linker = {"": "mold"},
-    linker_version = "latest:>=2.40.0,<3.0.0",
+    llvm_version = "23.1.5",
+    linker = {"darwin-aarch64": "mold"},
+    linker_version = "3.1.0",
 )
 ```
 
@@ -1156,17 +1277,12 @@ For per-target requirements use `linker_versions`, keyed like the `linker`
 map. Setting both `linker_version` and `linker_versions` is an error.
 `linker_version = "latest"` selects the newest mold release known to the
 catalogue. To use an already installed mold instead of downloading one, provide
-its absolute path, for example `linker = {"": "/usr/bin/mold"}`. The `auto`
-selection resolves the platform's native `ld`; it does not search for mold.
+its absolute path, for example `linker = {"": "/usr/bin/mold"}` on Linux.
+For Darwin targets, point to the installed `ld64.mold` executable. The `auto`
+selection resolves the platform's native `ld`. It does not search for mold.
 Version requirements apply only to catalogue selections. They are ignored for
 `auto`, absolute paths, and the linker included in the LLVM distribution, so a
 default `linker_version` can be combined with platform-specific overrides.
-
-Clang LTO with mold requires a compatible `LLVMgold.so` plugin and its runtime
-dependencies as declared linker inputs. The standalone mold download does not
-supply them; use the LLVM-distribution linker for LTO unless you provide the
-matching plugin. Bazel's `thin_lto` feature also requires a linker compatible
-with its indexing actions.
 
 ##### Optional mold module version inference
 
@@ -1199,7 +1315,7 @@ llvm.toolchain(
 )
 ```
 
-The bundled catalogue includes mold 3.0.0 and retains previously catalogued
+The bundled catalogue includes mold 3.1.0 and retains previously catalogued
 versions. See [`linkers.jsonc`](toolchain/distributions/linkers.jsonc) for the
 complete version list.
 
@@ -1215,6 +1331,63 @@ Catalogued executables are copied into the generated toolchain's declared linker
 inputs, so sandboxed and remote actions receive them. A selected linker cannot
 be built with the toolchain that is supposed to use it because that would create
 a linker bootstrap cycle.
+
+#### Native test links with mold (Linux)
+
+Use `--features=test_link_mold` to select mold for `cc_test` executables.
+This works with ordinary C and C++ compilation. Other targets keep their
+configured linker.
+
+```sh
+bazel test --features=test_link_mold //:core_test
+```
+
+The test linker defaults to mold 3.1.0. Set `test_mold_version` on
+`llvm.toolchain` to choose another catalogued version at least that recent.
+Tests use the native code when objects also contain bitcode. Bazel's
+`thin_lto` pipeline takes precedence when enabled.
+
+#### Optional mold release links with LLVMgold (Linux)
+
+[Selective FatLTO](#selective-fatlto-linux) uses bundled LLD by default.
+To select mold for marked release links, supply a single-file label for a compatible
+`LLVMgold.so` built for the execution platform and matching the compiler.
+Neither the minimal archive nor mold supplies the plugin. If it needs shared
+libraries, include them in the plugin target's runfiles so sandboxed and
+remote links receive them with the plugin. This example assumes the plugin
+can load the libraries from their paths in the plugin repository.
+
+```starlark
+filegroup(
+    name = "plugin",
+    srcs = ["LLVMgold.so"],
+    data = [":runtime_libraries"],
+    visibility = ["//visibility:public"],
+)
+```
+
+Use the single-file target in your module.
+
+```starlark
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "23.1.5",
+    fat_lto_mold_version = "3.1.0",
+    fat_lto_llvmgold = "@my_llvm_plugins//:plugin",
+)
+```
+
+`fat_lto_mold_version` defaults to `3.1.0` and uses the
+[linker catalogue](#catalogued-linkers) independently of `test_mold_version`
+and `linker_version`.
+Use mold 3.1.0 or newer. The plugin is passed only to marked release links.
+Bazel shares linker inputs within each toolchain configuration. Enabling
+the test linker makes its executable a declared input for that configuration.
+Configuring LLVMgold and enabling fat objects also adds the release linker
+and plugin to the inputs. Global ThinLTO, ASan, MSan or TSan requests skip
+those release inputs. Only matching link actions invoke those tools.
+With a custom catalogue, Bazel uses ordinary archives unless all selected
+linkers advertise `start_end_lib`.
 
 ### C++ named modules
 
@@ -1278,6 +1451,54 @@ The toolchain supports Bazel's `layering_check` feature, which relies on
 deps (also known as "depend on what you use") for `cc_*` rules. This feature
 can be enabled by enabling the `layering_check` feature on a per-target,
 per-package or global basis.
+
+### Selective FatLTO (Linux)
+
+Use [LLVM FatLTO](https://llvm.org/docs/FatLTO.html) to share C and C++
+objects between native test links and optimized release links. For Linux ELF
+targets with Clang and LLD 18 or newer, enable the same compilation feature
+for both builds. Mark each release `cc_binary` or `cc_shared_library` with a
+rule feature.
+
+```starlark
+cc_library(name = "core", srcs = ["core.cc"], linkstatic = True)
+cc_test(name = "core_test", srcs = ["core_test.cc"], deps = [":core"])
+cc_binary(
+    name = "app",
+    srcs = ["main.cc"],
+    features = ["fat_lto_link"],
+    deps = [":core"],
+)
+```
+
+```sh
+bazel test -c opt --features=fat_lto_objects //:core_test
+bazel build -c opt --features=fat_lto_objects //:app
+```
+
+| Selection                     | Effect                                                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `--features=fat_lto_objects`  | Compile with `-flto=full -ffat-lto-objects`. Each object contains machine code and an embedded `.llvm.lto` section. |
+| `features = ["fat_lto_link"]` | With `fat_lto_objects` enabled, use full LTO on this final link. The default release linker is the bundled LLD.     |
+
+The bundled LLD in minimal hermetic-LLVM supports this workflow directly.
+Unmarked targets keep their configured linker. Both the `cc_test` executable
+and the helper library built by `dynamic_link_test_srcs` link natively even
+if they inherit the release marker. A `testonly` helper binary is still a
+binary, so mark releases individually or opt helpers out with
+`features = ["-fat_lto_link"]`.
+
+The marker alone has no effect. Set `features = ["-fat_lto_objects"]` on a
+test or test-only library to skip bitcode generation for its own sources.
+Its dependencies still use their usual settings. Bazel's `thin_lto` takes
+precedence. The `asan`, `msan` and `tsan` features suppress FatLTO to avoid
+[duplicate instrumentation](https://github.com/llvm/llvm-project/issues/159629).
+
+Keep compilation options, platforms and configurations consistent so Bazel
+can reuse library objects. PIC and non-PIC objects remain separate. A final
+link can optimize across its bitcode inputs, including static library members.
+Already linked shared libraries retain their own optimization boundaries.
+Fat objects cost additional compile time and storage.
 
 ### ThinLTO
 
@@ -1504,6 +1725,11 @@ The repository rename changed the checksums and `strip_prefix` values of generat
 source archives for releases before 0.10.1. Read the
 [repository rename notes](REPO_RENAME.md) for the updated values. Releases starting
 with 0.10.1 provide stable release artifacts instead.
+
+## Contributing
+
+See the [contributor guide](CONTRIBUTING.md) for local tests, CI scenarios and
+review contacts.
 
 ## Related projects and resources
 

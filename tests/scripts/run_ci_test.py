@@ -509,6 +509,12 @@ class InventoryTest(unittest.TestCase):
         self.assertTrue(any(c.bazel == "8.*" for c in scenarios("linux", "cross") if "msan-catalog" in c.name))
         self.assertTrue(any(c.bazel == "8.*" for c in scenarios("macos", "linkers") if "thin-lto" in c.name))
 
+    def test_reproducibility_on_all_three_hosts(self):
+        arm = scenarios("linux", "arm64")
+        self.assertEqual([case.name for case in arm], ["reproducibility"])
+        for host in ("linux", "macos"):
+            self.assertIn(arm[0], scenarios(host, "distributions"))
+
     def test_all_linux_stdlib_variants_remain(self):
         for stdlib in ("libc++", "stdc++", "dynamic-stdc++"):
             cases = scenarios("linux", "external-" + stdlib)

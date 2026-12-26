@@ -82,19 +82,27 @@ def _merge_catalogue(catalogue, extra):
                 merged_versions[version] = merged_platforms
             merged_platforms.update(platforms)
 
-def resolve_linker_distribution(catalogue, linker, version_selection, platform, *, allow_prereleases = False):
+def resolve_linker_distribution(catalogue, linker, version_selection, platform, *, allow_prereleases = False, allow_missing = False):
     """Resolve a version against releases available for an execution platform."""
     versions = catalogue.get(linker)
     if not versions:
         fail("unknown linker '{}'; known linkers: {}".format(linker, ", ".join(sorted(catalogue.keys()))))
+    if allow_missing:
+        # Skip cross-only selections only if they are valid somewhere in the
+        # catalogue. Unknown versions must still report a configuration error.
+        version_selectors.resolve(version_selection, versions.keys(), allow_prereleases = allow_prereleases)
     available_versions = [
         version
         for version, platforms in versions.items()
         if platform in platforms
     ]
     if not available_versions:
+        if allow_missing:
+            return None
         fail("linker '{}' has no executable for the {} execution platform".format(linker, platform))
-    version = version_selectors.resolve(version_selection, available_versions, allow_prereleases = allow_prereleases)
+    version = version_selectors.resolve(version_selection, available_versions, allow_prereleases = allow_prereleases, allow_missing = allow_missing)
+    if version == None:
+        return None
     return version, versions[version][platform]
 
 def _mold_version(rctx):
@@ -127,19 +135,23 @@ def _linker_distributions_repository_impl(rctx):
         else:
             linker, version_selection = _parse_reference(reference)
         version_selection = version_selectors.resolve_environment(rctx, version_selection)
-        versions = catalogue.get(linker)
-        if not versions:
-            fail("unknown linker '{}'; known linkers: {}".format(linker, ", ".join(sorted(catalogue.keys()))))
-        available_platforms = {
-            available_platform: True
-            for platforms in versions.values()
-            for available_platform in platforms.keys()
-        }
-        if platform not in available_platforms:
-            exec_os = platform.split("-")[0]
-            if all([target and target.split("-")[0] != exec_os for target in references[reference]]):
-                continue
-        _, distribution = resolve_linker_distribution(catalogue, linker, version_selection, platform, allow_prereleases = rctx.attr.linker_version_allow_prereleases)
+
+        # A cross-only pin can predate support for this execution platform.
+        # Keep native and default selections mandatory.
+        exec_os = platform.split("-")[0]
+        resolved = resolve_linker_distribution(
+            catalogue,
+            linker,
+            version_selection,
+            platform,
+            allow_prereleases = rctx.attr.linker_version_allow_prereleases,
+            allow_missing = all([target and target.split("-")[0] != exec_os for target in references[reference]]),
+        )
+        if resolved == None:
+            continue
+        version, distribution = resolved
+        if rctx.attr.minimum_version and _semver.lt(version, rctx.attr.minimum_version):
+            fail("{} {} is too old, need {} or newer".format(linker, version, rctx.attr.minimum_version))
 
         extraction_dir = "_extract/{}".format(index)
         rctx.download_and_extract(
@@ -161,11 +173,19 @@ def _linker_distributions_repository_impl(rctx):
         }
 
     rctx.file("linkers.json", json.encode(manifest) + "\n")
-    rctx.file("BUILD.bazel", """\
+    build = """\
 package(default_visibility = ["//visibility:public"])
 
 exports_files(["linkers.json"])
-""")
+"""
+    if len(manifest) == 1:
+        [entry] = manifest.values()
+        build = 'load("{}", "catalogued_linker")\n'.format(Label("//toolchain/internal:link_features.bzl")) + build
+        build += 'catalogued_linker(name = "linker", src = {}, linker_features = {})\n'.format(
+            repr(entry["path"]),
+            repr(entry["linker_features"]),
+        )
+    rctx.file("BUILD.bazel", build)
 
 linker_distributions_repository = repository_rule(
     implementation = _linker_distributions_repository_impl,
@@ -179,6 +199,7 @@ linker_distributions_repository = repository_rule(
         "exec_os": attr.string(),
         "extra_catalogues": attr.label_list(allow_files = [".json", ".jsonc"]),
         "linkers": attr.string_dict(mandatory = True),
+        "minimum_version": attr.string(),
         "mold_source": attr.label(allow_single_file = True),
         "use_builtin_catalogue": attr.bool(default = True),
     },
@@ -238,6 +259,8 @@ def _linker_version_test_writer_impl(ctx):
         "latest linux-x86_64 -> {} {}".format(linux_version, "start_end_lib" in linux_distribution.get("linker_features", [])),
         "latest darwin-aarch64 -> {} {}".format(darwin_version, "start_end_lib" in darwin_distribution.get("linker_features", [])),
         "merged override -> {}".format(catalogue["test"]["1.0.0"]["linux-x86_64"]["binary"]),
+        "cross-only pin -> {}".format(resolve_linker_distribution(catalogue, "test", "1.0.0", "darwin-aarch64", allow_missing = True)),
+        "cross-only range -> {}".format(resolve_linker_distribution(catalogue, "test", "latest:<2.0.0", "darwin-aarch64", allow_missing = True)),
     ]
     warning_results = [
         "{} -> {}".format(name, llvm_23_macos_uses_bundled_linker(version, linkers))

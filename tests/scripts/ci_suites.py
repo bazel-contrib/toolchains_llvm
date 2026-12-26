@@ -58,18 +58,23 @@ def scenarios(host, group):
     if group == "linkers":
         result = versions("local-linker", "run_local_linker_tests.sh", ("9.*", "latest"))
         if host == "macos":
+            result += versions("mold-manual", "run_mold_linker_tests.sh", ("8.*", "9.*"), "mold_manual")
             result += [script("packaged-sdk-compatibility", "9.*", "run_native_sdk_linker_test.sh")]
             result += versions("thin-lto", "run_darwin_thin_lto_tests.sh", ("8.*", "9.*", "latest"))
             result += [script("unsupported-msan", "9.0.0", "run_unsupported_msan_test.sh")]
         else:
+            result += versions("fat-lto", "run_fat_lto_tests.sh", ("8.*", "9.*"))
             result += versions("mold-module", "run_mold_linker_tests.sh", ("8.*", "9.*", "latest"), "mold_module")
             result += versions("mold-manual", "run_mold_linker_tests.sh", ("8.*", "9.*", "latest"), "mold_manual")
         return result
+    if group == "arm64" and host == "linux":
+        return [script("reproducibility", "9.*", "run_reproducibility_tests.sh")]
     if group == "distributions":
         return [
             script("archive-xz", "9.2.0", "run_llvm_23_archive_test.sh", EXPECTED_LLVM_ARCHIVE_SUFFIX=".tar.xz"),
             script("archive-zstd", "9.3.0", "run_llvm_23_archive_test.sh", EXPECTED_LLVM_ARCHIVE_SUFFIX=".tar.zst"),
             *versions("hermetic-catalog", "run_hermetic_llvm_tests.sh"),
+            script("reproducibility", "9.*", "run_reproducibility_tests.sh"),
         ]
     if group == "external":
         return versions("external-default", "run_external_tests.sh", TEST_STDLIB="default")

@@ -68,10 +68,8 @@ common_attrs = {
     ),
     "extra_llvm_distributions": attr.string_dict(
         mandatory = False,
-        doc = ("A dictionary that maps distributions to their SHA256 values. " +
-               "It allows for simple additon of llvm distributiosn using the " +
-               "'utils/lvm_checksums.sh' tool. This also allows to use the " +
-               "distributions lists of future toolchain versions."),
+        doc = ("Map additional distribution names or URLs to their SHA-256 values. " +
+               "Use utils/extra_distributions.sh -v <version> for official LLVM releases."),
     ),
     "extra_llvm_distribution_files": attr.label_list(
         allow_files = [".json", ".jsonc"],
@@ -231,7 +229,8 @@ _compiler_configuration_attrs = {
         doc = ("Additional builtin include directories to be added to the default system " +
                "directories, for each target OS and arch pair you want to support " +
                "({}); ".format(_target_pairs) +
-               "see documentation for bazel's create_cc_toolchain_config_info."),
+               "an empty key supplies a default for target pairs without an explicit entry. " +
+               "See documentation for bazel's create_cc_toolchain_config_info."),
     ),
     "libc_overlay": attr.string_dict(
         doc = "LLVM libc overlay archive labels by Linux target, supplied by llvm.libc_overlay.",
@@ -276,14 +275,13 @@ _compiler_configuration_attrs = {
                "and the compiler's default C standard is used."),
     ),
     # For default values of all the below flags overrides, consult
-    # cc_toolchain_config.bzl in this directory.
+    # toolchain/cc_toolchain_config.bzl.
     "compile_flags": attr.string_list_dict(
         mandatory = False,
-        doc = ("Override for compile_flags, replacing the default values. " +
+        doc = ("Append to the default compile_flags before extra_compile_flags. " +
                "`{toolchain_path_prefix}` in the flags will be substituted by the path " +
                "to the root LLVM distribution directory. Provide one list for each " +
-               "target OS and arch pair you want to override " +
-               "({}); empty key overrides all.".format(_target_pairs)),
+               "target OS and arch pair ({}). An empty key applies to all.".format(_target_pairs)),
     ),
     "conly_flags": attr.string_list_dict(
         mandatory = False,
@@ -293,19 +291,17 @@ _compiler_configuration_attrs = {
     ),
     "cxx_flags": attr.string_list_dict(
         mandatory = False,
-        doc = ("Override for cxx_flags, replacing the default values. " +
+        doc = ("Append to the default cxx_flags before extra_cxx_flags. " +
                "`{toolchain_path_prefix}` in the flags will be substituted by the path " +
                "to the root LLVM distribution directory. Provide one list for each " +
-               "target OS and arch pair you want to override " +
-               "({}); empty key overrides all.".format(_target_pairs)),
+               "target OS and arch pair ({}). An empty key applies to all.".format(_target_pairs)),
     ),
     "link_flags": attr.string_list_dict(
         mandatory = False,
-        doc = ("Override for link_flags, replacing the default values. " +
+        doc = ("Append to the default link_flags before extra_link_flags. " +
                "`{toolchain_path_prefix}` in the flags will be substituted by the path " +
                "to the root LLVM distribution directory. Provide one list for each " +
-               "target OS and arch pair you want to override " +
-               "({}); empty key overrides all.".format(_target_pairs)),
+               "target OS and arch pair ({}). An empty key applies to all.".format(_target_pairs)),
     ),
     "archive_flags": attr.string_list_dict(
         mandatory = False,
@@ -521,6 +517,16 @@ llvm_config_attrs.update({
     "feature_condition": attr.label(doc = "Internal configuration predicate for a feature-conditioned toolchain variant."),
     "feature_variants": attr.label_list(doc = "Internal registration manifests for feature-conditioned toolchain variants."),
     "feature_base_llvm": attr.label(doc = "Internal shared LLVM archive for a feature variant."),
+    "test_mold_version": attr.string(
+        doc = "Catalogue version or selector for test_link_mold. Defaults to mold 3.1.0.",
+    ),
+    "fat_lto_mold_version": attr.string(
+        doc = "Catalogue version or selector for release links with fat_lto_llvmgold. Defaults to mold 3.1.0.",
+    ),
+    "fat_lto_llvmgold": attr.label(
+        allow_single_file = True,
+        doc = "Optional matching LLVMgold.so for fat_lto_link. Selects mold for marked Linux links. Include runtime libraries in the plugin target's runfiles.",
+    ),
     "linker": attr.string_dict(
         mandatory = False,
         doc = ("Linker selection for each target OS and architecture pair ({}). " +

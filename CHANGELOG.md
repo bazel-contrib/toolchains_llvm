@@ -9,6 +9,20 @@ for release artifacts and the [README](README.md) for configuration and requirem
 
 ## 2.0.0
 
+### Selective FatLTO on Linux
+
+- Share native code and LLVM bitcode in C and C++ objects with
+  `--features=fat_lto_objects`. Mark release binaries and shared libraries
+  with `features = ["fat_lto_link"]` for full LTO using bundled LLD by default.
+  Bazel's ThinLTO pipeline and the ASan, MSan and TSan features take precedence.
+
+### Optional Linux linkers
+
+- Use `--features=test_link_mold` to link `cc_test` executables natively with
+  catalogued mold. Set `test_mold_version` to choose the test linker version.
+- Supply `fat_lto_llvmgold` to use mold for marked release links. Its
+  `fat_lto_mold_version` setting is independent of the test linker.
+
 ### Bzlmod-only installation
 
 - Remove legacy WORKSPACE dependency setup and integration fixtures. Configure
@@ -118,6 +132,8 @@ for release artifacts and the [README](README.md) for configuration and requirem
 
 ### Archive updates and selection
 
+- Add mold 3.1.0 for Apple Silicon Macs. Darwin targets use the beta Mach-O
+  linker `ld64.mold`, while Linux targets continue to use the ELF linker.
 - Add checksum-pinned LLVM 23.1.6 and 23.1.7 archives for Linux ARM64/x86_64
   and Windows ARM64/x86_64, retaining both xz and zstd metadata. These updates
   do not add macOS archives; existing versions remain available.

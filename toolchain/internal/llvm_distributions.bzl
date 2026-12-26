@@ -711,11 +711,7 @@ def _is_requirement(version_or_requirements):
             return True
     return False
 
-def _required_llvm_release_name(*, version_or_requirements, all_llvm_distributions, host_info, bazel_version, allow_prereleases = False):
-    if not _is_requirement(version_or_requirements):
-        basename, error = _find_llvm_basename_or_error(version_or_requirements, all_llvm_distributions, host_info, bazel_version = bazel_version)
-        return compiler_version(version_or_requirements), basename, error
-
+def _available_llvm_releases(all_llvm_distributions, host_info, bazel_version):
     # Restrict to unambiguous host-compatible archives before selecting a version.
     available = {}
     platform_distributions = [(name, info) for name, info in all_llvm_distributions.items() if "platforms" in getattr(info, "metadata", {})]
@@ -724,9 +720,32 @@ def _required_llvm_release_name(*, version_or_requirements, all_llvm_distributio
         version = info.version_string if hasattr(info, "version_string") else _distribution_version_string(distribution)
         if version not in available:
             available[version] = _find_llvm_basename_list(version, all_llvm_distributions, host_info, bazel_version = bazel_version, platform_distributions = platform_distributions)
+    return [(version, names[0]) for version, names in available.items() if len(names) == 1]
+
+def available_llvm_versions(rctx, bazel_version):
+    """Return selectable compiler versions for the versions repository."""
+    builtins, extras, _, metadata = _configured_distribution_data(rctx)
+    distributions = _get_all_llvm_distributions(
+        llvm_distributions = builtins,
+        extra_llvm_distributions = extras,
+        parsed_llvm_version = None,
+        metadata = metadata,
+    )
+    releases = _available_llvm_releases(distributions, host_info(rctx), bazel_version)
+    return _semver.sorted([
+        version
+        for version, _ in releases
+        if rctx.attr.llvm_version_allow_prereleases or not _semver.is_prerelease(version)
+    ])
+
+def _required_llvm_release_name(*, version_or_requirements, all_llvm_distributions, host_info, bazel_version, allow_prereleases = False):
+    if not _is_requirement(version_or_requirements):
+        basename, error = _find_llvm_basename_or_error(version_or_requirements, all_llvm_distributions, host_info, bazel_version = bazel_version)
+        return compiler_version(version_or_requirements), basename, error
+
     selected = version_selectors.select(
         version_or_requirements,
-        [(version, names[0]) for version, names in available.items() if len(names) == 1],
+        _available_llvm_releases(all_llvm_distributions, host_info, bazel_version),
         key = lambda item: item[0],
         allow_prereleases = allow_prereleases,
     )

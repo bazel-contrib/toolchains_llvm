@@ -9,14 +9,22 @@ def workflow():
     return {"jobs": {
         "linux": {"runs-on": "ubuntu-latest", "strategy": {"fail-fast": False, "matrix": {"suite": list(LINUX_GROUPS)}},
                   "steps": [{"run": "sudo sysctl -w vm.mmap_rnd_bits=28", "if": sanitizer_condition()}]},
+        "linux_arm64": {"runs-on": "ubuntu-24.04-arm", "steps": [{"run": "python3 tests/scripts/run_ci.py linux arm64"}]},
         "macos": {"runs-on": "macos-latest", "strategy": {"fail-fast": False, "matrix": {"suite": list(MACOS_GROUPS)}}},
-        "required_checks_done": {"runs-on": "ubuntu-latest", "needs": ["linux", "macos"]},
+        "required_checks_done": {"runs-on": "ubuntu-latest", "needs": ["linux", "linux_arm64", "macos"]},
     }}
 
 
 class WorkflowTest(unittest.TestCase):
     def test_expected_groups_and_budget(self):
-        self.assertEqual(validate(workflow()), (18, 3))
+        self.assertEqual(validate(workflow()), (19, 3))
+
+    def test_native_arm64_checks_host_and_scenario(self):
+        for change in ({"runs-on": "ubuntu-latest"}, {"steps": []}):
+            doc = workflow()
+            doc["jobs"]["linux_arm64"].update(change)
+            with self.assertRaisesRegex(ValueError, "native Linux ARM64"):
+                validate(doc)
 
     def test_missing_gate_dependency_fails(self):
         doc = workflow()
