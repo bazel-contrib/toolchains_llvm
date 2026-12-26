@@ -25,7 +25,7 @@ def validate(workflow):
         if job["strategy"].get("fail-fast", True):
             raise ValueError("Independent scenario groups must not cancel each other: " + name)
     arm = jobs.get("linux_arm64", {})
-    if arm.get("runs-on") != "ubuntu-24.04-arm" or not any(
+    if arm.get("runs-on") != "ubuntu-26.04-arm" or not any(
         "tests/scripts/run_ci.py linux arm64" in step.get("run", "") for step in arm.get("steps", [])
     ):
         raise ValueError("Missing native Linux ARM64 scenario")
