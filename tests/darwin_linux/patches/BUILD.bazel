@@ -1,4 +1,5 @@
 exports_files([
     "kido_source_clock.patch",
+    "kido_source_version.patch",
     "rules_kido_cli_override.patch",
 ])

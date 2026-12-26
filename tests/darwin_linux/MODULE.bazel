@@ -30,16 +30,11 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 go_sdk.download(version = "1.26.3")
 
-KIDO_COMMIT = "737ca58f5c9df2cfbff96735f767528244cd9cb1"
-KIDO_SHA256 = "01e9b230114148309a62d7c1de22ea58208b825ddfd7ee8a1d46bf8c6bc20780"
-KIDO_URL = "https://github.com/kido-sh/kido/archive/" + KIDO_COMMIT + ".tar.gz"
+# Let go.mod and go.sum select and verify the source used by the CLI build.
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.from_file(go_mod = "//:go.mod")
-go_deps.archive_override(
+go_deps.module_override(
     path = "github.com/kido-sh/kido",
-    sha256 = KIDO_SHA256,
-    strip_prefix = "kido-" + KIDO_COMMIT,
-    urls = [KIDO_URL],
     patch_strip = 1,
     patches = [
         "@rules_kido//runner:kido-tcg-clock.patch",
@@ -47,17 +42,11 @@ go_deps.archive_override(
         "@rules_kido//runner:kido-reported-capacity.patch",
         "@rules_kido//runner:kido-disk-scan.patch",
         "@rules_kido//release:kido-build.patch",
+        "//patches:kido_source_version.patch",
         "//patches:kido_source_clock.patch",
     ],
 )
-use_repo(
-    go_deps,
-    "com_github_creack_pty",
-    "com_github_kido_sh_kido",
-    "com_github_klauspost_compress",
-    "org_golang_x_sys",
-    "org_golang_x_term",
-)
+use_repo(go_deps, "com_github_kido_sh_kido")
 
 http_archive(
     name = "macos_sdk",
