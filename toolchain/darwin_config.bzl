@@ -27,9 +27,18 @@ def _impl(rctx):
         sha256 = "c9314a55a44818b9675daa813e524fedec61997f800c74cc94137f309dbe2e00",
         output = "unix_cc_toolchain_config.bzl",
     )
+
+    # Backport rules_cc's coverage filter to the last Darwin-capable config.
+    # Leave link instrumentation and legacy Bazel behavior intact.
+    rctx.patch(rctx.attr._coverage_patch)
     rctx.file("BUILD.bazel", 'exports_files(["unix_cc_toolchain_config.bzl"])\n')
     if hasattr(rctx, "repo_metadata"):
         return rctx.repo_metadata(reproducible = True)
     return None
 
-darwin_config_repository = repository_rule(implementation = _impl)
+darwin_config_repository = repository_rule(
+    implementation = _impl,
+    attrs = {
+        "_coverage_patch": attr.label(default = "//toolchain:darwin_coverage.patch"),
+    },
+)

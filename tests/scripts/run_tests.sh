@@ -113,3 +113,10 @@ fi
 if [[ -z "${toolchain_name}" ]] && [[ -n "${enable_wasm_tests}" ]]; then
   "${scripts_dir}/run_wasm_tests.sh"
 fi
+
+# Check the custom rule API on the pinned Darwin and current Unix configs.
+if [[ -z ${toolchain_name} ]]; then
+  "${bazel}" --bazelrc=/dev/null build "${common_test_args[@]}" "${test_args[@]}" \
+    --collect_code_coverage --instrumentation_filter='^//coverage:included$' \
+    //coverage:included //coverage:excluded
+fi
