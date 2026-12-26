@@ -1096,18 +1096,19 @@ The toolchain is tested to work with `rules_go`, `rules_rust`, and
 
 ### Objective-C on macOS
 
-`objc_library` requires the Apple CC toolchain. The Unix C/C++ configuration
-used here does not provide Objective-C actions. Registering it for macOS can
-cause the error "Compiling objc_library targets requires the Apple CC toolchain".
+`objc_library` from `rules_cc` can compile Objective-C (`.m`) and
+Objective-C++ (`.mm`) with the same LLVM toolchain as your C and C++ targets.
+Keep `register_toolchains("@llvm_toolchain//:all")` and provide a macOS SDK.
+The [macOS test](tests/BUILD.bazel) links a C++ executable against an
+`objc_library` that uses CoreBluetooth. Files in `srcs` use automatic reference
+counting (ARC). Use `non_arc_srcs` for files that require manual memory management.
 
-For a project that uses LLVM on Linux and Objective-C on macOS, configure
-[apple_support](https://github.com/bazelbuild/apple_support#toolchain-setup)
-and set `supported_platforms = ["linux"]` on `llvm.toolchain`. Keep the
-`@llvm_toolchain//:all` registration. This leaves all native macOS C/C++ and
-Objective-C targets to the other registered toolchains. The
+For builds that need the full
+[Apple toolchain](https://github.com/bazelbuild/apple_support#toolchain-setup),
+such as Apple application bundles, you can set `supported_platforms = ["linux"]`
+on `llvm.toolchain` to leave native macOS builds to Apple Clang. The
 [platform restriction](#restricting-configuration-to-selected-platforms)
-applies to the execution host, so it does not select different compilers by
-source language or prevent cross-compilation.
+applies to the execution host and affects C and C++ as well.
 
 ### Clang configuration files
 

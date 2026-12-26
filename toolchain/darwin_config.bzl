@@ -31,6 +31,9 @@ def _impl(rctx):
     # Backport rules_cc's coverage filter to the last Darwin-capable config.
     # Leave link instrumentation and legacy Bazel behavior intact.
     rctx.patch(rctx.attr._coverage_patch)
+
+    # objc_library resolves the C++ toolchain for .m and .mm sources.
+    rctx.patch(rctx.attr._objc_patch)
     rctx.file("BUILD.bazel", 'exports_files(["unix_cc_toolchain_config.bzl"])\n')
     if hasattr(rctx, "repo_metadata"):
         return rctx.repo_metadata(reproducible = True)
@@ -40,5 +43,6 @@ darwin_config_repository = repository_rule(
     implementation = _impl,
     attrs = {
         "_coverage_patch": attr.label(default = "//toolchain:darwin_coverage.patch"),
+        "_objc_patch": attr.label(default = "//toolchain:darwin_objc.patch"),
     },
 )

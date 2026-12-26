@@ -59,6 +59,9 @@ for release artifacts and the [README](README.md) for configuration and requirem
 
 ### Darwin cross-compilation and execution
 
+- Compile Objective-C and Objective-C++ in macOS `objc_library` targets with
+  LLVM, including ARC and non-ARC sources, and link SDK frameworks into C++
+  consumers ([#662](https://github.com/bazel-contrib/toolchains_llvm/issues/662)).
 - Add an optional, checksum-pinned macOS arm64 SDK and Kido execution example,
   exercised on both native macOS and Linux. Verify C/C++ static archives,
   exceptions, output/exit behavior and a source-built Darwin generator whose
