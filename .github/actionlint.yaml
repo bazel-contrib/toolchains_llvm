@@ -1,0 +1,5 @@
+# GitHub hosts this ARM64 image. Register its exact label until actionlint's
+# built-in runner list includes it (actionlint 1.7.12).
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04-arm
