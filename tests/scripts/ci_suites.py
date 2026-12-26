@@ -63,6 +63,7 @@ def scenarios(host, group):
             result += versions("thin-lto", "run_darwin_thin_lto_tests.sh", ("8.*", "9.*", "latest"))
             result += [script("unsupported-msan", "9.0.0", "run_unsupported_msan_test.sh")]
         else:
+            result += versions("fat-lto", "run_fat_lto_tests.sh", ("8.*", "9.*"))
             result += versions("mold-module", "run_mold_linker_tests.sh", ("8.*", "9.*", "latest"), "mold_module")
             result += versions("mold-manual", "run_mold_linker_tests.sh", ("8.*", "9.*", "latest"), "mold_manual")
         return result

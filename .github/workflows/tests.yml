@@ -59,6 +59,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-user
+      - name: Install matching Clang and LLVMgold for mold release links
+        if: matrix.suite == 'linkers'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 llvm-19-linker-tools
       - name: Prepare system LLVM fixture
         if: matrix.suite == 'system'
         run: |

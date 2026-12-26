@@ -1,0 +1,71 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_shared_library", "cc_test")
+load(":actions_test.bzl", "native_action_tests")
+
+cc_library(
+    name = "common",
+    srcs = ["answer.c"],
+    linkstatic = True,
+)
+
+cc_library(
+    name = "program",
+    srcs = ["main.cc"],
+    linkstatic = True,
+    deps = [":common"],
+)
+
+cc_binary(
+    name = "plain",
+    deps = [":program"],
+)
+
+cc_binary(
+    name = "marker_only",
+    features = [
+        "-fat_lto_objects",
+        "fat_lto_link",
+    ],
+    deps = [":program"],
+)
+
+cc_binary(
+    name = "release",
+    features = ["fat_lto_link"],
+    deps = [":program"],
+)
+
+cc_test(
+    name = "guarded",
+    features = ["fat_lto_link"],
+    linkstatic = True,
+    deps = [":program"],
+)
+
+cc_library(
+    name = "public_api",
+    srcs = ["api.c"],
+    linkstatic = True,
+    deps = [":common"],
+)
+
+cc_shared_library(
+    name = "shared",
+    features = ["fat_lto_link"],
+    deps = [":public_api"],
+)
+
+cc_test(
+    name = "dynamic_test",
+    srcs = [
+        "answer.c",
+        "main.cc",
+    ],
+    features = [
+        "dynamic_link_test_srcs",
+        "fat_lto_link",
+    ],
+    linkstatic = False,
+    tags = ["manual"],
+)
+
+native_action_tests(name = "native_actions")
