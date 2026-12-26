@@ -111,7 +111,7 @@ class DarwinExampleTest(unittest.TestCase):
         fixture = self.root / "tests/darwin_linux"
         tree = ast.parse((fixture / "MODULE.bazel").read_text())
         overrides = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
-                     and isinstance(node.func, ast.Attribute) and node.func.attr == "archive_override"
+                     and isinstance(node.func, ast.Attribute) and node.func.attr == "module_override"
                      and isinstance(node.func.value, ast.Name) and node.func.value.id == "go_deps"]
         self.assertEqual(len(overrides), 1)
         patches = next(ast.literal_eval(kw.value) for kw in overrides[0].keywords if kw.arg == "patches")
@@ -121,12 +121,21 @@ class DarwinExampleTest(unittest.TestCase):
             "@rules_kido//runner:kido-reported-capacity.patch",
             "@rules_kido//runner:kido-disk-scan.patch",
             "@rules_kido//release:kido-build.patch",
+            "//patches:kido_source_version.patch",
             "//patches:kido_source_clock.patch",
         ])
         patch = (fixture / "patches/kido_source_clock.patch").read_text()
         self.assertEqual(re.findall(r"^\+\+\+ b/(.+)$", patch, re.MULTILINE), ["internal/runtime/kvm_topology.go"])
         additions = [line[1:].strip() for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++")]
         self.assertEqual(additions, ['"-icount", "shift=3,sleep=on,align=on",'])
+
+    def test_kido_cli_matches_the_pinned_go_module(self):
+        fixture = self.root / "tests/darwin_linux"
+        module = "github.com/kido-sh/kido"
+        version = re.search(r"github\.com/kido-sh/kido v(\S+)", (fixture / "go.mod").read_text()).group(1)
+        self.assertIn(f"{module} v{version} h1:", (fixture / "go.sum").read_text())
+        patch = (fixture / "patches/kido_source_version.patch").read_text()
+        self.assertIn(f'+    x_defs = {{"main.version": "{version}"}},', patch.splitlines())
 
     def test_guest_regressions_do_not_invoke_upstream_unit_tests(self):
         build = (self.root / "tests/darwin_linux/BUILD.bazel").read_text()
