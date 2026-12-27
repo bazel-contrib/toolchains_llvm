@@ -6,7 +6,9 @@ set -euo pipefail
   exit 1
 }
 base="${GITHUB_SERVER_URL:?}/${GH_REPO:?}/releases/download/${RELEASE:?}"
-assets="$(gh release view "${RELEASE}" --json assets --jq '.assets[].name')"
+api="repos/${GH_REPO}/releases"
+release_id="$(gh api "${api}/tags/${RELEASE}" --jq .id)"
+assets="$(gh api --paginate --slurp "${api}/${release_id}/assets?per_page=100")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 
@@ -40,17 +42,35 @@ done
   echo "Duplicate runtime revision" >&2
   exit 1
 }
+pending=()
 for file in "${archives[@]}" "${catalogues[@]}"; do
-  if grep -Fxq -- "${file##*/}" <<<"${assets}"; then
+  name="${file##*/}"
+  asset="$(jq -c --arg name "${name}" '.[][] | select(.name == $name)' <<<"${assets}")"
+  if [[ -z ${asset} ]]; then
+    pending+=("${file}")
+  elif jq -e '.state == "uploaded"' <<<"${asset}" >/dev/null; then
     verify_asset "${file}"
+  elif jq -e '.state == "starter" and .size == 0' <<<"${asset}" >/dev/null; then
+    pending+=("${file}")
+  else
+    echo "Unexpected release asset state for ${name}" >&2
+    exit 1
   fi
 done
 
-# Upload every archive before exposing its pin. A retry downloads the
-# same artifacts and completes only missing uploads, without --clobber.
-for file in "${archives[@]}" "${catalogues[@]}"; do
-  if ! grep -Fxq -- "${file##*/}" <<<"${assets}"; then
-    gh release upload "${RELEASE}" "${file}"
-    verify_asset "${file}"
+# An interrupted upload can reserve a name with a zero-byte starter.
+# Recheck the exact ID before clearing it. Never replace completed assets.
+if [[ ${#pending[@]} == 0 ]]; then
+  exit 0
+fi
+for file in "${pending[@]}"; do
+  name="${file##*/}"
+  id="$(jq -r --arg name "${name}" '.[][] | select(.name == $name) | .id' <<<"${assets}")"
+  if [[ -n ${id} ]]; then
+    gh api "${api}/assets/${id}" | jq -e --arg name "${name}" \
+      '.name == $name and .state == "starter" and .size == 0' >/dev/null
+    gh api --method DELETE "${api}/assets/${id}"
   fi
+  gh release upload "${RELEASE}" "${file}"
+  verify_asset "${file}"
 done

@@ -437,7 +437,9 @@ repository variable `PUBLISH_LLVM_RUNTIMES` to `true` and dispatch from
 `master`. The job verifies each archive against its pin and downloads
 each asset from its public release URL for a byte comparison. It uploads
 the archives before their catalogues and refuses to replace existing
-assets. If publication is interrupted, rerun the failed publish job on
+completed assets. If publication is interrupted, rerun the failed publish job on
 the same run to complete missing uploads from the original tested
-artifacts. A conflicting asset requires a new revision. Clear the variable
+artifacts. The job removes only an empty `starter` record with the exact
+asset name after rechecking its ID and status. A conflicting completed
+asset requires a new revision. Clear the variable
 afterward to return to artifact-only runs.

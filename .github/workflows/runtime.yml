@@ -69,6 +69,7 @@ jobs:
 
   publish:
     if: github.event_name == 'workflow_dispatch' && vars.PUBLISH_LLVM_RUNTIMES == 'true' && github.ref == 'refs/heads/master'
+    concurrency: publish-llvm-runtimes
     needs: build
     runs-on: ubuntu-latest
     permissions:

@@ -17,17 +17,37 @@ class PublishRuntimeTest(unittest.TestCase):
         self.release = self.root / "repo/releases/download/test"
         self.release.mkdir(parents=True)
         gh = self.root / "gh"
-        gh.write_text("""#!/bin/bash
-set -eu
-case "$2" in
-  view) ls -1 "$DEST" ;;
-  upload)
-    [[ ! -e $DEST/${4##*/} ]] || exit 3
-    [[ ${STOP_AT:-} != "${4##*/}" ]] || exit 4
-    cp "$4" "$DEST/"
-    ;;
-  *) exit 2 ;;
-esac
+        gh.write_text("""#!/usr/bin/env python3
+import json, os, shutil, sys
+from pathlib import Path
+
+dest = Path(os.environ["DEST"])
+args = sys.argv[1:]
+starter = os.environ.get("STARTER", "")
+
+def record(path):
+    return dict(name=path.name, id=path.stat().st_ino, size=path.stat().st_size,
+                state="starter" if path.name == starter else "uploaded")
+
+if args[:2] == ["release", "upload"]:
+    path = Path(args[3])
+    if (dest / path.name).exists() or os.environ["STOP_AT"] == path.name:
+        sys.exit(3)
+    shutil.copy(path, dest)
+elif args[1] == "repos/repo/releases/tags/test":
+    print(123)
+elif args[-1] == "repos/repo/releases/123/assets?per_page=100":
+    print(json.dumps([[], [record(p) for p in dest.iterdir()]]))
+else:
+    path = next(p for p in dest.iterdir() if args[-1] == "repos/repo/releases/assets/" + str(p.stat().st_ino))
+    if args[1:3] == ["--method", "DELETE"]:
+        assert path.name == starter and path.stat().st_size == 0
+        path.unlink()
+    else:
+        item = record(path)
+        if os.environ.get("COMPLETED"):
+            item["state"] = "uploaded"
+        print(json.dumps(item))
 """)
         gh.chmod(0o755)
         for name in ("a", "b"):
@@ -39,10 +59,10 @@ esac
                    "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
             (folder / (name + ".json")).write_text(json.dumps({"target_runtimes": {"linux-x86_64": pin}}))
 
-    def publish(self, stop_at=""):
+    def publish(self, stop_at="", starter="", completed=""):
         env = dict(os.environ, PATH=f"{self.root}{os.pathsep}{os.environ['PATH']}",
                    GH_REPO="repo", RELEASE="test", GITHUB_SERVER_URL=self.root.as_uri(),
-                   DEST=str(self.release), STOP_AT=stop_at)
+                   DEST=str(self.release), STOP_AT=stop_at, STARTER=starter, COMPLETED=completed)
         return subprocess.run(["bash", Path(__file__).resolve().with_name("publish_runtime.sh"), "a", "b"],
                               cwd=self.root, env=env, check=False, timeout=30).returncode
 
@@ -52,6 +72,22 @@ esac
         self.assertEqual(self.publish(), 0)
         self.assertEqual(self.publish(), 0)
         self.assertEqual(len(list(self.release.iterdir())), 4)
+
+    def test_empty_starter(self):
+        asset = self.release / "a.tar.zst"
+        asset.touch()
+        self.assertEqual(self.publish(starter=asset.name), 0)
+        self.assertEqual(asset.read_bytes(), b"a")
+        self.assertEqual(len(list(self.release.iterdir())), 4)
+
+    def test_preserve_changed_or_nonempty_starter(self):
+        asset = self.release / "a.tar.zst"
+        asset.touch()
+        self.assertNotEqual(self.publish(starter=asset.name, completed="true"), 0)
+        self.assertEqual(asset.read_bytes(), b"")
+        asset.write_bytes(b"partial")
+        self.assertNotEqual(self.publish(starter=asset.name), 0)
+        self.assertEqual(asset.read_bytes(), b"partial")
 
     def test_conflicting_release(self):
         asset = self.release / "b.tar.zst"
