@@ -214,7 +214,15 @@ def llvm_config_impl(rctx):
             triple = _dict_value(rctx.attr.target_system_name, target)
             target_distribution_metadata[target] = runtime_package(standalone[target], target, llvm_version, triple)
         else:
-            target_distribution_metadata[target] = distribution_metadata if root == toolchain_root else _read_distribution_metadata(rctx, root)
+            metadata = distribution_metadata if root == toolchain_root else _read_distribution_metadata(rctx, root)
+
+            # An explicit root may reuse a standalone runtime from another
+            # toolchain. Check its pin against this compiler and target too.
+            if "standalone_runtime" in metadata:
+                pair = target or metadata["target"]
+                triple = _dict_value(rctx.attr.target_system_name, pair)
+                metadata = runtime_package(metadata["standalone_runtime"], pair, llvm_version, triple)
+            target_distribution_metadata[target] = metadata
 
     # Make sure the toolchain root and target toolchain roots either are both absolute or both not.
     for target_toolchain_root in target_toolchain_roots.values():
@@ -498,10 +506,21 @@ def _cc_toolchains_str(
         )
         if cc_toolchain_str:
             cc_toolchains_str = cc_toolchains_str + cc_toolchain_str
-            registrations.append(_toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info))
+            registration = _toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info)
+            registrations.append(registration)
             pair = _os_arch_pair(target_os, target_arch)
-            if bazel_features.cc.cc_toolchain_has_generate_modmap and _runtime_metadata(toolchain_info, pair).get("compiler_rt_version"):
-                module_roots[target_arch] = _target_root(toolchain_info, pair)
+            metadata = _runtime_metadata(toolchain_info, pair)
+            if (bazel_features.cc.cc_toolchain_has_generate_modmap and
+                metadata.get("compiler_rt_version") and
+                pair in metadata["runtime_requirements"]["targets"]):
+                # A Linux runtime must never supply interfaces to another
+                # OS sharing its CPU. Follow the toolchain's own constraints.
+                condition = "libcxx-modules-" + suffix
+                cc_toolchains_str += '\nconfig_setting(name = "{}", constraint_values = {})\n'.format(
+                    condition,
+                    repr(registration["target_compatible_with"]),
+                )
+                module_roots[":" + condition] = _target_root(toolchain_info, pair)
 
     cc_toolchains_str += _variant_registrations(rctx, module_roots)
     return cc_toolchains_str, dict(registrations = registrations, libcxx_modules = bool(module_roots))
@@ -513,9 +532,9 @@ def _libcxx_module_aliases(rctx, roots, module_variants):
     for name in ["std", "std_compat"]:
         variants = {}
         if roots:
-            platforms = {str(Label("@platforms//cpu:" + arch)): root + ":" + name for arch, root in roots.items()}
+            platforms = {condition: root + ":" + name for condition, root in roots.items()}
             local = name + "_default" if rctx.attr.feature_variants else name
-            result += '\nalias(name = "{}", actual = select({}), tags = ["manual"])\n'.format(local, repr(platforms))
+            result += '\nalias(name = "{}", actual = select({}, no_match_error = "No libc++ modules for the selected target platform"), tags = ["manual"])\n'.format(local, repr(platforms))
             if rctx.attr.feature_variants:
                 variants[str(rctx.attr.feature_condition)] = ":" + local
         if rctx.attr.feature_variants:

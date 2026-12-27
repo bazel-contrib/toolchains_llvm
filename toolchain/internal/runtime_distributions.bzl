@@ -136,7 +136,7 @@ def _standalone_runtime(rctx, entry):
         substitutions = {"%{cache_libcxx_modules}": repr(rctx.attr.cache_libcxx_modules)},
         executable = False,
     )
-    rctx.file("distribution_metadata.json", json.encode(entry))
+    rctx.file("distribution_metadata.json", json.encode(dict(target = rctx.attr.target, standalone_runtime = entry)))
 
 def _download(rctx, archive, output = ""):
     urls = archive["urls"] if "urls" in archive else [archive["url"]]

@@ -12,6 +12,7 @@ cp "${root}"/tests/runtime/{BUILD.bazel,MODULE.bazel,main.cc,modules.cc,numbers.
 cd "${tmp}/consumer"
 
 target="linux-$(uname -m)"
+sed -i "s/tc_runtime_linux_x86_64/tc_runtime_${target//-/_}/" MODULE.bazel
 pin="$(jq -ce --arg key "${target}" '.target_runtimes[$key]' "${catalog}")"
 profile="$(jq -r '.profile' <<<"${pin}")"
 expected="$(jq -r '.version | split(".") | map(tonumber) | .[0]*10000 + .[1]*100 + .[2]' <<<"${pin}")"
@@ -45,8 +46,7 @@ else
 fi
 
 build() {
-  if ! "${bazel}" --batch --output_user_root="${tmp}/user" --output_base="${tmp}/${pass}" build \
-    "${args[@]}" "${download[@]}" "$@" >"${tmp}/build.log" 2>&1; then
+  if ! "${build_cmd[@]}" "$@" >"${tmp}/build.log" 2>&1; then
     tail -60 "${tmp}/build.log"
     return 1
   fi
@@ -97,6 +97,8 @@ for pass in warm offline; do
   elif [[ -n ${DISTDIR:-} ]]; then
     download=(--distdir="${DISTDIR}")
   fi
+  build_cmd=("${bazel}" --batch --output_user_root="${tmp}/user" --output_base="${tmp}/${pass}" build
+    "${args[@]}" "${download[@]}")
   if [[ ${profile} == base ]]; then
     build_and_run --fdo_instrument="${tmp}/profiles"
     profdata=("${tmp}/${pass}"/external/*+tc_llvm/bin/llvm-profdata)
@@ -107,6 +109,21 @@ for pass in warm offline; do
     check_module_cache false
     check_module_cache true
     build --experimental_cpp_modules --features=test_runtime --extra_toolchains=@variant//:all //:variant_numbers
+    build --experimental_cpp_modules --extra_toolchains=@explicit//:all //:explicit_numbers
+    if [[ ${pass} == warm ]]; then
+      # Same CPU, different OS. Neither alias may select Linux interfaces.
+      for module in std std_compat; do
+        if "${build_cmd[@]}" --nobuild --experimental_cpp_modules "--platforms=@toolchains_llvm//platforms:darwin-${target#linux-}" \
+          "@tc//:${module}" >"${tmp}/darwin.log" 2>&1; then
+          echo "Linux libc++ module available on Darwin" >&2
+          exit 1
+        fi
+        grep -Fq 'No libc++ modules for the selected target platform' "${tmp}/darwin.log" || {
+          cat "${tmp}/darwin.log"
+          exit 1
+        }
+      done
+    fi
   else
     build_and_run
   fi

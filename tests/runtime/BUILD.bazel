@@ -40,3 +40,13 @@ cc_library(
         "@variant//:std_compat",
     ],
 )
+
+cc_library(
+    name = "explicit_numbers",
+    features = [
+        "cpp_modules",
+        "-layering_check",
+    ],
+    module_interfaces = ["numbers.cppm"],
+    deps = ["@explicit//:std"],
+)
