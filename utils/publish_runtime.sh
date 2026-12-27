@@ -98,14 +98,21 @@ if [[ ${#pending[@]} -gt 0 ]]; then
   done
 fi
 
-# Revalidate both complete pairs, including assets that predated this run.
-assets="$(gh api --paginate --slurp "${api}/${release_id}/assets?per_page=100")"
+# Compare public bytes, including assets that predated this run.
 for file in "${archives[@]}" "${catalogues[@]}"; do
-  jq -e --arg name "${file##*/}" 'any(.[][]; .name == $name and .state == "uploaded")' \
-    <<<"${assets}" >/dev/null || {
-    echo "Missing release asset: ${file##*/}" >&2
-    exit 1
-  }
   verify_asset "${file}"
+  digest="$(shasum -a 256 "${file}")"
+  jq -n --arg name "${file##*/}" --arg digest "sha256:${digest%% *}" \
+    '{name: $name, digest: $digest, state: "uploaded"}' >>"${tmp}/expected.json"
 done
-check_release
+
+# Finish with one snapshot of the tag and both pairs. An earlier download
+# cannot tell us whether that asset was removed during the later checks.
+gh api "${api}/tags/${RELEASE}" | jq -e --argjson id "${release_id}" \
+  --slurpfile expected "${tmp}/expected.json" '
+    .id == $id and ($expected | length) == 4 and
+    ($expected - [.assets[] | {name, digest, state}] == [])
+  ' >/dev/null || {
+  echo "Release or runtime assets changed during publication" >&2
+  exit 1
+}

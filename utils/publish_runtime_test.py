@@ -19,7 +19,7 @@ class PublishRuntimeTest(unittest.TestCase):
         self.release.mkdir(parents=True)
         gh = self.root / "gh"
         gh.write_text("""#!/usr/bin/env python3
-import json, os, sys
+import hashlib, json, os, sys
 from pathlib import Path
 
 dest = Path(os.environ["DEST"])
@@ -28,13 +28,16 @@ starter = os.environ.get("STARTER", "")
 
 def record(path):
     return dict(name=path.name, id=path.stat().st_ino, size=path.stat().st_size,
+                digest="sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(),
                 state="starter" if path.name == starter and not (dest.parent / "cleared").exists() else "uploaded")
 
 if args[1] == "repos/repo/releases/tags/test":
+    release_id = 456 if (dest.parent / "moved").exists() else 123
     if "--jq" in args:
-        print(456 if (dest.parent / "moved").exists() else 123)
+        print(release_id)
     else:
-        print(json.dumps(dict(id=123, upload_url="https://uploads.github.com/repos/repo/releases/123/assets{?name,label}")))
+        print(json.dumps(dict(id=release_id, assets=[record(p) for p in dest.iterdir()],
+                              upload_url="https://uploads.github.com/repos/repo/releases/123/assets{?name,label}")))
 elif args[-1] == "repos/repo/releases/123/assets?per_page=100":
     print(json.dumps([[], [record(p) for p in dest.iterdir()]]))
 else:
@@ -59,6 +62,12 @@ dest = Path(os.environ["DEST"])
 args = sys.argv[1:]
 if "--data-binary" not in args:
     assert any(arg.startswith(dest.as_uri() + "/") for arg in args)
+    # In the final comparison, the first archive was already verified.
+    if (dest / "b.json").exists() and (dest / "b.tar.zst").as_uri() in args:
+        if os.environ["CHANGE"] == "late_delete":
+            (dest / "a.tar.zst").unlink()
+        if os.environ["CHANGE"] == "late_replace":
+            (dest / "a.tar.zst").write_bytes(b"unrelated")
     os.execv(os.environ["LOCAL_CURL"], ["curl", *args])
 index = args.index("--data-binary")
 path = Path(args[index + 1].removeprefix("@"))
@@ -111,7 +120,7 @@ if path.name == "b.json":
         self.assertNotEqual(self.publish(change="move"), 0)
 
     def test_recheck_preexisting_archive_on_retry(self):
-        for change in ("delete", "replace"):
+        for change in ("delete", "replace", "late_delete", "late_replace"):
             with self.subTest(change=change):
                 for path in self.release.iterdir():
                     path.unlink()

@@ -388,9 +388,14 @@ for every variant while fetching only the selected runtime. Keep the same
 compiler across variants when possible. Configuration reads each compiler's
 metadata, so a separate compiler override can download a full LLVM distribution
 even when that variant is inactive. Absolute paths require resolving
-repository directories during configuration. Feature
-overrides with the same compiler and runtime reuse both repositories. PGO
-training and optimization reuse the same downloads. Restore the Bazel
+repository directories during configuration.
+
+A feature override that inherits the compiler archive also reuses the
+runtime repository when both `runtime_catalog` and `cache_libcxx_modules`
+match the base toolchain. Changing only `cache_libcxx_modules` keeps the
+compiler and creates a separate runtime repository. A shared repository
+cache can supply the same pinned archive to both. PGO training and
+optimization reuse the same downloads. Restore the Bazel
 repository cache and module lockfile on fresh runners to build offline.
 Git-based module overrides need their own local copies.
 
@@ -460,9 +465,11 @@ To attach them to an existing `llvm-runtimes` release, set the
 repository variable `PUBLISH_LLVM_RUNTIMES` to `true` and dispatch from
 `master`. The job verifies each archive against its pin and binds uploads
 to the release ID it inspected. It uploads the archives before their catalogues
-and refuses to replace completed assets. Before reporting success it rechecks
-the tag and compares both public archive and catalogue pairs with the tested
-files. If publication is interrupted, rerun the failed publish job on
+and refuses to replace completed assets. After comparing all four public files
+with the tested artifacts, it checks the release ID and all four GitHub asset
+digests in one response. That check describes the release at that instant.
+Keep the assets in place while consumers use their pins. If publication is
+interrupted, rerun the failed publish job on
 the same run to complete missing uploads from the original tested
 artifacts. The job removes only an empty `starter` record with the exact
 asset name after rechecking its ID and status. A conflicting completed
