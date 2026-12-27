@@ -236,11 +236,11 @@ entries in the enabled distribution data:
 Each referenced archive must declare the matching `platforms` key and the exact
 same LLVM version as the selected compiler. Its own layout, URL, overlays and
 `runtime_requirements` are used. The archive supplies headers and libraries for
-the target. The execution compiler supplies the tools. A native mapping
-selects the companion even without a sysroot. A mapping back to the compiler
-itself reuses that repository. Cross targets still require a configured
-sysroot. Explicit `target_toolchain_roots` take precedence, including the
-empty-key fallback.
+the target. The execution compiler supplies the tools. Compiler catalogue
+mappings apply only to cross targets with a configured sysroot. Native builds
+continue to use the compiler's runtime unless you opt in to a separate
+[`runtime_catalog`](#standalone-linux-runtimes). Explicit
+`target_toolchain_roots` take precedence, including the empty-key fallback.
 
 An optional `libcxx_url` overlay is different: the base compiler remains usable
 without MSan, and the existing `msan` feature selects the instrumented libc++.
@@ -434,5 +434,10 @@ cache. The [Linux LLVM runtime workflow](../.github/workflows/runtime.yml)
 builds and tests both pinned x86-64 packages on relevant pull requests.
 Manual runs also save them as workflow artifacts. To attach them to an existing `llvm-runtimes` release, set the
 repository variable `PUBLISH_LLVM_RUNTIMES` to `true` and dispatch from
-`master`. The upload leaves existing assets in place. Clear the variable
+`master`. The job verifies each archive against its pin and downloads
+each asset from its public release URL for a byte comparison. It uploads
+the archives before their catalogues and refuses to replace existing
+assets. If publication is interrupted, rerun the failed publish job on
+the same run to complete missing uploads from the original tested
+artifacts. A conflicting asset requires a new revision. Clear the variable
 afterward to return to artifact-only runs.

@@ -27,3 +27,16 @@ cc_binary(
         "@tc//:std_compat",
     ],
 )
+
+cc_library(
+    name = "variant_numbers",
+    features = [
+        "cpp_modules",
+        "-layering_check",
+    ],
+    module_interfaces = ["numbers.cppm"],
+    deps = [
+        "@variant//:std",
+        "@variant//:std_compat",
+    ],
+)

@@ -30,3 +30,19 @@ llvm.feature_override(
 use_repo(llvm, "tc", "tc_llvm")
 
 register_toolchains("@tc//:all")
+
+# The default compiler has no standalone runtime. The selected variant
+# must still expose its module interfaces through the public aliases.
+llvm.toolchain(
+    name = "variant",
+    cxx_standard = {"": "c++23"},
+    extra_llvm_distribution_files = ["@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc"],
+    llvm_version = "getenv(LLVM_VERSION, 23.1.8.1)",
+    use_builtin_llvm_distributions = False,
+)
+llvm.feature_override(
+    name = "variant",
+    features = ["test_runtime"],
+    runtime_catalog = "//:runtime.json",
+)
+use_repo(llvm, "variant")

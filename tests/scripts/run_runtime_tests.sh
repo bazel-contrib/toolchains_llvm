@@ -106,6 +106,7 @@ for pass in warm offline; do
     mkdir "${tmp}/profiles"
     check_module_cache false
     check_module_cache true
+    build --experimental_cpp_modules --features=test_runtime --extra_toolchains=@variant//:all //:variant_numbers
   else
     build_and_run
   fi

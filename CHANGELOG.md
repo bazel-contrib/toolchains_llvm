@@ -12,8 +12,8 @@ for release artifacts and the [README](README.md) for configuration and requirem
 ### Standalone Linux runtimes
 
 - Pair a compiler-only distribution with a checksum-pinned `runtime_catalog`
-  for libc++, libc++abi, libunwind and compiler-rt. Explicit native
-  `target_runtimes` mappings now work without a sysroot.
+  for libc++, libc++abi, libunwind and compiler-rt. Native builds keep
+  the compiler's runtime unless a separate runtime is explicitly selected.
 - Use [the runtime updater](docs/distribution-catalogues.md#standalone-linux-runtimes)
   to repack LLVM releases or build target libraries from source.
 - Build `std` and `std.compat` on demand with Bazel 9. Keep the provided

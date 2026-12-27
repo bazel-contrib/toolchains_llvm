@@ -79,12 +79,17 @@ def _runtime_test_impl(ctx):
     fallback = {"": "@compiler_x86//"}
     sysroots = {"linux-aarch64": "@arm_sysroot//:root"}
     asserts.equals(env, {"": "@compiler_x86//", "linux-aarch64": "@target_arm64//"}, catalogue_target_roots(meta, repositories, fallback, {}, "linux-x86_64", sysroots))
-    asserts.equals(env, {"": "@compiler_x86//", "linux-aarch64": "@target_arm64//"}, catalogue_target_roots(meta, repositories, fallback, {}, "linux-aarch64", {}))
+    standalone = {"linux-aarch64": {"url": url}}
+    for configured in [{}, sysroots]:
+        asserts.equals(env, fallback, catalogue_target_roots(meta, repositories, fallback, {}, "linux-aarch64", configured))
+        asserts.equals(env, {"": "@compiler_x86//", "linux-aarch64": "@target_arm64//"}, catalogue_target_roots({}, repositories, fallback, {}, "linux-aarch64", configured, standalone))
+    asserts.equals(env, fallback, catalogue_target_roots({}, repositories, fallback, {}, "linux-x86_64", {}, standalone))
     same = dict(distribution = url, target_runtimes = {"linux-aarch64": dict(distribution = url)})
     asserts.equals(env, fallback, catalogue_target_roots(same, repositories, fallback, {}, "linux-aarch64", sysroots))
     asserts.equals(env, fallback, catalogue_target_roots(meta, repositories, fallback, {}, "linux-x86_64", {}))
     explicit = {"linux-aarch64": "@user_runtime//"}
-    asserts.equals(env, explicit, catalogue_target_roots(meta, repositories, explicit, explicit, "linux-aarch64", {}))
+    for roots in [explicit, fallback]:
+        asserts.equals(env, roots, catalogue_target_roots(meta, repositories, roots, roots, "linux-aarch64", {}, standalone))
     asserts.equals(env, explicit, catalogue_target_roots(meta, repositories, explicit, explicit, "linux-x86_64", sysroots))
     asserts.equals(env, fallback, catalogue_target_roots(meta, repositories, fallback, fallback, "linux-x86_64", sysroots))
     asserts.equals(env, {"": "@compiler_x86//"}, fallback)

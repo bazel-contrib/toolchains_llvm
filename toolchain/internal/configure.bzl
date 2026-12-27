@@ -121,9 +121,9 @@ def _detect_gcc_cxx_headers(rctx, sysroot_path, target_system_name):
 def _empty_repository(rctx):
     # A fallback may be unavailable on this execution platform while an
     # override explicitly supplies a distribution or another execution platform.
-    registrations = _variant_registrations(rctx)
+    registrations = _variant_registrations(rctx, {})
     rctx.file("BUILD.bazel", "exports_files([\"toolchain_manifest.json\"])\n" + registrations)
-    rctx.file("toolchain_manifest.json", "[]")
+    rctx.file("toolchain_manifest.json", json.encode(dict(registrations = [], libcxx_modules = False)))
 
 def _join(path1, path2):
     if path1:
@@ -196,16 +196,15 @@ def llvm_config_impl(rctx):
 
     distribution_metadata = _read_distribution_metadata(rctx, toolchain_root)
     standalone = runtime_entries(rctx)
-    companions = dict(distribution_metadata.get("target_runtimes", {}))
-    companions.update(standalone)
     runtime_repositories = {target: str(label).rsplit(":", 1)[0] for label, target in rctx.attr.catalogue_runtime_roots.items()}
     target_toolchain_roots = catalogue_target_roots(
-        dict(distribution_metadata, target_runtimes = companions),
+        distribution_metadata,
         runtime_repositories,
         target_toolchain_roots,
         rctx.attr.target_toolchain_roots,
         _os_arch_pair(os, arch),
         rctx.attr.sysroot,
+        standalone,
     )
     target_distribution_metadata = {}
     for target, root in target_toolchain_roots.items():
@@ -411,12 +410,12 @@ def llvm_config_impl(rctx):
         extra_enabled_features = rctx.attr.extra_enabled_features,
     )
     exec_dl_ext = "dylib" if os == "darwin" else "so"
-    cc_toolchains_str, registrations = _cc_toolchains_str(
+    cc_toolchains_str, manifest = _cc_toolchains_str(
         rctx,
         toolchain_info,
         use_absolute_paths_llvm,
     )
-    rctx.file("toolchain_manifest.json", json.encode(registrations))
+    rctx.file("toolchain_manifest.json", json.encode(manifest))
 
     convenience_targets_str = _convenience_targets_str(
         rctx,
@@ -501,37 +500,44 @@ def _cc_toolchains_str(
             cc_toolchains_str = cc_toolchains_str + cc_toolchain_str
             registrations.append(_toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info))
             pair = _os_arch_pair(target_os, target_arch)
-            if _runtime_metadata(toolchain_info, pair).get("compiler_rt_version"):
-                module_roots[target_arch] = toolchain_info.target_toolchain_roots_dict[pair]
+            if bazel_features.cc.cc_toolchain_has_generate_modmap and _runtime_metadata(toolchain_info, pair).get("compiler_rt_version"):
+                module_roots[target_arch] = _target_root(toolchain_info, pair)
 
-    if module_roots and bazel_features.cc.cc_toolchain_has_generate_modmap:
-        cc_toolchains_str += _libcxx_module_aliases(rctx, module_roots)
-    cc_toolchains_str += _variant_registrations(rctx)
-    return cc_toolchains_str, registrations
+    cc_toolchains_str += _variant_registrations(rctx, module_roots)
+    return cc_toolchains_str, dict(registrations = registrations, libcxx_modules = bool(module_roots))
 
-def _libcxx_module_aliases(rctx, roots):
+def _libcxx_module_aliases(rctx, roots, module_variants):
     # Mirror the toolchain's feature selection. Each selected runtime owns
     # just one pair of module targets, shared across matching configurations.
     result = ""
     for name in ["std", "std_compat"]:
-        platforms = {str(Label("@platforms//cpu:" + arch)): root + ":" + name for arch, root in roots.items()}
-        local = name + "_default" if rctx.attr.feature_variants else name
-        result += '\nalias(name = "{}", actual = select({}), tags = ["manual"])\n'.format(local, repr(platforms))
+        variants = {}
+        if roots:
+            platforms = {str(Label("@platforms//cpu:" + arch)): root + ":" + name for arch, root in roots.items()}
+            local = name + "_default" if rctx.attr.feature_variants else name
+            result += '\nalias(name = "{}", actual = select({}), tags = ["manual"])\n'.format(local, repr(platforms))
+            if rctx.attr.feature_variants:
+                variants[str(rctx.attr.feature_condition)] = ":" + local
         if rctx.attr.feature_variants:
-            variants = {str(rctx.attr.feature_condition): ":" + local}
-            for index, manifest in enumerate(rctx.attr.feature_variants):
+            for index, manifest in module_variants.items():
                 condition = rctx.attr.feature_condition.same_package_label("variant_" + str(index))
                 variants[str(condition)] = str(manifest.same_package_label(name))
-            result += '\nalias(name = "{}", actual = select({}), tags = ["manual"])\n'.format(name, repr(variants))
+            result += '\nalias(name = "{}", actual = select({}), tags = ["manual"], visibility = ["//visibility:public"])\n'.format(name, repr(variants))
     return result
 
-def _variant_registrations(rctx):
+def _variant_registrations(rctx, module_roots):
     registrations = ""
+    module_variants = {}
     for index, manifest in enumerate(rctx.attr.feature_variants):
-        for registration in json.decode(rctx.read(manifest)):
+        data = json.decode(rctx.read(manifest))
+        if data["libcxx_modules"]:
+            module_variants[index] = manifest
+        for registration in data["registrations"]:
             name = "feature-{}-{}".format(index, registration["name"])
             registration["name"] = name
             registrations += _registration_str(registration)
+    if module_roots or module_variants:
+        registrations += _libcxx_module_aliases(rctx, module_roots, module_variants)
     return registrations
 
 def _toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info):
@@ -567,6 +573,9 @@ def _dict_value(d, target_pair, default = None):
 
 def _runtime_metadata(toolchain_info, target_pair):
     return _dict_value(toolchain_info.target_distribution_metadata, target_pair, toolchain_info.distribution_metadata)
+
+def _target_root(toolchain_info, target_pair):
+    return _dict_value(toolchain_info.target_toolchain_roots_dict, target_pair, toolchain_info.toolchain_root)
 
 def _has_distribution_requirements(toolchain_info, target_pair):
     return toolchain_info.distribution_metadata.get("requirements") or _runtime_metadata(toolchain_info, target_pair).get("runtime_requirements")
@@ -736,11 +745,7 @@ def _cc_toolchain_str(
     # Set the value from the configured options if they are present.
     target_system_name = _dict_value(toolchain_info.target_system_name_dict, target_pair, target_system_name)
 
-    target_toolchain_root = toolchain_info.toolchain_root
-    if target_pair in toolchain_info.target_toolchain_roots_dict:
-        target_toolchain_root = toolchain_info.target_toolchain_roots_dict[target_pair]
-    elif "" in toolchain_info.target_toolchain_roots_dict:
-        target_toolchain_root = toolchain_info.target_toolchain_roots_dict[""]
+    target_toolchain_root = _target_root(toolchain_info, target_pair)
     target_toolchain_path_prefix = toolchain_info.toolchain_path_prefix
     if target_pair in toolchain_info.target_toolchain_path_prefixes_dict:
         target_toolchain_path_prefix = toolchain_info.target_toolchain_path_prefixes_dict[target_pair]
