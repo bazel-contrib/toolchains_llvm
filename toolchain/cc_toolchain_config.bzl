@@ -285,14 +285,17 @@ def cc_toolchain_config(
 
     resource_dir_version = llvm_version if major_llvm_version < 16 else major_llvm_version
 
+    runtime_version = compiler_configuration.get("compiler_rt_version", "")
+    resource_root = toolchain_path_prefix if runtime_version else target_toolchain_path_prefix
     resource_dir = [
         "-resource-dir",
-        paths.join(target_toolchain_path_prefix, "lib/clang", str(resource_dir_version)),
+        paths.join(resource_root, "lib/clang", str(resource_dir_version)),
     ]
+    link_resource_dir = ["-resource-dir", paths.join(target_toolchain_path_prefix, "lib/clang", runtime_version.split(".")[0])] if runtime_version else resource_dir
 
     # Clang's builtin headers (stddef.h, stdarg.h, intrinsics, ...). Searched
     # after the C++ standard library headers (see system_includes below).
-    toolchain_builtin_include = paths.join(target_toolchain_path_prefix, "lib/clang", str(resource_dir_version), "include")
+    toolchain_builtin_include = paths.join(resource_root, "lib/clang", str(resource_dir_version), "include")
 
     target_flags = [
         "--target=" + target_system_name,
@@ -328,7 +331,7 @@ def cc_toolchain_config(
     link_flags = target_flags + [
         "-no-canonical-prefixes",
         "--ld-path=" + linker_path if linker_path else "-fuse-ld=lld",
-    ] + resource_dir
+    ] + link_resource_dir
 
     # libc++ headers shipped with the toolchain, used when not building with
     # msan.
@@ -368,6 +371,19 @@ def cc_toolchain_config(
         "-L{}libcxx-msan/lib/{}".format(target_toolchain_path_prefix, target_system_name),
         "-L{}libcxx-msan/lib".format(target_toolchain_path_prefix),
     ]
+    if runtime_version:
+        # The MSan profile already contains instrumented headers and libraries.
+        msan_cpp_system_includes = toolchain_cpp_system_includes
+        msan_link_flags = []
+
+        if compiler_configuration["runtime_profile"] != "base":
+            # Minimal compiler packages omit compiler-rt's sanitizer API headers.
+            compile_flags.extend(["-isystem", paths.join(target_toolchain_path_prefix, "include")])
+        if compiler_configuration["runtime_profile"] == "rtsan":
+            # The profile requires --features=rtsan. rules_cc has no stock
+            # feature that supplies the corresponding driver option.
+            compile_flags.append("-fsanitize=realtime")
+            link_flags.append("-fsanitize=realtime")
 
     # MemorySanitizer compile+link flags. Unlike asan/lsan/ubsan/tsan, msan must swap
     # the C++ standard library for an instrumented libc++. On Linux this is
@@ -865,6 +881,13 @@ def cc_toolchain_config(
     # libunwind.
     msan_extra_link_flags = msan_link_flags + ["-stdlib=libc++", "-rtlib=compiler-rt", "-l:libunwind.a", "-lpthread", "-ldl"]
     msan_link_libs = ["-l:libc++.a", "-l:libc++abi.a"]
+    if runtime_version:
+        # Path inputs prevent a missing library from resolving to a host copy.
+        runtime_lib = paths.join(target_toolchain_path_prefix, "lib", target_system_name)
+        stdlib_link_libs = [paths.join(runtime_lib, name_) for name_ in ["libc++.a", "libc++abi.a"]]
+        libunwind_link_flags = [paths.join(runtime_lib, "libunwind.a"), "-lpthread", "-ldl"]
+        msan_link_libs = stdlib_link_libs
+        msan_extra_link_flags = ["-rtlib=compiler-rt"] + libunwind_link_flags
 
     is_linux = target_os == "linux"
 

@@ -9,6 +9,17 @@ for release artifacts and the [README](README.md) for configuration and requirem
 
 ## 2.0.0
 
+### Standalone Linux runtimes
+
+- Pair a compiler-only distribution with a checksum-pinned `runtime_catalog`
+  for libc++, libc++abi, libunwind and compiler-rt. Explicit native
+  `target_runtimes` mappings now work without a sysroot.
+- Use [the runtime updater](docs/distribution-catalogues.md#standalone-linux-runtimes)
+  to repack LLVM releases or build target libraries from source.
+- Build `std` and `std.compat` on demand with Bazel 9. Keep the provided
+  module outputs out of the CI disk cache by default and opt in with
+  `cache_libcxx_modules = True`.
+
 ### Selective FatLTO on Linux
 
 - Share native code and LLVM bitcode in C and C++ objects with

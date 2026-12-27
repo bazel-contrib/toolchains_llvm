@@ -1,5 +1,5 @@
 #ifndef EXPECTED_LLVM_PATCHLEVEL
-#define EXPECTED_LLVM_PATCHLEVEL 6
+#define EXPECTED_LLVM_PATCHLEVEL 8
 #endif
 #if !defined(__clang__) || __clang_major__ != 23 || __clang_minor__ != 1 ||    \
     __clang_patchlevel__ != EXPECTED_LLVM_PATCHLEVEL

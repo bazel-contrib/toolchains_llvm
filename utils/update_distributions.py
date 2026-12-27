@@ -330,7 +330,10 @@ def update_catalogs(root, catalogs, token):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="To produce a standalone libc++ archive, see utils/update_distributions.sh runtime --help.",
+    )
     parser.add_argument("--catalog", action="append", choices=["llvm", "mold", "hermetic"],
                         help="Catalog to refresh; repeat to select several (default: all).")
     args = parser.parse_args()

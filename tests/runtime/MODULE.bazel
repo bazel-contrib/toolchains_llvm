@@ -1,0 +1,32 @@
+module(name = "runtime_test")
+
+bazel_dep(name = "toolchains_llvm", version = "0.0.0")
+bazel_dep(name = "rules_cc", version = "0.2.31")
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+llvm.toolchain(
+    name = "tc",
+    cxx_standard = {"": "c++23"},
+    extra_llvm_distribution_files = ["@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc"],
+    llvm_version = "getenv(LLVM_VERSION, 23.1.8.1)",
+    runtime_catalog = "//:runtime.json",
+    use_builtin_llvm_distributions = False,
+)
+llvm.feature_override(
+    name = "tc",
+    features = ["thin_lto"],
+    linker = {"linux-x86_64": ""},
+)
+llvm.feature_override(
+    name = "tc",
+    features = ["unused_runtime"],
+    runtime_catalog = "//:unused.json",
+)
+llvm.feature_override(
+    name = "tc",
+    cache_libcxx_modules = True,
+    features = ["test_cache_std"],
+)
+use_repo(llvm, "tc", "tc_llvm")
+
+register_toolchains("@tc//:all")

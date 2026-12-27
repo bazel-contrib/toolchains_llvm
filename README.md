@@ -277,14 +277,13 @@ settings produce an `INCOMPATIBLE LLVM DISTRIBUTION` error. See
 [distribution catalogue profiles](docs/distribution-catalogues.md) for the schema
 and MSan-specific configuration.
 
-An opt-in catalogue of checksum-pinned
-[hermetic-llvm compiler packages](https://github.com/hermeticbuild/hermetic-llvm/releases/tag/llvm-23.1.6-2)
-is provided:
+Use the opt-in catalogue to select checksum-pinned
+[hermetic-LLVM compiler packages](https://github.com/hermeticbuild/hermetic-llvm/releases/tag/llvm-23.1.8-1).
 
 ```starlark
 llvm.toolchain(
     name = "llvm_toolchain",
-    llvm_version = "23.1.6",
+    llvm_version = "23.1.8",
     use_builtin_llvm_distributions = False,
     extra_llvm_distribution_files = [
         "@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc",
@@ -294,21 +293,24 @@ llvm.toolchain(
 )
 ```
 
-An optional fourth numeric component pins a package revision:
-`llvm_version = "23.1.6.2"` selects hermetic-LLVM's `llvm-23.1.6-2` packages
-while configuring compiler version `23.1.6`. Without that component, `23.1.6`
+An optional fourth numeric component pins a package revision.
+`llvm_version = "23.1.8.1"` selects hermetic-LLVM's `llvm-23.1.8-1` packages
+while configuring compiler version `23.1.8`. Without that component, `23.1.8`
 selects the highest catalogued revision. Older packages and checksums are retained.
 See
 [package versions and identities](docs/distribution-catalogues.md#package-versions-and-identities).
 
-Linux requires libstdc++/libgcc and C runtime headers/libraries from the host or
-sysroot (`dynamic-stdc++` is also supported); macOS uses the Apple SDK's libc++.
-These packages are compiler-only, not complete hermetic target environments.
-Without a separate target runtime root, the supplied runtime profile rejects
-sanitizer features because it provides no sanitizer runtimes. A compatible root
-supplied through `target_toolchain_roots` can provide libc++ and runtime libraries
-instead; the caller must supply the complete matching runtime stack.
-Its zstd archives work with the tested Bazel 8/9 versions. Official
+On Linux, the example above uses libstdc++ and libgcc from the host or sysroot.
+For a separately pinned **libc++** stack, replace the `stdlib` setting with
+`runtime_catalog = "//:runtime.json"`. Generate that file and its archive with
+`utils/update_distributions.sh runtime`. The
+[standalone runtime guide](docs/distribution-catalogues.md#standalone-linux-runtimes)
+covers repacking official LLVM, building from source, selecting a different
+libc++ version and fetching sanitizer profiles on demand. Both Linux paths
+require glibc headers and libraries from the host or a separate sysroot.
+Explicit `target_toolchain_roots` take precedence. macOS uses the Apple SDK.
+
+Hermetic LLVM zstd archives work with the tested Bazel 8/9 versions. Official
 LLVM archives retain the Bazel-version-dependent compression selection described
 above.
 
@@ -1476,6 +1478,37 @@ relocatable PCMs. It also embeds module inputs so compilation databases and
 tools such as clang-tidy retain the source information they need. Without the
 `cpp_modules` feature, the toolchain continues to disable C++ named modules to
 preserve the existing Clang module-map behavior used by `layering_check`.
+
+### libc++ standard library modules
+
+With a [standalone Linux runtime](docs/distribution-catalogues.md#standalone-linux-runtimes)
+and Bazel 9, add `@llvm_toolchain//:std` to the dependencies of a target
+that uses `import std;`. For `import std.compat;`, use
+`@llvm_toolchain//:std_compat`, which also depends on `std`.
+
+```starlark
+cc_binary(
+    name = "app",
+    srcs = ["app.cc"],
+    deps = ["@llvm_toolchain//:std_compat"],
+)
+```
+
+```cpp
+import std.compat;
+int main() {
+  const std::string greeting = "hello";
+  ::puts(greeting.c_str());
+}
+```
+
+Build with `--experimental_cpp_modules --features=cpp_modules --cxxopt=-std=c++23`.
+Bazel builds the provided interfaces once per configuration. By default
+the disk cache retains your compiled modules and skips the standard-library
+module actions. Set `cache_libcxx_modules = True` on `llvm.toolchain` to
+cache both. See [CI cache setup](docs/distribution-catalogues.md#cache-consumer-modules-separately).
+The interfaces compile with `-U_FORTIFY_SOURCE` because glibc's fortified
+printf overloads have internal linkage. Consumer compile flags are unchanged.
 
 ### Strict header deps (Linux only)
 

@@ -1,0 +1,21 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
+cc_binary(
+    name = "runtime",
+    srcs = ["main.cc"],
+)
+
+cc_library(
+    name = "numbers",
+    module_interfaces = ["numbers.cppm"],
+    deps = ["@tc//:std"],
+)
+
+cc_binary(
+    name = "modules",
+    srcs = ["modules.cc"],
+    deps = [
+        ":numbers",
+        "@tc//:std_compat",
+    ],
+)

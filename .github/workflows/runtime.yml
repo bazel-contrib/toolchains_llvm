@@ -1,0 +1,86 @@
+name: Linux LLVM runtime
+
+on:
+  workflow_dispatch: {}
+  pull_request:
+    branches: [master]
+    paths:
+      - .github/workflows/runtime.yml
+      - tests/runtime/**
+      - tests/scripts/run_runtime_tests.sh
+      - toolchain/BUILD.runtime.tpl
+      - toolchain/internal/libcxx_modules.bzl
+      - toolchain/internal/runtime_distributions.bzl
+      - utils/build_runtime.py
+
+permissions:
+  contents: read
+
+# Keep release inputs under review alongside the binary catalogue pins.
+env:
+  RELEASE: llvm-runtimes
+  VERSION: 23.1.8
+  COMPILER: 23.1.8.1
+  SOURCE_SHA256: 3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433
+  USE_BAZEL_VERSION: 9.4.0
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        include:
+          - method: repack
+            revision: 3
+          - method: source
+            revision: 4
+    env:
+      METHOD: ${{ matrix.method }}
+      REVISION: ${{ matrix.revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build pinned runtime and release catalogue
+        shell: bash
+        run: |
+          options=()
+          if [[ $METHOD == source ]]; then
+            options+=(--from-source --compiler-package "$COMPILER")
+          fi
+          utils/update_distributions.sh runtime --version "$VERSION" \
+            --revision "$REVISION" --source-sha256 "$SOURCE_SHA256" \
+            --distdir "$RUNNER_TEMP/inputs" \
+            --base-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE" \
+            --output dist/llvm-runtime "${options[@]}"
+      - name: Test native consumption and offline cache reuse
+        shell: bash
+        run: |
+          DISTDIR="$RUNNER_TEMP/inputs" tests/scripts/run_runtime_tests.sh dist/llvm-runtime/*.json "$COMPILER"
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: llvm-runtime-${{ matrix.method }}
+          path: dist/llvm-runtime/
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && vars.PUBLISH_LLVM_RUNTIMES == 'true' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Attach the tested archives and catalogues without replacing assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for method in repack source; do
+            gh run download "$GITHUB_RUN_ID" --name "llvm-runtime-$method" --dir verified
+          done
+          gh release upload "$RELEASE" verified/*.tar.zst verified/*.json

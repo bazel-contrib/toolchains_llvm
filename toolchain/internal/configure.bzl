@@ -49,6 +49,7 @@ load(
     "//toolchain/internal:llvm_distributions.bzl",
     _required_llvm_version_rctx = "required_llvm_version_rctx",
 )
+load("//toolchain/internal:runtime_distributions.bzl", "runtime_entries", "runtime_package")
 load(
     "//toolchain/internal:sysroot.bzl",
     _default_sysroot_path = "default_sysroot_path",
@@ -194,19 +195,27 @@ def llvm_config_impl(rctx):
         use_absolute_paths_llvm = True
 
     distribution_metadata = _read_distribution_metadata(rctx, toolchain_root)
+    standalone = runtime_entries(rctx)
+    companions = dict(distribution_metadata.get("target_runtimes", {}))
+    companions.update(standalone)
     runtime_repositories = {target: str(label).rsplit(":", 1)[0] for label, target in rctx.attr.catalogue_runtime_roots.items()}
     target_toolchain_roots = catalogue_target_roots(
-        distribution_metadata,
+        dict(distribution_metadata, target_runtimes = companions),
         runtime_repositories,
         target_toolchain_roots,
         rctx.attr.target_toolchain_roots,
         _os_arch_pair(os, arch),
         rctx.attr.sysroot,
     )
-    target_distribution_metadata = {
-        target: distribution_metadata if root == toolchain_root else _read_distribution_metadata(rctx, root)
-        for target, root in target_toolchain_roots.items()
-    }
+    target_distribution_metadata = {}
+    for target, root in target_toolchain_roots.items():
+        if target in standalone and root == runtime_repositories.get(target):
+            # Use the pin for analysis. Reading files in a runtime repository
+            # here would download every inactive feature override.
+            triple = _dict_value(rctx.attr.target_system_name, target)
+            target_distribution_metadata[target] = runtime_package(standalone[target], target, llvm_version, triple)
+        else:
+            target_distribution_metadata[target] = distribution_metadata if root == toolchain_root else _read_distribution_metadata(rctx, root)
 
     # Make sure the toolchain root and target toolchain roots either are both absolute or both not.
     for target_toolchain_root in target_toolchain_roots.values():
@@ -474,6 +483,7 @@ def _cc_toolchains_str(
 
     cc_toolchains_str = ""
     registrations = []
+    module_roots = {}
     for (target_os, target_arch) in _supported_targets:
         if _is_standalone_arch(target_os, target_arch):
             suffix = target_arch
@@ -490,9 +500,30 @@ def _cc_toolchains_str(
         if cc_toolchain_str:
             cc_toolchains_str = cc_toolchains_str + cc_toolchain_str
             registrations.append(_toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info))
+            pair = _os_arch_pair(target_os, target_arch)
+            if _runtime_metadata(toolchain_info, pair).get("compiler_rt_version"):
+                module_roots[target_arch] = toolchain_info.target_toolchain_roots_dict[pair]
 
+    if module_roots and bazel_features.cc.cc_toolchain_has_generate_modmap:
+        cc_toolchains_str += _libcxx_module_aliases(rctx, module_roots)
     cc_toolchains_str += _variant_registrations(rctx)
     return cc_toolchains_str, registrations
+
+def _libcxx_module_aliases(rctx, roots):
+    # Mirror the toolchain's feature selection. Each selected runtime owns
+    # just one pair of module targets, shared across matching configurations.
+    result = ""
+    for name in ["std", "std_compat"]:
+        platforms = {str(Label("@platforms//cpu:" + arch)): root + ":" + name for arch, root in roots.items()}
+        local = name + "_default" if rctx.attr.feature_variants else name
+        result += '\nalias(name = "{}", actual = select({}), tags = ["manual"])\n'.format(local, repr(platforms))
+        if rctx.attr.feature_variants:
+            variants = {str(rctx.attr.feature_condition): ":" + local}
+            for index, manifest in enumerate(rctx.attr.feature_variants):
+                condition = rctx.attr.feature_condition.same_package_label("variant_" + str(index))
+                variants[str(condition)] = str(manifest.same_package_label(name))
+            result += '\nalias(name = "{}", actual = select({}), tags = ["manual"])\n'.format(name, repr(variants))
+    return result
 
 def _variant_registrations(rctx):
     registrations = ""
@@ -722,13 +753,19 @@ def _cc_toolchain_str(
 
     # C++ built-in include directories:
     resource_dir_version = llvm_version if major_llvm_version < 16 else major_llvm_version
+    compiler_rt_version = _runtime_metadata(toolchain_info, target_pair).get("compiler_rt_version", "")
+    resource_root = target_toolchain_include_path_prefix
+    if compiler_rt_version:
+        resource_root = toolchain_info.toolchain_path_prefix
+        if not use_absolute_paths_llvm:
+            resource_root = "%workspace%/" + resource_root
     cxx_builtin_include_directories = [
         paths.join(target_toolchain_include_path_prefix, "include/c++/v1"),
-        paths.join(target_toolchain_include_path_prefix, "lib/clang", str(resource_dir_version), "include"),
+        paths.join(resource_root, "lib/clang", str(resource_dir_version), "include"),
         # Sanitizer ignorelists (e.g. msan_ignorelist.txt) that Clang auto-loads
         # from the resource directory when a sanitizer is enabled; declared here
         # so Bazel's include validation accepts them as builtin toolchain files.
-        paths.join(target_toolchain_include_path_prefix, "lib/clang", str(resource_dir_version), "share"),
+        paths.join(resource_root, "lib/clang", str(resource_dir_version), "share"),
         # Note(zbarsky): We could avoid this path if we renamed `include/{target_system_name}/c++/v1/__config_site` to `include/c++/v1/__config_site` in the LLVM repo.
         # However, that would preclude sharing it across multiple toolchain definitions.
         paths.join(target_toolchain_include_path_prefix, "include", target_system_name, "c++/v1"),
@@ -743,6 +780,9 @@ def _cc_toolchain_str(
         paths.join(target_toolchain_include_path_prefix, "libcxx-msan/include/c++/v1"),
         paths.join(target_toolchain_include_path_prefix, "libcxx-msan/include", target_system_name, "c++/v1"),
     ]
+
+    if compiler_rt_version:
+        cxx_builtin_include_directories.append(paths.join(target_toolchain_include_path_prefix, "include/sanitizer"))
 
     # TODO(zbarsky): Not sure if these lib64 paths are actually needed for system toolchains?
     if use_absolute_paths_llvm:
@@ -810,6 +850,8 @@ cc_toolchain_config(
     tools_path_prefix = "{tools_path_prefix}",
     wrapper_bin_prefix = "{wrapper_bin_prefix}",
     compiler_configuration = {{
+      "compiler_rt_version": "{compiler_rt_version}",
+      "runtime_profile": "{runtime_profile}",
       "sysroot_path": "{sysroot_path}",
       "stdlib": "{stdlib}",
       "libc_overlay": {libc_overlay},
@@ -906,6 +948,7 @@ filegroup(
     name = "cxx_builtin_include_files-{suffix}",
     srcs = [
         "{target_toolchain_root}:{cxx_builtin_include_label}",
+        {compiler_resource_headers}
         {extra_compiler_files}
     ],
 )
@@ -1097,6 +1140,9 @@ config_setting(
         toolchain_root = toolchain_info.toolchain_root,
         target_toolchain_root = target_toolchain_root,
         target_toolchain_path_prefix = target_toolchain_path_prefix,
+        compiler_rt_version = compiler_rt_version,
+        runtime_profile = runtime_metadata.get("runtime_profile", ""),
+        compiler_resource_headers = repr(toolchain_info.toolchain_root + (":resource_headers" if bazel_features.rules.merkle_cache_v2 else ":resource_headers_legacy")) + "," if compiler_rt_version else "",
         tools_path_prefix = toolchain_info.tools_path_prefix,
         wrapper_bin_prefix = toolchain_info.wrapper_bin_prefix,
         sysroot_label_str = sysroot_label_str,
