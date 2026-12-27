@@ -29,6 +29,9 @@ def libcxx_modules(cache):
         cc_library(
             name = module.replace(".", "_"),
             module_interfaces = [path + ".cppm"],
+            # Permit target-local use in projects that rely on Clang module
+            # maps for layering_check throughout the rest of the graph.
+            features = ["cpp_modules", "-layering_check"],
             textual_hdrs = native.glob([path + "/*.inc"]),
             # glibc's fortified printf overloads have internal linkage and
             # cannot be exported. Limit this workaround to these interfaces.

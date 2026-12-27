@@ -68,7 +68,7 @@ build_and_run() {
 
 check_module_cache() {
   local cache_std=$1
-  local flags=(--experimental_cpp_modules --features=cpp_modules)
+  local flags=(--experimental_cpp_modules)
   if [[ ${cache_std} == true ]]; then
     flags+=(--features=test_cache_std)
   fi

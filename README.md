@@ -1490,6 +1490,7 @@ that uses `import std;`. For `import std.compat;`, use
 cc_binary(
     name = "app",
     srcs = ["app.cc"],
+    features = ["cpp_modules", "-layering_check"],
     deps = ["@llvm_toolchain//:std_compat"],
 )
 ```
@@ -1502,7 +1503,13 @@ int main() {
 }
 ```
 
-Build with `--experimental_cpp_modules --features=cpp_modules --cxxopt=-std=c++23`.
+Build with `--experimental_cpp_modules --cxxopt=-std=c++23`. Set the
+features above on each module interface and importer so unrelated targets
+can keep using Clang module maps for `layering_check`. Use the same ABI
+settings for the modules and their consumers. For example, if a dependency
+defines `_FILE_OFFSET_BITS=64`, pass `--copt=-D_FILE_OFFSET_BITS=64` to
+ensure glibc declares the same types in every target.
+
 Bazel builds the provided interfaces once per configuration. By default
 the disk cache retains your compiled modules and skips the standard-library
 module actions. Set `cache_libcxx_modules = True` on `llvm.toolchain` to

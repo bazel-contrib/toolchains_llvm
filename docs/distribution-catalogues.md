@@ -400,7 +400,7 @@ the runtime archive.
 For a small CI cache, use independent paths and save only the disk cache.
 
 ```bash
-bazel build //:app --experimental_cpp_modules --features=cpp_modules \
+bazel build //:app --experimental_cpp_modules \
   --cxxopt=-std=c++23 --disk_cache="$HOME/.cache/bazel-disk" \
   --repository_cache="$HOME/.cache/bazel-repo"
 ```
