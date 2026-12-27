@@ -434,7 +434,23 @@ inputs. Base profiles also exercise ThinLTO and both PGO passes. It repeats
 with a fresh output base, downloads disabled and only the shared repository
 cache. The [Linux LLVM runtime workflow](../.github/workflows/runtime.yml)
 builds and tests both pinned x86-64 packages on relevant pull requests.
-Manual runs also save them as workflow artifacts. To attach them to an existing `llvm-runtimes` release, set the
+PR runs retain the tested archives and JSON catalogues as workflow artifacts
+for 14 days. Download either `llvm-runtime-repack` or `llvm-runtime-source`
+from the run. For example, to try the source build on Linux x86-64, set
+`RUN_ID` to the numeric ID after `/actions/runs/` in its URL, then run
+
+```bash
+gh run download "$RUN_ID" --name llvm-runtime-source --dir dist/try-source
+tests/scripts/run_runtime_tests.sh dist/try-source/*.json 23.1.8.1
+```
+
+The test reads the adjacent archive. To use a PR artifact in another project
+before publication, change the URL in a copy of its JSON to the local
+`file://` URL. Keep the SHA-256 from that same build. Native source builds
+can differ across build hosts. Manual runs retain artifacts for the
+repository's default period.
+
+To attach them to an existing `llvm-runtimes` release, set the
 repository variable `PUBLISH_LLVM_RUNTIMES` to `true` and dispatch from
 `master`. The job verifies each archive against its pin and downloads
 each asset from its public release URL for a byte comparison. It uploads

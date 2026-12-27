@@ -60,12 +60,12 @@ jobs:
         run: |
           DISTDIR="$RUNNER_TEMP/inputs" tests/scripts/run_runtime_tests.sh dist/llvm-runtime/*.json "$COMPILER"
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'workflow_dispatch'
         with:
           name: llvm-runtime-${{ matrix.method }}
           path: dist/llvm-runtime/
           if-no-files-found: error
           compression-level: 0
+          retention-days: ${{ github.event_name == 'pull_request' && 14 || 0 }}
 
   publish:
     if: github.event_name == 'workflow_dispatch' && vars.PUBLISH_LLVM_RUNTIMES == 'true' && github.ref == 'refs/heads/master'
