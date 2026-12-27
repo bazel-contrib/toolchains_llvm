@@ -12,6 +12,7 @@ on:
       - toolchain/internal/libcxx_modules.bzl
       - toolchain/internal/runtime_distributions.bzl
       - utils/build_runtime.py
+      - utils/publish_runtime.sh
 
 permissions:
   contents: read
@@ -74,13 +75,16 @@ jobs:
       actions: read
       contents: write
     steps:
-      - name: Attach the tested archives and catalogues without replacing assets
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Attach and verify the tested archives and catalogues
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           for method in repack source; do
-            gh run download "$GITHUB_RUN_ID" --name "llvm-runtime-$method" --dir verified
+            gh run download "$GITHUB_RUN_ID" --name "llvm-runtime-$method" --dir "verified/$method"
           done
-          gh release upload "$RELEASE" verified/*.tar.zst verified/*.json
+          bash utils/publish_runtime.sh verified/repack verified/source

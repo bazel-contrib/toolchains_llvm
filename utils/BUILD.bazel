@@ -25,3 +25,9 @@ py_test(
     imports = ["."],
     main = "build_runtime_test.py",
 )
+
+py_test(
+    name = "publish_runtime_test",
+    srcs = ["publish_runtime_test.py"],
+    data = ["publish_runtime.sh"],
+)
