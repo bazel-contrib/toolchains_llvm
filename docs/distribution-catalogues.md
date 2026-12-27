@@ -393,7 +393,9 @@ Git-based module overrides need their own local copies.
 
 For Bazel 9, the [C++23 module targets](../README.md#libc-standard-library-modules)
 compile the archive's `std.cppm` and `std.compat.cppm` interfaces on demand.
-They follow the selected target runtime and feature overrides. PCMs depend on
+They follow the selected target runtime and feature overrides. Use a
+repository label for an explicit runtime root to access its module targets.
+Filesystem paths support ordinary C++ builds without module aliases. PCMs depend on
 the actual compiler, flags, sysroot and configuration. Never copy PCMs into
 the runtime archive.
 

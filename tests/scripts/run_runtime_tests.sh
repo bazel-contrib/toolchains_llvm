@@ -128,3 +128,19 @@ for pass in warm offline; do
     build_and_run
   fi
 done
+
+if [[ ${profile} == base ]]; then
+  # Reuse the previously downloaded roots as filesystem paths. They still
+  # have runtime metadata, but cannot provide :std or :std_compat labels.
+  compiler=("${tmp}/warm"/external/*+tc_llvm)
+  runtime=("${tmp}/warm"/external/*+tc_runtime_"${target//-/_}")
+  cat >>MODULE.bazel <<EOF
+llvm.toolchain(name = "local_tc", llvm_version = "${package%.*}", cxx_standard = {"": "c++23"})
+llvm.toolchain_root(name = "local_tc", path = "${compiler[0]}")
+llvm.target_toolchain_root(name = "local_tc", path = "${runtime[0]}")
+use_repo(llvm, "local_tc")
+EOF
+  build --lockfile_mode=update --extra_toolchains=@local_tc//:all --cxxopt=-H //:runtime
+  grep -F "${runtime[0]}/include/c++/v1/vector" "${tmp}/build.log"
+  bazel-bin/runtime
+fi

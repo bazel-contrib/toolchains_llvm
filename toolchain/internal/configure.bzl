@@ -510,7 +510,12 @@ def _cc_toolchains_str(
             registrations.append(registration)
             pair = _os_arch_pair(target_os, target_arch)
             metadata = _runtime_metadata(toolchain_info, pair)
+            root = _target_root(toolchain_info, pair)
+
+            # Filesystem roots supply headers and archives, but cannot
+            # serve as Bazel labels for the standard module interfaces.
             if (bazel_features.cc.cc_toolchain_has_generate_modmap and
+                not _is_absolute_path(root) and
                 metadata.get("compiler_rt_version") and
                 pair in metadata["runtime_requirements"]["targets"]):
                 # A Linux runtime must never supply interfaces to another
@@ -520,7 +525,7 @@ def _cc_toolchains_str(
                     condition,
                     repr(registration["target_compatible_with"]),
                 )
-                module_roots[":" + condition] = _target_root(toolchain_info, pair)
+                module_roots[":" + condition] = root
 
     cc_toolchains_str += _variant_registrations(rctx, module_roots)
     return cc_toolchains_str, dict(registrations = registrations, libcxx_modules = bool(module_roots))
