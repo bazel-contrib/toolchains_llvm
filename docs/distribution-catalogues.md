@@ -461,17 +461,27 @@ before publication, change the URL in a copy of its JSON to the local
 can differ across build hosts. Manual runs retain artifacts for the
 repository's default period.
 
-To attach them to an existing `llvm-runtimes` release, set the
-repository variable `PUBLISH_LLVM_RUNTIMES` to `true` and dispatch from
-`master`. The job verifies each archive against its pin and binds uploads
+The maintainer who dispatches publication owns verification and recovery.
+Before dispatch, coordinate with other release maintainers to leave the
+`llvm-runtimes` tag, release and assets untouched through verification
+and any retries. Set the repository variable `PUBLISH_LLVM_RUNTIMES` to
+`true` and dispatch from `master` against the existing release.
+Clear the variable afterward to return to artifact-only runs.
+
+The job verifies each archive against its pin and binds uploads
 to the release ID it inspected. It uploads the archives before their catalogues
 and refuses to replace completed assets. After comparing all four public files
 with the tested artifacts, it checks the release ID and all four GitHub asset
 digests in one response. That check describes the release at that instant.
-Keep the assets in place while consumers use their pins. If publication is
-interrupted, rerun the failed publish job on
-the same run to complete missing uploads from the original tested
-artifacts. The job removes only an empty `starter` record with the exact
-asset name after rechecking its ID and status. A conflicting completed
-asset requires a new revision. Clear the variable
-afterward to return to artifact-only runs.
+Only distribute a catalogue after the publish job succeeds. Keep the
+assets in place while consumers use their pins.
+
+A failed job can leave a catalogue publicly visible with its archive missing.
+The dispatching maintainer should flag the affected pin as unavailable and
+rerun the failed publish job on the same run to restore missing files from
+the original tested artifacts. The job removes only an empty `starter`
+record with the exact asset name after rechecking its ID and status.
+If the artifacts have expired, restore only bytes matching the original
+pin from a verified copy. If those bytes are unavailable or a completed
+asset conflicts, publish a new revision and direct consumers to its verified
+catalogue.
