@@ -134,6 +134,9 @@ def build_source(src, compiler, work, triple, profile, jobs, dest, files):
     stage = work / "install"
     opts = {
         "CMAKE_BUILD_TYPE": "Release",
+        # Bazel also links the static runtime into shared libraries, e.g.
+        # cc_library dependencies of a dynamically linked cc_test.
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
         "CMAKE_C_COMPILER": tools / "clang",
         "CMAKE_CXX_COMPILER": tools / "clang++",
         "CMAKE_ASM_COMPILER": tools / "clang",

@@ -35,7 +35,7 @@ jobs:
           - method: repack
             revision: 3
           - method: source
-            revision: 4
+            revision: 5
     env:
       METHOD: ${{ matrix.method }}
       REVISION: ${{ matrix.revision }}

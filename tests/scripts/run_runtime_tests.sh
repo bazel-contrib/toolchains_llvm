@@ -8,7 +8,7 @@ bazel="${BAZEL:-bazel}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 mkdir -p "${tmp}/consumer" "${tmp}/profiles"
-cp "${root}"/tests/runtime/{BUILD.bazel,MODULE.bazel,main.cc,modules.cc,numbers.cppm} "${tmp}/consumer/"
+cp "${root}"/tests/runtime/{BUILD.bazel,MODULE.bazel,*.cc,numbers.cppm} "${tmp}/consumer/"
 cd "${tmp}/consumer"
 
 target="linux-$(uname -m)"
@@ -106,6 +106,11 @@ for pass in warm offline; do
     build_and_run --fdo_optimize="${tmp}/train.profdata"
     mv "${tmp}/profiles" "${tmp}/${pass}-profiles"
     mkdir "${tmp}/profiles"
+    # Exercise the static archives inside a shared library and catch its
+    # exception in the executable. A non-PIC archive can pass the CLI tests.
+    build //:shared_runtime_test
+    readelf -d bazel-bin/shared_runtime_test | grep -E 'NEEDED.*libexceptions\.so'
+    bazel-bin/shared_runtime_test
     check_module_cache false
     check_module_cache true
     build --experimental_cpp_modules --features=test_runtime --extra_toolchains=@variant//:all //:variant_numbers

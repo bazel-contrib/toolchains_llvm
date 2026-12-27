@@ -1,8 +1,20 @@
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 
 cc_binary(
     name = "runtime",
     srcs = ["main.cc"],
+)
+
+cc_library(
+    name = "exceptions",
+    srcs = ["exceptions.cc"],
+)
+
+cc_test(
+    name = "shared_runtime_test",
+    srcs = ["shared_runtime_test.cc"],
+    linkstatic = False,
+    deps = [":exceptions"],
 )
 
 cc_library(

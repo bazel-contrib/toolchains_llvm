@@ -295,14 +295,16 @@ utils/update_distributions.sh runtime --version 23.1.8 --revision 3 \
   --distdir /tmp/llvm-inputs --output dist/llvm-runtime
 
 # Or build on a native Linux host with the pinned hermetic-LLVM compiler.
-utils/update_distributions.sh runtime --version 23.1.8 --revision 4 \
+utils/update_distributions.sh runtime --version 23.1.8 --revision 5 \
   --from-source --compiler-package 23.1.8.1 --jobs 4 \
   --distdir /tmp/llvm-inputs --output dist/llvm-runtime
 ```
 
 The default target is Linux x86-64. Pass `--triple aarch64-unknown-linux-gnu`
 for Linux AArch64. Use Python 3.9+, GNU tar, xz and zstd. Source builds also
-need CMake, Ninja and a native Linux development environment. The updater
+need CMake, Ninja and a native Linux development environment. Source builds
+produce position-independent static libraries so that Bazel can also link
+them into shared libraries for dynamically linked tests. The updater
 checks the binary pins from the distribution catalogues. Both paths fetch
 the matching LLVM source release for licenses and record the input URLs and
 digests in `runtime.json` inside the archive. Pass `--source-sha256` to pin
