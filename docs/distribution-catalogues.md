@@ -384,8 +384,11 @@ llvm.feature_override(
 ```
 
 Use the default relative paths for lazy downloads. Bazel can read the pins
-for every variant while fetching only the selected runtime. Absolute paths
-require resolving repository directories during configuration. Feature
+for every variant while fetching only the selected runtime. Keep the same
+compiler across variants when possible. Configuration reads each compiler's
+metadata, so a separate compiler override can download a full LLVM distribution
+even when that variant is inactive. Absolute paths require resolving
+repository directories during configuration. Feature
 overrides with the same compiler and runtime reuse both repositories. PGO
 training and optimization reuse the same downloads. Restore the Bazel
 repository cache and module lockfile on fresh runners to build offline.
@@ -432,7 +435,7 @@ tests/scripts/run_runtime_tests.sh \
 ```
 
 The test checks C++23 headers, typed exception handling and the actual linker
-inputs. Base profiles also exercise ThinLTO and both PGO passes. It repeats
+inputs. Base profiles also exercise shared libraries, ThinLTO and both PGO passes. It repeats
 with a fresh output base, downloads disabled and only the shared repository
 cache. The [Linux LLVM runtime workflow](../.github/workflows/runtime.yml)
 builds and tests both pinned x86-64 packages on relevant pull requests.
@@ -442,8 +445,9 @@ from the run. For example, to try the source build on Linux x86-64, set
 `RUN_ID` to the numeric ID after `/actions/runs/` in its URL, then run
 
 ```bash
-gh run download "$RUN_ID" --name llvm-runtime-source --dir dist/try-source
-tests/scripts/run_runtime_tests.sh dist/try-source/*.json 23.1.8.1
+runtime_dir="$(mktemp -d)"
+gh run download "$RUN_ID" --name llvm-runtime-source --dir "$runtime_dir"
+tests/scripts/run_runtime_tests.sh "$runtime_dir"/*.json 23.1.8.1
 ```
 
 The test reads the adjacent archive. To use a PR artifact in another project
@@ -454,10 +458,11 @@ repository's default period.
 
 To attach them to an existing `llvm-runtimes` release, set the
 repository variable `PUBLISH_LLVM_RUNTIMES` to `true` and dispatch from
-`master`. The job verifies each archive against its pin and downloads
-each asset from its public release URL for a byte comparison. It uploads
-the archives before their catalogues and refuses to replace existing
-completed assets. If publication is interrupted, rerun the failed publish job on
+`master`. The job verifies each archive against its pin and binds uploads
+to the release ID it inspected. It uploads the archives before their catalogues
+and refuses to replace completed assets. Before reporting success it rechecks
+the tag and compares both public archive and catalogue pairs with the tested
+files. If publication is interrupted, rerun the failed publish job on
 the same run to complete missing uploads from the original tested
 artifacts. The job removes only an empty `starter` record with the exact
 asset name after rechecking its ID and status. A conflicting completed

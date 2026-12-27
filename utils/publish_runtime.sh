@@ -7,7 +7,13 @@ set -euo pipefail
 }
 base="${GITHUB_SERVER_URL:?}/${GH_REPO:?}/releases/download/${RELEASE:?}"
 api="repos/${GH_REPO}/releases"
-release_id="$(gh api "${api}/tags/${RELEASE}" --jq .id)"
+release="$(gh api "${api}/tags/${RELEASE}")"
+release_id="$(jq -er '.id' <<<"${release}")"
+upload_url="$(jq -er '.upload_url | split("{")[0]' <<<"${release}")"
+[[ ${upload_url} == "https://uploads.github.com/${api}/${release_id}/assets" ]] || {
+  echo "Unexpected release upload URL" >&2
+  exit 1
+}
 assets="$(gh api --paginate --slurp "${api}/${release_id}/assets?per_page=100")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
@@ -17,6 +23,15 @@ verify_asset() {
   curl --fail --silent --show-error --location --retry 4 --retry-all-errors "${url}" -o "${tmp}/download"
   cmp "${1}" "${tmp}/download" || {
     echo "Release asset differs from the tested artifact: ${url}" >&2
+    exit 1
+  }
+}
+
+check_release() {
+  local current_id
+  current_id="$(gh api "${api}/tags/${RELEASE}" --jq .id)"
+  [[ ${current_id} == "${release_id}" ]] || {
+    echo "Release changed during publication" >&2
     exit 1
   }
 }
@@ -58,19 +73,39 @@ for file in "${archives[@]}" "${catalogues[@]}"; do
   fi
 done
 
-# An interrupted upload can reserve a name with a zero-byte starter.
-# Recheck the exact ID before clearing it. Never replace completed assets.
-if [[ ${#pending[@]} == 0 ]]; then
-  exit 0
-fi
-for file in "${pending[@]}"; do
-  name="${file##*/}"
+upload_asset() {
+  local file="$1" name="${1##*/}" id encoded
+  check_release
+  # An interrupted upload can reserve a name with a zero-byte starter.
+  # Recheck the exact ID before clearing it. Never replace completed assets.
   id="$(jq -r --arg name "${name}" '.[][] | select(.name == $name) | .id' <<<"${assets}")"
   if [[ -n ${id} ]]; then
     gh api "${api}/assets/${id}" | jq -e --arg name "${name}" \
       '.name == $name and .state == "starter" and .size == 0' >/dev/null
     gh api --method DELETE "${api}/assets/${id}"
   fi
-  gh release upload "${RELEASE}" "${file}"
+  # Upload by release ID. A tag can move between preflight and a retry.
+  encoded="$(jq -rn --arg name "${name}" '$name | @uri')"
+  curl --fail --silent --show-error --header @- --header 'Content-Type: application/octet-stream' \
+    --data-binary "@${file}" "${upload_url}?name=${encoded}" -o /dev/null \
+    <<<"Authorization: Bearer ${GH_TOKEN:?}"
+  verify_asset "${file}"
+}
+
+if [[ ${#pending[@]} -gt 0 ]]; then
+  for file in "${pending[@]}"; do
+    upload_asset "${file}"
+  done
+fi
+
+# Revalidate both complete pairs, including assets that predated this run.
+assets="$(gh api --paginate --slurp "${api}/${release_id}/assets?per_page=100")"
+for file in "${archives[@]}" "${catalogues[@]}"; do
+  jq -e --arg name "${file##*/}" 'any(.[][]; .name == $name and .state == "uploaded")' \
+    <<<"${assets}" >/dev/null || {
+    echo "Missing release asset: ${file##*/}" >&2
+    exit 1
+  }
   verify_asset "${file}"
 done
+check_release

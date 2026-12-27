@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ class PublishRuntimeTest(unittest.TestCase):
         self.release.mkdir(parents=True)
         gh = self.root / "gh"
         gh.write_text("""#!/usr/bin/env python3
-import json, os, shutil, sys
+import json, os, sys
 from pathlib import Path
 
 dest = Path(os.environ["DEST"])
@@ -27,15 +28,13 @@ starter = os.environ.get("STARTER", "")
 
 def record(path):
     return dict(name=path.name, id=path.stat().st_ino, size=path.stat().st_size,
-                state="starter" if path.name == starter else "uploaded")
+                state="starter" if path.name == starter and not (dest.parent / "cleared").exists() else "uploaded")
 
-if args[:2] == ["release", "upload"]:
-    path = Path(args[3])
-    if (dest / path.name).exists() or os.environ["STOP_AT"] == path.name:
-        sys.exit(3)
-    shutil.copy(path, dest)
-elif args[1] == "repos/repo/releases/tags/test":
-    print(123)
+if args[1] == "repos/repo/releases/tags/test":
+    if "--jq" in args:
+        print(456 if (dest.parent / "moved").exists() else 123)
+    else:
+        print(json.dumps(dict(id=123, upload_url="https://uploads.github.com/repos/repo/releases/123/assets{?name,label}")))
 elif args[-1] == "repos/repo/releases/123/assets?per_page=100":
     print(json.dumps([[], [record(p) for p in dest.iterdir()]]))
 else:
@@ -43,6 +42,7 @@ else:
     if args[1:3] == ["--method", "DELETE"]:
         assert path.name == starter and path.stat().st_size == 0
         path.unlink()
+        (dest.parent / "cleared").touch()
     else:
         item = record(path)
         if os.environ.get("COMPLETED"):
@@ -50,6 +50,32 @@ else:
         print(json.dumps(item))
 """)
         gh.chmod(0o755)
+        curl = self.root / "curl"
+        curl.write_text("""#!/usr/bin/env python3
+import os, shutil, sys
+from pathlib import Path
+
+dest = Path(os.environ["DEST"])
+args = sys.argv[1:]
+if "--data-binary" not in args:
+    assert any(arg.startswith(dest.as_uri() + "/") for arg in args)
+    os.execv(os.environ["LOCAL_CURL"], ["curl", *args])
+index = args.index("--data-binary")
+path = Path(args[index + 1].removeprefix("@"))
+assert args[index + 2] == "https://uploads.github.com/repos/repo/releases/123/assets?name=" + path.name
+assert sys.stdin.read().strip() == "Authorization: Bearer fake"
+if (dest / path.name).exists() or os.environ["STOP_AT"] == path.name:
+    sys.exit(3)
+shutil.copy(path, dest)
+if path.name == "b.json":
+    if os.environ["CHANGE"] == "move":
+        (dest.parent / "moved").touch()
+    if os.environ["CHANGE"] == "delete":
+        (dest / "a.tar.zst").unlink()
+    if os.environ["CHANGE"] == "replace":
+        (dest / "a.tar.zst").write_bytes(b"unrelated")
+""")
+        curl.chmod(0o755)
         for name in ("a", "b"):
             folder = self.root / name
             folder.mkdir()
@@ -59,8 +85,9 @@ else:
                    "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
             (folder / (name + ".json")).write_text(json.dumps({"target_runtimes": {"linux-x86_64": pin}}))
 
-    def publish(self, stop_at="", starter="", completed=""):
+    def publish(self, stop_at="", starter="", completed="", change=""):
         env = dict(os.environ, PATH=f"{self.root}{os.pathsep}{os.environ['PATH']}",
+                   GH_TOKEN="fake", LOCAL_CURL=shutil.which("curl"), CHANGE=change,
                    GH_REPO="repo", RELEASE="test", GITHUB_SERVER_URL=self.root.as_uri(),
                    DEST=str(self.release), STOP_AT=stop_at, STARTER=starter, COMPLETED=completed)
         return subprocess.run(["bash", Path(__file__).resolve().with_name("publish_runtime.sh"), "a", "b"],
@@ -79,6 +106,17 @@ else:
         self.assertEqual(self.publish(starter=asset.name), 0)
         self.assertEqual(asset.read_bytes(), b"a")
         self.assertEqual(len(list(self.release.iterdir())), 4)
+
+    def test_release_changed_during_last_upload(self):
+        self.assertNotEqual(self.publish(change="move"), 0)
+
+    def test_recheck_preexisting_archive_on_retry(self):
+        for change in ("delete", "replace"):
+            with self.subTest(change=change):
+                for path in self.release.iterdir():
+                    path.unlink()
+                self.assertNotEqual(self.publish("b.json"), 0)
+                self.assertNotEqual(self.publish(change=change), 0)
 
     def test_preserve_changed_or_nonempty_starter(self):
         asset = self.release / "a.tar.zst"
