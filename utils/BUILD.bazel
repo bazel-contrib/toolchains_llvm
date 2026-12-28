@@ -14,3 +14,20 @@ py_test(
     ],
     main = "update_distributions_test.py",
 )
+
+py_test(
+    name = "build_runtime_test",
+    srcs = [
+        "build_runtime.py",
+        "build_runtime_test.py",
+        "update_distributions.py",
+    ],
+    imports = ["."],
+    main = "build_runtime_test.py",
+)
+
+py_test(
+    name = "publish_runtime_test",
+    srcs = ["publish_runtime_test.py"],
+    data = ["publish_runtime.sh"],
+)

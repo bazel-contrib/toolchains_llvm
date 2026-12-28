@@ -1,0 +1,115 @@
+"""Offline regression tests for independent runtime production."""
+
+import contextlib
+import io
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest import mock
+
+import build_runtime as runtime
+
+
+TRIPLE = "x86_64-unknown-linux-gnu"
+VERSION = "23.1.8"
+
+
+class RuntimeTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.output = self.root / "out"
+
+    def run_updater(self, *args):
+        argv = ["runtime", "--version", VERSION, "--output", str(self.output),
+                "--distdir", str(self.root), *args]
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+            runtime.main()
+
+    def test_reject_invalid_selection_before_fetching(self):
+        for args in (
+            ["--profile", "msan"],
+            ["--revision", "0"],
+            ["--compatible-compiler", "latest"],
+            ["--compatible-compiler", "24.1.0"],
+            ["--from-source"],
+            ["--compiler-package", "23.1.8.1"],
+            ["--from-source", "--compiler-package", "23.1.8"],
+        ):
+            with self.subTest(args=args), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.run_updater(*args)
+
+    def test_cached_input_is_verified(self):
+        path = self.root / "input"
+        path.write_text("first")
+        digest = runtime.sha256(path)
+        url = "https://example.test/input"
+        self.assertEqual(runtime.download(url, digest, self.root), path)
+        path.write_text("modified")
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            runtime.download(url, digest, self.root)
+
+    def test_runtime_is_target_specific(self):
+        for profile in runtime.SANITIZERS:
+            files = runtime.runtime_files("22.1.8", "aarch64-unknown-linux-gnu", profile)
+            self.assertIn("lib/clang/22/lib/aarch64-unknown-linux-gnu/libclang_rt.profile.a", files)
+            self.assertEqual(profile == "asan", any(n.endswith("libclang_rt.asan.a") for n in files))
+
+    @unittest.skipUnless(shutil.which("zstd"), "needs zstd")
+    def test_repack_is_pinned_reproducible_and_minimal(self):
+        src = self.root / ("llvm-project-" + VERSION + ".src.tar.xz")
+        with tarfile.open(src, "w:xz") as tar:
+            for name in runtime.LICENSES:
+                info = tarfile.TarInfo(f"llvm-project-{VERSION}.src/{name}/LICENSE.TXT")
+                info.size = 3
+                tar.addfile(info, io.BytesIO(b"abc"))
+        prefix = f"LLVM-{VERSION}-Linux-X64"
+        binary = self.root / (prefix + ".tar.zst")
+        for name in [
+            *runtime.runtime_files(VERSION, TRIPLE, "asan"), "bin/clang", "include/c++/v1/string",
+            "share/libc++/v1/std/vector.inc", "share/libc++/v1/std.compat/cstdio.inc", "share/libc++/v1/std.pcm",
+        ]:
+            path = self.root / "binary" / prefix / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.name == "__config_site":
+                path.write_text("#define _LIBCPP_ABI_VERSION 1\n#define _LIBCPP_ABI_NAMESPACE __1\n")
+            elif path.name == "__config":
+                path.write_text("#  define _LIBCPP_VERSION 230108\n")
+            else:
+                path.write_text(name)
+        runtime.pack(self.root / "binary", binary)
+        with mock.patch.object(runtime, "load_jsonc", return_value={binary.name: runtime.sha256(binary)}):
+            args = ["--source-sha256", runtime.sha256(src), "--compatible-compiler", "23.1.7"]
+            self.run_updater(*args)
+            self.run_updater(*args)
+            with self.assertRaisesRegex(ValueError, "refusing to replace"):
+                self.run_updater(*args, "--compatible-compiler", "23.1.6")
+        [catalog] = self.output.glob("*.json")
+        [archive] = self.output.glob("*.tar.zst")
+        entry = json.loads(catalog.read_text())["target_runtimes"]["linux-x86_64"]
+        self.assertEqual(runtime.sha256(archive), entry["sha256"])
+        self.assertEqual(archive.resolve().as_uri(), entry["url"])
+        self.assertEqual(["23.1.7", VERSION], entry["compatible_compilers"])
+        raw = subprocess.check_output(["zstd", "-dc", archive])
+        with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+            self.assertIn("include/c++/v1/string", tar.getnames())
+            self.assertIn("share/libc++/v1/std.cppm", tar.getnames())
+            self.assertIn("share/libc++/v1/std.compat/cstdio.inc", tar.getnames())
+            self.assertNotIn("share/libc++/v1/std.pcm", tar.getnames())
+            self.assertNotIn("bin/clang", tar.getnames())
+            self.assertFalse(any("asan" in name for name in tar.getnames()))
+            self.assertIn("licenses/libcxx.txt", tar.getnames())
+            self.assertTrue(all(member.mtime == 0 for member in tar))
+            manifest = json.load(tar.extractfile("runtime.json"))
+            self.assertEqual("repack", manifest["method"])
+            self.assertIn(runtime.sha256(src), manifest["inputs"].values())
+
+
+if __name__ == "__main__":
+    unittest.main()

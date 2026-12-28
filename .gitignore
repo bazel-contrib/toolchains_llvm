@@ -11,3 +11,5 @@ MODULE.bazel.lock
 /.bazelrc.user
 /.trunk/out
 /ci-results/
+
+/dist/llvm-runtime/

@@ -18,6 +18,7 @@ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load(":distribution_metadata.bzl", "catalogue_metadata", "catalogue_target_roots", "check_distribution_requirements", "distribution_requirements", "resolve_distribution_overlays", "resolve_target_runtime_archives")
 load(":distributions_repo.bzl", "archive_version", "load_distribution_files")
 load(":llvm_distributions.bzl", "testing")
+load(":runtime_distributions.bzl", "runtime_package", "verify_manifest")
 
 _ARCHIVE = "llvm-toolchain-minimal-23.1.2-linux-amd64-musl.tar.zst"
 _META = {
@@ -29,8 +30,37 @@ _META = {
 _OVERLAY = {"url": "https://example.test/{version}/libcxx-msan.tar.zst", "sha256": "0" * 64}
 _OVERLAYS = {"libcxx-msan": {"23.1.2": {"linux-x86_64": _OVERLAY}}}
 
+_PIN = dict(
+    version = "22.1.8",
+    revision = 3,
+    compiler_rt_version = "23.1.2",
+    compatible_compilers = ["23.1.2", "23.1.3"],
+    triple = "x86_64-unknown-linux-gnu",
+    libcxx_abi = 1,
+    profile = "base",
+    url = "https://example.test/runtime.tar.zst",
+    sha256 = "1" * 64,
+)
+
+def _check_pin(entry, manifest = {}):
+    package = runtime_package(entry, "linux-x86_64", "23.1.2", _PIN["triple"])
+    verify_manifest(entry, dict(entry, schema_version = 1, inputs = {"url": "a" * 64}, method = "repack") | manifest)
+    return package
+
+def _invalid_pin_impl(ctx):
+    _check_pin(_PIN | json.decode(ctx.attr.changes), json.decode(ctx.attr.manifest))
+    return []
+
+_invalid_pin = rule(implementation = _invalid_pin_impl, attrs = {"changes": attr.string(), "manifest": attr.string()})
+
 def _runtime_test_impl(ctx):
     env = unittest.begin(ctx)
+    package = _check_pin(_PIN)
+    asserts.equals(env, "23.1.2", package["compiler_rt_version"])
+    asserts.true(env, "-msan" in package["runtime_requirements"]["features"])
+    sanitized = _check_pin(dict(_PIN, profile = "msan"), {"method": "source"})
+    asserts.true(env, "msan" in sanitized["runtime_requirements"]["features"])
+    asserts.true(env, "-asan" in sanitized["runtime_requirements"]["features"])
     archive = "target-23.1.2-linux-aarch64.tar.zst"
     meta = catalogue_metadata({"target_runtimes": {"linux-aarch64": "target-{version}-linux-aarch64.tar.zst"}}, _ARCHIVE, "23.1.2")
     runtime = struct(version_string = "23.1.2", basename = archive, sha256 = "1" * 64, metadata = {"platforms": ["linux-aarch64"]})
@@ -49,9 +79,17 @@ def _runtime_test_impl(ctx):
     fallback = {"": "@compiler_x86//"}
     sysroots = {"linux-aarch64": "@arm_sysroot//:root"}
     asserts.equals(env, {"": "@compiler_x86//", "linux-aarch64": "@target_arm64//"}, catalogue_target_roots(meta, repositories, fallback, {}, "linux-x86_64", sysroots))
-    asserts.equals(env, fallback, catalogue_target_roots(meta, repositories, fallback, {}, "linux-aarch64", sysroots))
+    standalone = {"linux-aarch64": {"url": url}}
+    for configured in [{}, sysroots]:
+        asserts.equals(env, fallback, catalogue_target_roots(meta, repositories, fallback, {}, "linux-aarch64", configured))
+        asserts.equals(env, {"": "@compiler_x86//", "linux-aarch64": "@target_arm64//"}, catalogue_target_roots({}, repositories, fallback, {}, "linux-aarch64", configured, standalone))
+    asserts.equals(env, fallback, catalogue_target_roots({}, repositories, fallback, {}, "linux-x86_64", {}, standalone))
+    same = dict(distribution = url, target_runtimes = {"linux-aarch64": dict(distribution = url)})
+    asserts.equals(env, fallback, catalogue_target_roots(same, repositories, fallback, {}, "linux-aarch64", sysroots))
     asserts.equals(env, fallback, catalogue_target_roots(meta, repositories, fallback, {}, "linux-x86_64", {}))
     explicit = {"linux-aarch64": "@user_runtime//"}
+    for roots in [explicit, fallback]:
+        asserts.equals(env, roots, catalogue_target_roots(meta, repositories, roots, roots, "linux-aarch64", {}, standalone))
     asserts.equals(env, explicit, catalogue_target_roots(meta, repositories, explicit, explicit, "linux-x86_64", sysroots))
     asserts.equals(env, fallback, catalogue_target_roots(meta, repositories, fallback, fallback, "linux-x86_64", sysroots))
     asserts.equals(env, {"": "@compiler_x86//"}, fallback)
@@ -287,6 +325,26 @@ def distribution_metadata_test_suite(name):
         subject = name + "_runtime_" + case + "_subject"
         test = name + "_runtime_" + case + "_test"
         _invalid_runtime(name = subject, case = case, tags = ["manual"])
+        _failure_test(name = test, target_under_test = subject, message = message)
+        tests.append(test)
+    for case, changes, manifest, message in [
+        ("version", {"version": "latest"}, {}, "exact X.Y.Z"),
+        ("profile_format", {"compiler_rt_version": "22.1.8"}, {}, "compiler-rt major"),
+        ("revision", {"revision": 0}, {}, "positive integer"),
+        ("compiler", {"compatible_compilers": ["22.1.8"]}, {}, "not compatible"),
+        ("triple", {"triple": "x86_64-unknown-linux-musl"}, {}, "triple or libc++ ABI"),
+        ("abi", {"libcxx_abi": 2}, {}, "triple or libc++ ABI"),
+        ("checksum", {"sha256": "g" * 64}, {}, "pinned SHA-256"),
+        ("url", {"url": "http://example.test"}, {}, "HTTPS or local"),
+        ("profile", {"profile": "unknown"}, {}, "unsupported runtime profile"),
+        ("unmodified_msan", {"profile": "msan"}, {}, "instrumented source build"),
+        ("provenance", {}, {"inputs": {}}, "missing provenance"),
+        ("manifest_revision", {}, {"revision": 2}, "manifest mismatch for revision"),
+        ("manifest_compiler", {}, {"compatible_compilers": ["22.1.8"]}, "manifest mismatch for compatible_compilers"),
+    ]:
+        subject = name + "_pin_" + case + "_subject"
+        test = name + "_pin_" + case + "_test"
+        _invalid_pin(name = subject, changes = json.encode(changes), manifest = json.encode(manifest), tags = ["manual"])
         _failure_test(name = test, target_under_test = subject, message = message)
         tests.append(test)
     native.test_suite(name = name, tests = tests)

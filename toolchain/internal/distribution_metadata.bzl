@@ -164,13 +164,19 @@ def check_distribution_requirements(distribution, requirements, target, stdlib, 
     if allowed and stdlib not in allowed and family not in allowed:
         fail("INCOMPATIBLE LLVM DISTRIBUTION '{}': stdlib '{}' is not supported for {}; use one of {}.".format(distribution, stdlib, target, allowed))
 
-def catalogue_target_roots(metadata, repositories, roots, explicit_roots, execution_platform, sysroots):
-    """Add target runtimes only for configured cross targets, respecting user roots."""
+def catalogue_target_roots(metadata, repositories, roots, explicit_roots, execution_platform, sysroots, standalone = {}):
+    """Select native runtimes only by opt-in and cross runtimes only with a sysroot."""
     result = dict(roots)
-    for target in metadata.get("target_runtimes", {}):
-        if target == execution_platform or explicit_roots.get(target, explicit_roots.get("")):
+    companions = dict(metadata.get("target_runtimes", {}))
+    companions.update(standalone)
+    for target in companions:
+        if explicit_roots.get(target, explicit_roots.get("")):
             continue
-        if not sysroots.get(target, sysroots.get("")):
+        if target == execution_platform:
+            # Compiler catalogue mappings have always been cross-only.
+            if target not in standalone:
+                continue
+        elif not sysroots.get(target, sysroots.get("")):
             continue
         if target not in repositories:
             fail("no runtime repository declared for catalogue target {}".format(target))

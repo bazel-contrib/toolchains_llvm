@@ -15,6 +15,128 @@
 """Target runtime repositories paired with an execution-platform compiler."""
 
 load("@bazel_tools//tools/build_defs/repo:utils.bzl", "get_auth")
+load(":distributions_repo.bzl", "load_jsonc")
+
+_PROFILES = {
+    "base": [],
+    "asan": ["asan", "asan_cxx", "asan_static", "asan-preinit"],
+    "msan": ["msan", "msan_cxx"],
+    "rtsan": ["rtsan"],
+    "tsan": ["tsan", "tsan_cxx"],
+    "lsan": ["lsan"],
+    "ubsan": ["ubsan_standalone", "ubsan_standalone_cxx", "ubsan_loop_detect"],
+}
+
+def _release(value):
+    return type(value) == "string" and len(value.split(".")) == 3 and all([part.isdigit() for part in value.split(".")])
+
+def _sha256(value):
+    return type(value) == "string" and len(value) == 64 and all([c in "0123456789abcdef" for c in value.elems()])
+
+def runtime_entries(rctx):
+    """Read just the pins. Registration of inactive variants must not fetch archives."""
+    if not rctx.attr.runtime_catalog:
+        return {}
+    data = load_jsonc(rctx, rctx.attr.runtime_catalog)
+    entries = data.get("target_runtimes")
+    if data.get("schema_version") != 1 or type(entries) != "dict" or not entries:
+        fail("runtime_catalog requires schema_version 1 and a nonempty target_runtimes map")
+    for target in entries:
+        if target not in ["linux-x86_64", "linux-aarch64"]:
+            fail("unsupported standalone runtime target " + target)
+    return entries
+
+def runtime_package(entry, target, compiler_version = None, triple = None):
+    """Validate an independently versioned package before downloading it."""
+    if type(entry) != "dict" or not _release(entry.get("version")):
+        fail("runtime version must be an exact X.Y.Z release")
+    if type(entry.get("revision")) != "int" or entry["revision"] < 1:
+        fail("runtime revision must be a positive integer")
+    expected = target.removeprefix("linux-") + "-unknown-linux-gnu"
+    if entry.get("triple") != expected or triple not in [None, expected] or entry.get("libcxx_abi") != 1:
+        fail("runtime triple or libc++ ABI mismatch for {} (expected {}, ABI 1)".format(target, expected))
+    rt = entry.get("compiler_rt_version", entry["version"])
+    if not _release(rt):
+        fail("compiler-rt version must be an exact X.Y.Z release")
+    allowed = entry.get("compatible_compilers")
+    if type(allowed) != "list" or not allowed or not all([_release(v) for v in allowed]) or (compiler_version != None and compiler_version not in allowed):
+        fail("runtime {}-r{} is not compatible with compiler LLVM {}".format(entry["version"], entry["revision"], compiler_version))
+    if any([v.split(".")[0] != rt.split(".")[0] for v in allowed]):
+        fail("compiler-rt major must match all compatible compiler versions")
+    if not _sha256(entry.get("sha256")):
+        fail("runtime requires a pinned SHA-256")
+    url = entry.get("url", "")
+    if type(url) != "string" or not (url.startswith("https://") or url.startswith("file:///")):
+        fail("runtime requires an HTTPS or local file URL")
+    profile = entry.get("profile")
+    if profile not in _PROFILES:
+        fail("unsupported runtime profile: {}".format(profile))
+    features = [f if profile == f else "-" + f for f in _PROFILES if f != "base"] + ["-hwasan"]
+    return dict(
+        distribution = url,
+        compiler_rt_version = rt,
+        runtime_profile = profile,
+        runtime_requirements = {
+            "features": features,
+            "stdlib": {target: ["builtin-libc++"]},
+            "targets": [target],
+            "target_environments": {target: ["gnu"]},
+        },
+    )
+
+def verify_manifest(entry, manifest):
+    """Verify the identity and compatibility claims inside the pinned archive."""
+    inputs = manifest.get("inputs")
+    if manifest.get("schema_version") != 1 or type(inputs) != "dict" or not inputs or not all([_sha256(d) for d in inputs.values()]) or manifest.get("method") not in ["source", "repack"]:
+        fail("invalid runtime manifest or missing provenance")
+    for field in ["version", "revision", "triple", "libcxx_abi", "compatible_compilers", "profile"]:
+        if entry[field] != manifest.get(field):
+            fail("runtime manifest mismatch for " + field)
+    if entry.get("compiler_rt_version") != manifest.get("compiler_rt_version"):
+        fail("runtime manifest mismatch for compiler_rt_version")
+    if entry["profile"] == "msan" and manifest["method"] != "source":
+        fail("MSan requires an instrumented source build")
+
+def _standalone_runtime(rctx, entry):
+    runtime_package(entry, rctx.attr.target)
+    _download(rctx, dict(url = entry["url"], sha256 = entry["sha256"]))
+    verify_manifest(entry, json.decode(rctx.read("runtime.json")))
+    triple = entry["triple"]
+    major = entry.get("compiler_rt_version", entry["version"]).split(".")[0]
+    lib = "lib/" + triple + "/"
+    crt = "lib/clang/" + major + "/lib/" + triple + "/"
+    config = "include/" + triple + "/c++/v1/__config_site"
+    required = [
+        config,
+        "include/c++/v1/__config",
+        "include/c++/v1/vector",
+        lib + "libc++.a",
+        lib + "libc++abi.a",
+        lib + "libunwind.a",
+        crt + "libclang_rt.builtins.a",
+        crt + "libclang_rt.profile.a",
+        crt + "clang_rt.crtbegin.o",
+        crt + "clang_rt.crtend.o",
+    ] + [crt + "libclang_rt." + name + ".a" for name in _PROFILES[entry["profile"]]]
+    if entry["profile"] != "base":
+        required.append("include/sanitizer/common_interface_defs.h")
+    for path in required:
+        if not rctx.path(path).exists:
+            fail("missing required runtime file " + path)
+    defines = rctx.read(config).splitlines()
+    if "#define _LIBCPP_ABI_VERSION 1" not in defines or "#define _LIBCPP_ABI_NAMESPACE __1" not in defines:
+        fail("runtime __config_site must declare libc++ ABI 1 with namespace __1")
+    major, minor, patch = [int(v) for v in entry["version"].split(".")]
+    version = "define _LIBCPP_VERSION {}".format(major * 10000 + minor * 100 + patch)
+    if not any([line.lstrip("# ").strip() == version for line in rctx.read("include/c++/v1/__config").splitlines()]):
+        fail("libc++ headers do not match runtime version " + entry["version"])
+    rctx.template(
+        "BUILD.bazel",
+        rctx.attr.runtime_template,
+        substitutions = {"%{cache_libcxx_modules}": repr(rctx.attr.cache_libcxx_modules)},
+        executable = False,
+    )
+    rctx.file("distribution_metadata.json", json.encode(dict(target = rctx.attr.target, standalone_runtime = entry)))
 
 def _download(rctx, archive, output = ""):
     urls = archive["urls"] if "urls" in archive else [archive["url"]]
@@ -27,7 +149,7 @@ def _download(rctx, archive, output = ""):
         auth = get_auth(rctx, urls),
     )
 
-def _runtime_impl(rctx):
+def _combined_runtime(rctx):
     compiler_metadata = rctx.path(rctx.attr.compiler).dirname.get_child("distribution_metadata.json")
     metadata = json.decode(rctx.read(compiler_metadata))
     runtime = metadata.get("target_runtimes", {}).get(rctx.attr.target)
@@ -40,6 +162,13 @@ def _runtime_impl(rctx):
     major = int(version.split(".")[0])
     rctx.file("BUILD.bazel", rctx.read(rctx.attr.build_template).format(LLVM_VERSION = major if major >= 16 else version))
     rctx.file("distribution_metadata.json", json.encode(dict(runtime, target = rctx.attr.target)))
+
+def _runtime_impl(rctx):
+    entry = runtime_entries(rctx).get(rctx.attr.target)
+    if entry != None:
+        _standalone_runtime(rctx, entry)
+    else:
+        _combined_runtime(rctx)
     if hasattr(rctx, "repo_metadata"):
         return rctx.repo_metadata(reproducible = True)
     return None
@@ -47,6 +176,9 @@ def _runtime_impl(rctx):
 target_runtime_repository = repository_rule(
     implementation = _runtime_impl,
     attrs = {
+        "runtime_catalog": attr.label(allow_single_file = True),
+        "cache_libcxx_modules": attr.bool(),
+        "runtime_template": attr.label(default = Label("//toolchain:BUILD.runtime.tpl")),
         "compiler": attr.label(mandatory = True),
         "target": attr.string(mandatory = True),
         "netrc": attr.string(),

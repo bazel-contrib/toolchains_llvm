@@ -11,16 +11,18 @@ common_test_args+=("--repositories_without_autoloads=cc_compatibility_proxy" "--
 # Exercise compiler versions, exact fourth-component pins and automatic upgrades. Checking
 # Clang's patch version in the source prevents a silent fallback to an older
 # archive (or a compiler outside this catalogue) from passing.
-for selection in "23.1.2" "23.1.6" "latest:major==23" "23.1.6.1" "23.1.6.2"; do
-  patchlevel=6
-  if [[ ${selection} == "23.1.2" ]]; then
-    patchlevel=2
+for selection in "23.1.2" "23.1.6" "23.1.6.1" "23.1.6.2" "23.1.8" "latest:major==23" "23.1.8.1"; do
+  if [[ ${selection} == "latest:major==23" ]]; then
+    patchlevel=8
+  else
+    patchlevel="${selection#23.1.}"
+    patchlevel="${patchlevel%%.*}"
   fi
   version_args=("--repo_env=LLVM_VERSION=${selection}" "--copt=-DEXPECTED_LLVM_PATCHLEVEL=${patchlevel}")
   echo "Testing hermetic-llvm ${selection} (expected Clang 23.1.${patchlevel})"
   "${bazel}" --bazelrc=/dev/null test "${common_test_args[@]}" "${version_args[@]}" \
     --spawn_strategy=sandboxed --nocache_test_results //:stdlib_test
-  if [[ ${selection} == 23.1.6.* ]]; then
+  if [[ ${selection} == 23.1.*.* ]]; then
     # Resolve through the active repository mapping, not a glob that might
     # include stale repositories from another Bazel version/module mode.
     clang_path="$("${bazel}" --bazelrc=/dev/null cquery "${common_test_args[@]}" "${version_args[@]}" \

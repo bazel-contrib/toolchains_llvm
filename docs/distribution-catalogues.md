@@ -235,12 +235,12 @@ entries in the enabled distribution data:
 
 Each referenced archive must declare the matching `platforms` key and the exact
 same LLVM version as the selected compiler. Its own layout, URL, overlays and
-`runtime_requirements` are used. The archive supplies target headers/libraries;
-its executables are
-never used as cross-build tools. The native target reuses the compiler archive.
-Other runtime archives are materialized only for configured cross targets with
-a sysroot, not merely because they are listed in the catalogue. Compiler-only
-catalogues without `target_runtimes` retain the existing sysroot/libstdc++ path.
+`runtime_requirements` are used. The archive supplies headers and libraries for
+the target. The execution compiler supplies the tools. Compiler catalogue
+mappings apply only to cross targets with a configured sysroot. Native builds
+continue to use the compiler's runtime unless you opt in to a separate
+[`runtime_catalog`](#standalone-linux-runtimes). Explicit
+`target_toolchain_roots` take precedence, including the empty-key fallback.
 
 An optional `libcxx_url` overlay is different: the base compiler remains usable
 without MSan, and the existing `msan` feature selects the instrumented libc++.
@@ -258,8 +258,8 @@ recorded checksum if an existing release URL changes. Unsupported platforms,
 resource-only archives, draft releases and prereleases are not added.
 
 The packages contain a multicall LLVM executable and Clang resource headers,
-not libc++, compiler-rt, sanitizer runtimes, or an Apple LTO plugin. Linux support
-uses the host/sysroot's libstdc++ and libgcc; macOS uses Apple SDK libc++ and
+not libc++, compiler-rt, sanitizer runtimes, or an Apple LTO plugin. By default Linux
+uses the host or sysroot's libstdc++ and libgcc. macOS uses Apple SDK libc++ and
 `linker = "auto"`. When using the compiler archive as the target root, the
 runtime profile explicitly excludes sanitizers and bundled Linux libc++.
 An explicitly supplied target root replaces those runtime restrictions; its
@@ -271,3 +271,217 @@ Other compiler-only packages may omit auxiliary tools or top-level `include/`.
 Required compiler/linker tools and Clang resource headers remain required.
 Missing optional tools are not added to ordinary action inputs; features such as
 coverage or `.dwp` generation still need the corresponding tools installed.
+
+## Standalone Linux runtimes
+
+A `runtime_catalog` pairs a downloaded compiler with a separate, SHA-256
+pinned target archive. The compiler supplies Clang, LLD, the LLVM tools and
+Clang's resource headers. The target archive supplies libc++ headers,
+`__config_site`, static libc++, libc++abi and libunwind, compiler-rt builtins,
+CRT objects and the profile library for coverage and PGO. Supply glibc through
+the host or the existing `sysroot` setting. The supported target layouts are
+`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` with libc++ ABI 1.
+
+### Produce the archive once
+
+The ordinary distribution refresh only updates compiler and linker pins.
+Run the `runtime` subcommand separately on a producer. It emits a
+`.tar.zst` and a companion JSON catalogue. Consumers only need the catalogue
+and read access to the archive.
+
+```bash
+# Repack the official Linux binary release.
+utils/update_distributions.sh runtime --version 23.1.8 --revision 3 \
+  --distdir /tmp/llvm-inputs --output dist/llvm-runtime
+
+# Or build on a native Linux host with the pinned hermetic-LLVM compiler.
+utils/update_distributions.sh runtime --version 23.1.8 --revision 5 \
+  --from-source --compiler-package 23.1.8.1 --jobs 4 \
+  --distdir /tmp/llvm-inputs --output dist/llvm-runtime
+```
+
+The default target is Linux x86-64. Pass `--triple aarch64-unknown-linux-gnu`
+for Linux AArch64. Use Python 3.9+, GNU tar, xz and zstd. Source builds also
+need CMake, Ninja and a native Linux development environment. Source builds
+produce position-independent static libraries so that Bazel can also link
+them into shared libraries for dynamically linked tests. The updater
+checks the binary pins from the distribution catalogues. Both paths fetch
+the matching LLVM source release for licenses and record the input URLs and
+digests in `runtime.json` inside the archive. Pass `--source-sha256` to pin
+the source directly. Otherwise the updater uses GitHub's release asset digest.
+A populated `--distdir` and explicit source hashes allow offline production.
+Use a new revision for any change to an existing package.
+
+### Select the runtime
+
+Copy the generated JSON file into a Bazel package, for example as
+`//:runtime.json`. Its default URL references the producer's local archive.
+For a shared catalogue, set `--base-url` to an HTTPS directory when producing
+it, or change only the archive URL after copying the bytes to a mirror.
+
+```starlark
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "23.1.8.1",
+    use_builtin_llvm_distributions = False,
+    extra_llvm_distribution_files = [
+        "@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc",
+    ],
+    runtime_catalog = "//:runtime.json",
+)
+use_repo(llvm, "llvm_toolchain")
+register_toolchains("@llvm_toolchain//:all")
+```
+
+The runtime catalogue has `schema_version` 1. Merge the generated
+`target_runtimes` maps to serve both architectures from one file. Each
+`linux-x86_64` or `linux-aarch64` entry pins a URL, SHA-256, version, revision,
+target triple, libc++ ABI, profile and exact `compatible_compilers` list.
+Bazel checks those fields against the package manifest. A standalone mapping
+overrides the compiler catalogue's mapping for the same target.
+`target_toolchain_roots` still wins. Leave the standard library at
+`builtin-libc++`.
+
+### Use different LLVM versions
+
+The fourth component of `llvm_version` pins the compiler package revision.
+Runtime revisions are independent. By default the runtime accepts exactly
+its compiler-rt release. Add a tested compiler patch release with
+`--compatible-compiler X.Y.Z` (repeatable). Changing the JSON allowlist alone
+will fail the manifest check.
+
+Clang's profiling and sanitizer instrumentation can change between majors.
+For example, use libc++ 22 with Clang 23 by packaging compiler-rt 23 with it.
+
+```bash
+utils/update_distributions.sh runtime --version 22.1.8 \
+  --compiler-rt-version 23.1.8 --output dist/llvm-runtime
+```
+
+This uses the selected production method for both releases. The second
+source pin is `--compiler-rt-source-sha256`. The resulting catalogue records
+`compiler_rt_version` separately. Its major must match every allowed compiler.
+Test the actual pairing before distribution, including the target glibc
+baseline and the features used in production.
+
+### Sanitizers and caching
+
+The base package omits sanitizer runtimes. Generate a separate package with
+`--profile asan`, `lsan`, `tsan`, `ubsan`, `rtsan` or `msan`. Each profile supports
+one sanitizer feature. MSan requires `--from-source --compiler-package X.Y.Z.R`.
+It instruments libc++ and libc++abi and keeps the unwinder usable by the
+sanitizer's stack tracing code. For example, add the following override before
+`use_repo` to select a generated MSan catalogue with `--features=msan`.
+
+```starlark
+llvm.feature_override(
+    name = "llvm_toolchain",
+    features = ["msan"],
+    targets = ["linux-x86_64"],
+    runtime_catalog = "//:runtime-msan.json",
+)
+```
+
+Use the default relative paths for lazy downloads. Bazel can read the pins
+for every variant while fetching only the selected runtime. Keep the same
+compiler across variants when possible. Configuration reads each compiler's
+metadata, so a separate compiler override can download a full LLVM distribution
+even when that variant is inactive. Absolute paths require resolving
+repository directories during configuration.
+
+A feature override that inherits the compiler archive also reuses the
+runtime repository when both `runtime_catalog` and `cache_libcxx_modules`
+match the base toolchain. Changing only `cache_libcxx_modules` keeps the
+compiler and creates a separate runtime repository. A shared repository
+cache can supply the same pinned archive to both. PGO training and
+optimization reuse the same downloads. Restore the Bazel
+repository cache and module lockfile on fresh runners to build offline.
+Git-based module overrides need their own local copies.
+
+### Cache consumer modules separately
+
+For Bazel 9, the [C++23 module targets](../README.md#libc-standard-library-modules)
+compile the archive's `std.cppm` and `std.compat.cppm` interfaces on demand.
+They follow the selected target runtime and feature overrides. Use a
+repository label for an explicit runtime root to access its module targets.
+Filesystem paths support ordinary C++ builds without module aliases. PCMs depend on
+the actual compiler, flags, sysroot and configuration. Never copy PCMs into
+the runtime archive.
+
+For a small CI cache, use independent paths and save only the disk cache.
+
+```bash
+bazel build //:app --experimental_cpp_modules \
+  --cxxopt=-std=c++23 --disk_cache="$HOME/.cache/bazel-disk" \
+  --repository_cache="$HOME/.cache/bazel-repo"
+```
+
+The default `cache_libcxx_modules = False` applies Bazel's `no-cache` tag
+only to the two standard-library targets. The same output base can reuse
+their outputs locally. A fresh runner rebuilds them while reusing cached
+application modules, object files and links. Set `cache_libcxx_modules = True`
+on `llvm.toolchain` to let Bazel cache the standard-library actions too.
+
+Keep the repository cache, extracted external repositories and output base
+outside the saved directory. A fresh runner then needs download access or
+a separate source for the pinned dependencies. Other dependencies compiled
+by the build remain eligible for the disk cache. Remote execution services
+may also store input files in their content-addressable storage.
+
+### Verify and publish
+
+On native Linux with Bazel 9, jq and binutils, run the consumer test against
+the generated JSON next to its archive.
+
+```bash
+tests/scripts/run_runtime_tests.sh \
+  dist/llvm-runtime/llvm-runtime-23.1.8-x86_64-unknown-linux-gnu-r3.json 23.1.8.1
+```
+
+The test checks C++23 headers, typed exception handling and the actual linker
+inputs. Base profiles also exercise shared libraries, ThinLTO and both PGO passes. It repeats
+with a fresh output base, downloads disabled and only the shared repository
+cache. The [Linux LLVM runtime workflow](../.github/workflows/runtime.yml)
+builds and tests both pinned x86-64 packages on relevant pull requests.
+PR runs retain the tested archives and JSON catalogues as workflow artifacts
+for 14 days. Download either `llvm-runtime-repack` or `llvm-runtime-source`
+from the run. For example, to try the source build on Linux x86-64, set
+`RUN_ID` to the numeric ID after `/actions/runs/` in its URL, then run
+
+```bash
+runtime_dir="$(mktemp -d)"
+gh run download "$RUN_ID" --name llvm-runtime-source --dir "$runtime_dir"
+tests/scripts/run_runtime_tests.sh "$runtime_dir"/*.json 23.1.8.1
+```
+
+The test reads the adjacent archive. To use a PR artifact in another project
+before publication, change the URL in a copy of its JSON to the local
+`file://` URL. Keep the SHA-256 from that same build. Native source builds
+can differ across build hosts. Manual runs retain artifacts for the
+repository's default period.
+
+The maintainer who dispatches publication owns verification and recovery.
+Before dispatch, coordinate with other release maintainers to leave the
+`llvm-runtimes` tag, release and assets untouched through verification
+and any retries. Set the repository variable `PUBLISH_LLVM_RUNTIMES` to
+`true` and dispatch from `master` against the existing release.
+Clear the variable afterward to return to artifact-only runs.
+
+The job verifies each archive against its pin and binds uploads
+to the release ID it inspected. It uploads the archives before their catalogues
+and refuses to replace completed assets. After comparing all four public files
+with the tested artifacts, it checks the release ID and all four GitHub asset
+digests in one response. That check describes the release at that instant.
+Only distribute a catalogue after the publish job succeeds. Keep the
+assets in place while consumers use their pins.
+
+A failed job can leave a catalogue publicly visible with its archive missing.
+The dispatching maintainer should flag the affected pin as unavailable and
+rerun the failed publish job on the same run to restore missing files from
+the original tested artifacts. The job removes only an empty `starter`
+record with the exact asset name after rechecking its ID and status.
+If the artifacts have expired, restore only bytes matching the original
+pin from a verified copy. If those bytes are unavailable or a completed
+asset conflicts, publish a new revision and direct consumers to its verified
+catalogue.

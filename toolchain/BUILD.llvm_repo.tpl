@@ -67,6 +67,20 @@ filegroup(
 )
 
 filegroup(
+    name = "resource_headers",
+    srcs = ["lib/clang/{LLVM_VERSION}/include"] + glob(
+        ["lib/clang/{LLVM_VERSION}/share"],
+        exclude_directories = 0,
+        allow_empty = True,
+    ),
+)
+
+filegroup(
+    name = "resource_headers_legacy",
+    srcs = glob(["lib/clang/*/include/**"]) + glob(["lib/clang/*/share/**"], allow_empty = True),
+)
+
+filegroup(
     name = "include",
     # The resource headers are required; a compiler-only archive need not
     # contain any top-level include/ directory.

@@ -36,7 +36,7 @@ for attempt in first second; do
   # stdlib_test directly from objects without creating either archive.
   "${bazel}" --output_base="${work}/${attempt}" --bazelrc=/dev/null test \
     "${common_test_args[@]}" --lockfile_mode=off \
-    --repo_env=LLVM_VERSION=23.1.6.2 --disk_cache= --remote_cache= \
+    --repo_env=LLVM_VERSION=23.1.8.1 --disk_cache= --remote_cache= \
     --symlink_prefix="${work}/${attempt}-" //:c_part //:cpp_part //:stdlib_test
 done
 

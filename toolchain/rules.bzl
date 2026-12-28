@@ -91,12 +91,24 @@ def llvm_toolchain(name, feature_overrides = [], **kwargs):
             # This still permits overrides of every distribution attribute.
             if can_share_llvm_archive(kwargs, override["settings"], override["reset"]):
                 variant["feature_base_llvm"] = "@{}//:BUILD.bazel".format(name + "_llvm")
+                if (variant.get("runtime_catalog") == kwargs.get("runtime_catalog") and
+                    variant.get("cache_libcxx_modules", False) == kwargs.get("cache_libcxx_modules", False)):
+                    variant["catalogue_runtime_roots"] = _runtime_roots(name)
             variant["feature_condition"] = "@{}//:variant_{}".format(conditions_name, index)
             _llvm_toolchain(name = variant_name, **variant)
             manifests.append("@{}//:toolchain_manifest.json".format(variant_name))
         kwargs["feature_condition"] = "@{}//:variant_default".format(conditions_name)
         kwargs["feature_variants"] = manifests
     _llvm_toolchain(name = name, **kwargs)
+
+def _runtime_name(name, target):
+    return name + "_runtime_" + target.replace("-", "_")
+
+def _runtime_roots(name):
+    return {
+        "@{}//:BUILD.bazel".format(_runtime_name(name, target)): target
+        for target in SUPPORTED_PLATFORM_KEYS
+    }
 
 def _llvm_toolchain(name, **kwargs):
     if kwargs.get("llvm_version") and kwargs.get("llvm_versions"):
@@ -161,18 +173,20 @@ def _llvm_toolchain(name, **kwargs):
         }
         llvm(name = name + "_llvm", **llvm_args)
 
-    if not kwargs.get("toolchain_roots"):
-        runtime_roots = {}
-        for target in SUPPORTED_PLATFORM_KEYS:
-            runtime_name = name + "_runtime_" + target.replace("-", "_")
+    if kwargs.get("toolchain_roots") and kwargs.get("runtime_catalog"):
+        fail("runtime_catalog requires a downloaded compiler. Use target_toolchain_roots with a local toolchain root.")
+    if not kwargs.get("toolchain_roots") and not kwargs.get("catalogue_runtime_roots"):
+        runtime_roots = _runtime_roots(name)
+        for target in runtime_roots.values():
             target_runtime_repository(
-                name = runtime_name,
+                name = _runtime_name(name, target),
                 compiler = kwargs.get("feature_base_llvm") or "@{}//:BUILD.bazel".format(name + "_llvm"),
+                runtime_catalog = kwargs.get("runtime_catalog"),
+                cache_libcxx_modules = kwargs.get("cache_libcxx_modules", False),
                 target = target,
                 netrc = kwargs.get("netrc", ""),
                 auth_patterns = kwargs.get("auth_patterns", {}),
             )
-            runtime_roots["@{}//:BUILD.bazel".format(runtime_name)] = target
         kwargs["catalogue_runtime_roots"] = runtime_roots
 
     toolchain_args = {
