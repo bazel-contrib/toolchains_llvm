@@ -15,6 +15,7 @@
 """Target runtime repositories paired with an execution-platform compiler."""
 
 load("@bazel_tools//tools/build_defs/repo:utils.bzl", "get_auth")
+load("//toolchain:glibc.bzl", "GLIBC_VERSIONS")
 load(":distributions_repo.bzl", "load_jsonc")
 
 _PROFILES = {
@@ -57,6 +58,10 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
     if expected not in [prefix + "gnu", prefix + "musl"] or triple not in [None, expected] or entry.get("libcxx_abi") != 1:
         fail("runtime triple or libc++ ABI mismatch for {} (configured {}, package {}, ABI 1 required)".format(target, triple, expected))
     environment = expected.removeprefix(prefix)
+    if "glibc_version" in entry and (environment != "gnu" or entry["glibc_version"] not in GLIBC_VERSIONS):
+        fail("unsupported glibc version or target in runtime catalogue")
+    if "musl_version" in entry and (environment != "musl" or entry["musl_version"] != "1.2.6"):
+        fail("unsupported musl version or target in runtime catalogue")
     rt = entry.get("compiler_rt_version", entry["version"])
     if not _release(rt):
         fail("compiler-rt version must be an exact X.Y.Z release")
@@ -96,8 +101,9 @@ def verify_manifest(entry, manifest):
     for field in ["version", "revision", "triple", "libcxx_abi", "compatible_compilers", "profile"]:
         if entry[field] != manifest.get(field):
             fail("runtime manifest mismatch for " + field)
-    if entry.get("compiler_rt_version") != manifest.get("compiler_rt_version"):
-        fail("runtime manifest mismatch for compiler_rt_version")
+    for field in ["compiler_rt_version", "glibc_version", "musl_version"]:
+        if entry.get(field) != manifest.get(field):
+            fail("runtime manifest mismatch for " + field)
     if entry["profile"] == "msan" and manifest["method"] != "source":
         fail("MSan requires an instrumented source build")
     if entry["triple"].endswith("-musl") and manifest["method"] != "source":

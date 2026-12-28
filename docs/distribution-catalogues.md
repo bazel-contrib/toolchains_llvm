@@ -279,8 +279,9 @@ pinned target archive. The compiler supplies Clang, LLD, the LLVM tools and
 Clang's resource headers. The target archive supplies libc++ headers,
 `__config_site`, static libc++, libc++abi and libunwind, compiler-rt builtins,
 CRT objects and the profile library for coverage and PGO. Both x86-64 and
-AArch64 support glibc and musl with libc++ ABI 1. Supply glibc through the
-host or a sysroot. For musl, provide a matching C sysroot and set
+AArch64 support glibc and musl with libc++ ABI 1. A versioned glibc
+runtime selects a matching native sysroot. Unversioned pins retain the
+host default. For musl, provide a matching C sysroot and set
 `target_system_name` to the exact triple in the catalogue for each target,
 for example `{"linux-x86_64": "x86_64-unknown-linux-musl"}`.
 
@@ -293,11 +294,11 @@ and read access to the archive.
 
 ```bash
 # Repack the official Linux binary release.
-utils/update_distributions.sh runtime --version 23.1.8 --revision 3 \
+utils/update_distributions.sh runtime --version 23.1.8 --revision 1 \
   --distdir /tmp/llvm-inputs --output dist/llvm-runtime
 
 # Or build on a native Linux host with the pinned hermetic-LLVM compiler.
-utils/update_distributions.sh runtime --version 23.1.8 --revision 5 \
+utils/update_distributions.sh runtime --version 23.1.8 --glibc-version 2.36 \
   --from-source --compiler-package 23.1.8.1 --jobs 4 \
   --distdir /tmp/llvm-inputs --output dist/llvm-runtime
 ```
@@ -313,6 +314,22 @@ digests in `runtime.json` inside the archive. Pass `--source-sha256` to pin
 the source directly. Otherwise the updater uses GitHub's release asset digest.
 A populated `--distdir` and explicit source hashes allow offline production.
 Use a new revision for any change to an existing package.
+
+For a GNU/Linux deployment baseline, build from source with
+`--glibc-version 2.36` (Debian 12) or `--glibc-version 2.39` (Ubuntu 24.04).
+The producer uses `dpkg-deb` to extract the same pinned packages that Bazel
+extracts for the consumer. The selected version is an upper bound on the
+glibc symbols required by the test binaries. Choose a version no newer
+than the oldest deployment system, even on a newer build machine.
+Check the final application and its other shared libraries separately.
+
+For example, `llvm-runtime-23.1.8-x86_64-linux-glibc-2.36-base-r1.tar.zst`
+is revision 1 of the base runtime for that target, libc and LLVM release.
+The matching catalogue selects both the C++ runtime and the C sysroot for
+native builds. An explicit `llvm.sysroot` takes precedence. For cross builds,
+set `glibc_version` on `glibc_sysroot` to the same version as the runtime
+and supply its `//sysroot:sysroot` target via `llvm.sysroot`. Repacking
+upstream binaries cannot change their original deployment baseline.
 
 Use `--from-source --triple x86_64-unknown-linux-musl` or
 `--from-source --triple aarch64-unknown-linux-musl` for a musl base package.
@@ -445,7 +462,7 @@ the generated JSON next to its archive.
 
 ```bash
 tests/scripts/run_runtime_tests.sh \
-  dist/llvm-runtime/llvm-runtime-23.1.8-x86_64-unknown-linux-gnu-r3.json 23.1.8.1
+  dist/llvm-runtime/llvm-runtime-23.1.8-x86_64-linux-glibc-2.36-base-r1.json 23.1.8.1
 ```
 
 The test checks C++23 headers, typed exception handling and the actual linker
@@ -454,8 +471,10 @@ PGO passes. The musl tests run static binaries directly and dynamic binaries
 with the sysroot's loader, including C++23 module consumers. Each test repeats
 with a fresh output base, downloads disabled and only the shared repository
 cache. The [Linux LLVM runtime workflow](../.github/workflows/runtime.yml)
-runs natively on x86-64 and AArch64. Each architecture tests glibc base
-(repacked and built from source), ASan, TSan, MSan and musl base.
+runs natively on x86-64 and AArch64. Each architecture tests the base,
+ASan, TSan and MSan profiles for both glibc versions, plus musl base.
+The glibc checks inspect the headers and ELF symbol versions and run
+the base executable under the target loader as well as the runner's loader.
 PR runs retain each archive and JSON catalogue as a workflow artifact
 for 14 days under `llvm-runtime-<arch>-<variant>`. For example, to try the
 source build on Linux x86-64, set
@@ -463,7 +482,7 @@ source build on Linux x86-64, set
 
 ```bash
 runtime_dir="$(mktemp -d)"
-gh run download "$RUN_ID" --name llvm-runtime-x86_64-source --dir "$runtime_dir"
+gh run download "$RUN_ID" --name llvm-runtime-x86_64-glibc-2.36-base --dir "$runtime_dir"
 tests/scripts/run_runtime_tests.sh "$runtime_dir"/*.json 23.1.8.1
 ```
 
@@ -474,8 +493,11 @@ can differ across build hosts. Manual runs retain artifacts for the
 repository's default period.
 
 The maintainer who dispatches publication owns verification and recovery.
+Set `RELEASE` in the workflow to `llvm-runtimes-<LLVM version>-YYYYMMDD`.
+Create a matching non-latest GitHub release with the UTC publication date
+in the title. Reserve `vMAJOR.MINOR.PATCH` tags for toolchains_llvm releases.
 Before dispatch, coordinate with other release maintainers to leave the
-`llvm-runtimes` tag, release and assets untouched through verification
+runtime tag, release and assets untouched through verification
 and any retries. Set the repository variable `PUBLISH_LLVM_RUNTIMES` to
 `true` and dispatch from `master` against the existing release.
 Clear the variable afterward to return to artifact-only runs.

@@ -36,6 +36,10 @@ class RuntimeTest(unittest.TestCase):
         for args in (
             ["--profile", "msan"],
             ["--revision", "0"],
+            ["--glibc-version", "2.36"],
+            ["--glibc-version", "2.40", "--from-source", "--compiler-package", "23.1.8.1"],
+            ["--glibc-version", "2.39", "--triple", "x86_64-unknown-linux-musl",
+             "--from-source", "--compiler-package", "23.1.8.1"],
             ["--compatible-compiler", "latest"],
             ["--compatible-compiler", "24.1.0"],
             ["--from-source"],
@@ -56,6 +60,31 @@ class RuntimeTest(unittest.TestCase):
         path.write_text("modified")
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             runtime.download(url, digest, self.root)
+
+    def test_glibc_sysroot_pins_and_loader(self):
+        for version in ("2.36", "2.39"):
+            for arch in runtime.ARCHES:
+                with self.subTest(version=version, arch=arch):
+                    dest = self.root / (version + arch)
+
+                    def extract(cmd, check):
+                        self.assertEqual(cmd, ["dpkg-deb", "--extract", "archive", dest])
+                        self.assertTrue(check)
+                        if not (dest / "usr").exists():
+                            (dest / "usr/lib").mkdir(parents=True)
+                            (dest / "lib64").mkdir()
+                            (dest / "lib64/loader").symlink_to("/usr/lib/loader")
+
+                    fetch = mock.Mock(return_value="archive")
+                    with mock.patch.object(subprocess, "run", side_effect=extract):
+                        runtime.glibc_sysroot(arch, version, dest, fetch)
+                    self.assertEqual((dest / "lib64/loader").readlink(), Path("../usr/lib/loader"))
+                    self.assertEqual((dest / "lib").readlink(), Path("usr/lib"))
+                    self.assertEqual(fetch.call_count, 7)
+                    self.assertTrue(any("libc6_" + version in call.args[0] for call in fetch.call_args_list))
+                    for call in fetch.call_args_list:
+                        self.assertTrue(call.args[0].endswith("_" + runtime.ARCHES[arch][1] + ".deb"))
+                        self.assertRegex(call.args[1], r"^[0-9a-f]{64}$")
 
     def test_musl_sysroot_excludes_bundled_cxx(self):
         archive = self.root / "sdk.tgz"

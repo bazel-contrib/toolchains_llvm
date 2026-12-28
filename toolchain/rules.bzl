@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("//toolchain:glibc.bzl", "GLIBC_VERSIONS", "glibc_sysroot")
 load(
     "//toolchain/internal:configure.bzl",
     _llvm_config_impl = "llvm_config_impl",
@@ -76,6 +77,21 @@ def llvm_toolchain(name, feature_overrides = [], **kwargs):
         Specify exactly one of llvm_version and llvm_versions. For MODULE.bazel
         use the tags defined in toolchain/extensions/llvm.bzl.
     """
+    if kwargs.get("runtime_catalog") or any([o["settings"].get("runtime_catalog") for o in feature_overrides]):
+        # Share C sysroots across profiles. Registration alone downloads nothing.
+        roots = {}
+        for arch in ["x86_64", "aarch64"]:
+            for version in GLIBC_VERSIONS:
+                repo = "{}_glibc_{}_{}".format(name, arch, version.replace(".", "_"))
+                glibc_sysroot(
+                    name = repo,
+                    arch = arch,
+                    glibc_version = version,
+                    netrc = kwargs.get("netrc", ""),
+                    auth_patterns = kwargs.get("auth_patterns", {}),
+                )
+                roots["@{}//sysroot:sysroot".format(repo)] = arch + "-" + version
+        kwargs["catalogue_glibc_roots"] = roots
     if feature_overrides:
         conditions_name = name + "_feature_conditions"
         feature_conditions_repository(

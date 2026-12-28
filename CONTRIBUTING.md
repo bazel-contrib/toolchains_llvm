@@ -55,3 +55,15 @@ with [Trunk](.trunk/trunk.yaml). Address review threads before merging.
 [Code owners](.github/CODEOWNERS) are the review contacts for this repository.
 The [Bazel Central Registry metadata](https://github.com/bazelbuild/bazel-central-registry/blob/main/modules/toolchains_llvm/metadata.json)
 lists maintainers for the published module.
+
+## Release names
+
+Use `vMAJOR.MINOR.PATCH` as the tag and title for toolchains_llvm releases.
+Put highlights in the notes. Reserve a short title suffix after an em dash
+for exceptional announcements and always keep the version first.
+
+Publish Linux runtimes separately. Use `llvm-runtimes-<LLVM version>-YYYYMMDD`
+for a new batch and `LLVM <version> Linux runtimes (YYYY-MM-DD)` as the
+display name. Include the target C library version in every filename. See the
+[runtime publication guide](docs/distribution-catalogues.md#verify-and-publish)
+for the contents table, verification and recovery procedure.

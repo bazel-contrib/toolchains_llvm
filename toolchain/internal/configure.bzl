@@ -206,6 +206,7 @@ def llvm_config_impl(rctx):
         rctx.attr.sysroot,
         standalone,
     )
+    sysroots = dict(rctx.attr.sysroot)
     target_distribution_metadata = {}
     for target, root in target_toolchain_roots.items():
         if target in standalone and root == runtime_repositories.get(target):
@@ -213,6 +214,13 @@ def llvm_config_impl(rctx):
             # here would download every inactive feature override.
             triple = _dict_value(rctx.attr.target_system_name, target)
             target_distribution_metadata[target] = runtime_package(standalone[target], target, llvm_version, triple)
+
+            # Only fill the native default. An explicit sysroot still controls
+            # cross targets, and a musl override must never inherit glibc.
+            glibc = standalone[target].get("glibc_version")
+            if glibc and target == _os_arch_pair(os, arch) and not _dict_value(sysroots, target):
+                roots = {key: str(label) for label, key in rctx.attr.catalogue_glibc_roots.items()}
+                sysroots[target] = roots[arch + "-" + glibc]
         else:
             metadata = distribution_metadata if root == toolchain_root else _read_distribution_metadata(rctx, root)
 
@@ -349,7 +357,7 @@ def llvm_config_impl(rctx):
 
     sysroot_paths_dict, sysroot_labels_dict = _sysroot_paths_dict(
         rctx,
-        rctx.attr.sysroot,
+        sysroots,
         use_absolute_paths_sysroot,
     )
 

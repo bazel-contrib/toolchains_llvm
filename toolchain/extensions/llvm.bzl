@@ -134,6 +134,7 @@ _attrs.pop("feature_condition", None)
 _attrs.pop("feature_variants", None)
 _attrs.pop("feature_base_llvm", None)
 _attrs.pop("catalogue_runtime_roots", None)
+_attrs.pop("catalogue_glibc_roots", None)
 
 # Tags cannot distinguish an omitted value from an explicitly supplied schema
 # default. `reset` clears inherited values in that case; nondefault settings
@@ -154,7 +155,7 @@ def _feature_override(tag):
             settings[key] = value
     return llvm_feature_override(features = tag.features, targets = tag.targets, reset = tag.reset, **settings)
 
-_override_attrs = {key: value for key, value in _llvm_config_attrs.items() if not key.startswith("_") and key not in ["feature_condition", "feature_variants", "feature_base_llvm", "catalogue_runtime_roots"]}
+_override_attrs = {key: value for key, value in _llvm_config_attrs.items() if not key.startswith("_") and key not in ["feature_condition", "feature_variants", "feature_base_llvm", "catalogue_runtime_roots", "catalogue_glibc_roots"]}
 _override_attrs.update(_llvm_repo_attrs)
 _override_attrs.update({
     "name": _attrs["name"],

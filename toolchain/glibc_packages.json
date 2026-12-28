@@ -1,0 +1,210 @@
+{
+  "2.36": {
+    "aarch64": [
+      {
+        "sha256": "8bc395bf2ee9939f1a6ae395f974cffdcf541d98f99adfe89ce7e4bef36d159e",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/glibc/libc6-dev_2.36-9+deb12u14_arm64.deb",
+          "https://snapshot.debian.org/file/95000bbf7ff66aabc9a2d3f0ab027f39c894be96"
+        ]
+      },
+      {
+        "sha256": "01f4330719fd4f65580e16ea5a0527f372fca750e8f588d26deaf09f2d3b1cf4",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.36-9+deb12u14_arm64.deb",
+          "https://snapshot.debian.org/file/85af57bf1f9fa075163e51c99d9536154c21ab7e"
+        ]
+      },
+      {
+        "sha256": "c83d28b7c3397c25f15ae17783fce78716a3d7cd415940940cc2af8dc4db8d6d",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/gcc-12/libgcc-12-dev_12.2.0-14+deb12u1_arm64.deb",
+          "https://snapshot.debian.org/file/90351a16b0420f3cc1155052b40672d37e869acc"
+        ]
+      },
+      {
+        "sha256": "576926b283613db80168ddf76380a3bd877602778cf0d226caa7bfbfa71eacf3",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_arm64.deb",
+          "https://snapshot.debian.org/file/6534755fbb89e7bd0ef86c53fce6f34b4f7bfbd4"
+        ]
+      },
+      {
+        "sha256": "b74b18927037498c10c8c5dd7a0abe132b4d90188ca5d6e899a4f777c6d52a74",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/gcc-12/libstdc++-12-dev_12.2.0-14+deb12u1_arm64.deb",
+          "https://snapshot.debian.org/file/f45817a3c76ebe420471c4d109b430e01f5462b1"
+        ]
+      },
+      {
+        "sha256": "26e138c677a985775331373828a6c286c551ff397cb735d00e2383cb273d1cb2",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/gcc-12/libstdc++6_12.2.0-14+deb12u1_arm64.deb",
+          "https://snapshot.debian.org/file/d0ab5371c1259b637436b4e61381e47385386650"
+        ]
+      },
+      {
+        "sha256": "eeca5ec13bed7206f8171fab9a48e84119dcc20cc79557f104628447a524ad10",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/l/linux/linux-libc-dev_6.1.176-1_arm64.deb",
+          "https://snapshot.debian.org/file/c528c4707fe2bdd73f1b66ed82d5eb62305508b6"
+        ]
+      }
+    ],
+    "x86_64": [
+      {
+        "sha256": "0218fc2befcd784c1b0c6292c0a137ce89fad054efaa579ad083bee0f2c01aae",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/glibc/libc6-dev_2.36-9+deb12u14_amd64.deb",
+          "https://snapshot.debian.org/file/d609b4707ac7cb95b042958e54fec4d78596ecfc"
+        ]
+      },
+      {
+        "sha256": "ba4f88f73dbc3ae9055f3c20f4523bfdbaf1ad13ff95e258924f77d20b4fbedf",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.36-9+deb12u14_amd64.deb",
+          "https://snapshot.debian.org/file/c534c6c7f912b61ca26b7cf4082235a0343b8751"
+        ]
+      },
+      {
+        "sha256": "d720259380a84f2ffc6fe516eff5cbe9c8a005138e8d6a5748747ba4b3404a82",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/gcc-12/libgcc-12-dev_12.2.0-14+deb12u1_amd64.deb",
+          "https://snapshot.debian.org/file/16fa57637c4dca6a640b7bba85eb3d9e89d76c1d"
+        ]
+      },
+      {
+        "sha256": "3016e62cb4b7cd8038822870601f5ed131befe942774d0f745622cc77d8a88f7",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_amd64.deb",
+          "https://snapshot.debian.org/file/c72798568b9086ecacf3d46e420c6d90b78ce50d"
+        ]
+      },
+      {
+        "sha256": "d28def6c23630432b57cb38a4c2fd67a79d4e0484027386ca6e8d6005c3d7a73",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/gcc-12/libstdc++-12-dev_12.2.0-14+deb12u1_amd64.deb",
+          "https://snapshot.debian.org/file/952ddc294ed498f838936492fc5c54f1d462d268"
+        ]
+      },
+      {
+        "sha256": "5cd3171216d4ab0fc911cfe9c35509bf2dd8f47761c43b7f6a4296701551a24d",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/g/gcc-12/libstdc++6_12.2.0-14+deb12u1_amd64.deb",
+          "https://snapshot.debian.org/file/b1d2dc0cd7bcd57fa4b1ea6dd27a40384d45b937"
+        ]
+      },
+      {
+        "sha256": "8bb258735b9dffbb111da778ebdd024750878e435ffd9dfcadcb6762ede6b4cf",
+        "urls": [
+          "https://deb.debian.org/debian/pool/main/l/linux/linux-libc-dev_6.1.176-1_amd64.deb",
+          "https://snapshot.debian.org/file/c3fd80759d1d4960ded82b89e02c433664d72959"
+        ]
+      }
+    ]
+  },
+  "2.39": {
+    "aarch64": [
+      {
+        "sha256": "c19b04f568eb86e020b2f5e6726e4c6a28409855fbc0eacd9bdaa9e43be92c2c",
+        "urls": [
+          "https://ports.ubuntu.com/ubuntu-ports/pool/main/g/glibc/libc6_2.39-0ubuntu8.14_arm64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/glibc/libc6_2.39-0ubuntu8.14_arm64.deb"
+        ]
+      },
+      {
+        "sha256": "eea9ddd3a14d97656893ff2c34116e7f9e0931b272eb92147f7d805b7d9b15da",
+        "urls": [
+          "https://ports.ubuntu.com/ubuntu-ports/pool/main/g/glibc/libc6-dev_2.39-0ubuntu8.14_arm64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/glibc/libc6-dev_2.39-0ubuntu8.14_arm64.deb"
+        ]
+      },
+      {
+        "sha256": "adca1bc1b7e050e438768a0d5c3c1ceee1823ae7d9ee2e1ec1ae98255a943eeb",
+        "urls": [
+          "https://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-13/libgcc-13-dev_13.3.0-6ubuntu2~24.04.2_arm64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/gcc-13/libgcc-13-dev_13.3.0-6ubuntu2~24.04.2_arm64.deb"
+        ]
+      },
+      {
+        "sha256": "4523d90c86019f5c8c2306694e9406af7e52c77b4ec49712e6a289206bbfd26f",
+        "urls": [
+          "https://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-14/libgcc-s1_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/gcc-14/libgcc-s1_14.2.0-4ubuntu2~24.04.2_arm64.deb"
+        ]
+      },
+      {
+        "sha256": "f4c79e5cbc1885f6f92978a2b4e345f60d30bba2a8beebfd07cc582750ac9af4",
+        "urls": [
+          "https://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-13/libstdc++-13-dev_13.3.0-6ubuntu2~24.04.2_arm64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/gcc-13/libstdc++-13-dev_13.3.0-6ubuntu2~24.04.2_arm64.deb"
+        ]
+      },
+      {
+        "sha256": "6ddb542639adfbdc851585c20e6bf26c3df8ef5d05f250859fff0d2892348d20",
+        "urls": [
+          "https://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-14/libstdc++6_14.2.0-4ubuntu2~24.04.2_arm64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/gcc-14/libstdc++6_14.2.0-4ubuntu2~24.04.2_arm64.deb"
+        ]
+      },
+      {
+        "sha256": "f9fcfa6fb2aad3197ddd741f58e0103abd2927433633e8016ad1548f0a1e6242",
+        "urls": [
+          "https://ports.ubuntu.com/ubuntu-ports/pool/main/l/linux/linux-libc-dev_6.8.0-163.163_arm64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/l/linux/linux-libc-dev_6.8.0-163.163_arm64.deb"
+        ]
+      }
+    ],
+    "x86_64": [
+      {
+        "sha256": "d8a19cfaa7f524f8027ba84763c984c2ca1667cc73f22c8bf9b9f8160e1019b6",
+        "urls": [
+          "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.39-0ubuntu8.14_amd64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/glibc/libc6_2.39-0ubuntu8.14_amd64.deb"
+        ]
+      },
+      {
+        "sha256": "1ee6a7cef6d2ee9afb84dad70f68723ec749110503d0ea70485beec2d1487d54",
+        "urls": [
+          "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6-dev_2.39-0ubuntu8.14_amd64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/glibc/libc6-dev_2.39-0ubuntu8.14_amd64.deb"
+        ]
+      },
+      {
+        "sha256": "577669ab6c521d0b874575d0a680b716cbc8bbdcd03840551c61fe249a4b7b4c",
+        "urls": [
+          "https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-13/libgcc-13-dev_13.3.0-6ubuntu2~24.04.2_amd64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/gcc-13/libgcc-13-dev_13.3.0-6ubuntu2~24.04.2_amd64.deb"
+        ]
+      },
+      {
+        "sha256": "7f73898296df2842701361260233d9938c7d3b4a8bbdf358db315ad7f156f193",
+        "urls": [
+          "https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/libgcc-s1_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/gcc-14/libgcc-s1_14.2.0-4ubuntu2~24.04.2_amd64.deb"
+        ]
+      },
+      {
+        "sha256": "5e1ad07b7381a525c63f02bf0132ca4d57d496f1500812dbf0ef2d16ba584f59",
+        "urls": [
+          "https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-13/libstdc++-13-dev_13.3.0-6ubuntu2~24.04.2_amd64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/gcc-13/libstdc++-13-dev_13.3.0-6ubuntu2~24.04.2_amd64.deb"
+        ]
+      },
+      {
+        "sha256": "6bbdae98df0b6ecaa52f552a6c09669f9b36421fa7f1062b364b08eef4caf82d",
+        "urls": [
+          "https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/libstdc++6_14.2.0-4ubuntu2~24.04.2_amd64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/g/gcc-14/libstdc++6_14.2.0-4ubuntu2~24.04.2_amd64.deb"
+        ]
+      },
+      {
+        "sha256": "6d0ad16587ae547de7a777b27e41ad0f90e981c36e6cf9b5b99da8714d032834",
+        "urls": [
+          "https://archive.ubuntu.com/ubuntu/pool/main/l/linux/linux-libc-dev_6.8.0-163.163_amd64.deb",
+          "https://snapshot.ubuntu.com/ubuntu/20261227T000000Z/pool/main/l/linux/linux-libc-dev_6.8.0-163.163_amd64.deb"
+        ]
+      }
+    ]
+  }
+}

@@ -15,6 +15,7 @@ arch="$(uname -m)"
 target="linux-${arch}"
 sed -i "s/tc_runtime_linux_x86_64/tc_runtime_${target//-/_}/" MODULE.bazel
 pin="$(jq -ce --arg key "${target}" '.target_runtimes[$key]' "${catalog}")"
+glibc="$(jq -r '.glibc_version // empty' <<<"${pin}")"
 profile="$(jq -r '.profile' <<<"${pin}")"
 triple="$(jq -er '.triple' <<<"${pin}")"
 expected="$(jq -r '.version | split(".") | map(tonumber) | .[0]*10000 + .[1]*100 + .[2]' <<<"${pin}")"
@@ -52,6 +53,9 @@ args=(
   -c opt
   --noshow_progress
 )
+if [[ -n ${glibc} ]]; then
+  args+=("--copt=-DEXPECT_GLIBC_MINOR=${glibc#2.}")
+fi
 runtime_args=(--cxxopt=-H "--linkopt=-Wl,-t")
 if [[ ${profile} == base ]]; then
   runtime_args+=(--features=thin_lto --ltobackendopt=-Wno-unused-command-line-argument)
@@ -78,6 +82,20 @@ build_and_run() {
     return 1
   fi
   LLVM_PROFILE_FILE="${tmp}/profiles/%m.profraw" bazel-bin/runtime
+  if [[ -n ${glibc} ]]; then
+    local highest
+    highest="$(readelf --version-info bazel-bin/runtime | grep -oE 'GLIBC_[0-9.]*[0-9]' | sort -V | tail -1)"
+    echo "Highest glibc requirement: ${highest} (target ${glibc})"
+    dpkg --compare-versions "${highest#GLIBC_}" le "${glibc}"
+    if [[ ${profile} == base ]]; then
+      # Exercise the older deployment loader too, independently of the host.
+      local roots=("${tmp}/${pass}"/external/*+tc_glibc_"${arch}_${glibc//./_}"/sysroot)
+      local lib="${roots[0]}/lib/${arch}-linux-gnu"
+      local loaders=("${lib}"/ld-linux-*.so.*)
+      LLVM_PROFILE_FILE="${tmp}/profiles/%m.profraw" "${loaders[0]}" \
+        --library-path "${lib}:${roots[0]}/usr/lib/${arch}-linux-gnu" bazel-bin/runtime
+    fi
+  fi
 }
 
 check_musl() {
@@ -192,7 +210,7 @@ llvm.toolchain_root(name = "local_tc", path = "${compiler[0]}")
 llvm.target_toolchain_root(name = "local_tc", path = "${runtime[0]}")
 use_repo(llvm, "local_tc")
 EOF
-  build --lockfile_mode=update --extra_toolchains=@local_tc//:all --cxxopt=-H //:runtime
+  build --lockfile_mode=update --extra_toolchains=@local_tc//:all --copt=-UEXPECT_GLIBC_MINOR --cxxopt=-H //:runtime
   grep -F "${runtime[0]}/include/c++/v1/vector" "${tmp}/build.log"
   bazel-bin/runtime
 fi
