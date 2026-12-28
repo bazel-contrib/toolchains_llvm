@@ -87,7 +87,10 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
         fail("unsupported runtime profile: {}".format(profile))
     if environment == "musl" and profile != "base":
         fail("musl requires the base runtime profile")
-    features = [f if profile == f else "-" + f for f in _PROFILES if f != "base"] + ["-hwasan"]
+
+    # The ASan runtime also provides UBSan handlers for combined builds.
+    optional = ["ubsan"] if profile == "asan" else []
+    features = [f if profile == f else "-" + f for f in _PROFILES if f != "base" and f not in optional] + ["-hwasan"]
     return dict(
         distribution = url,
         compiler_rt_version = rt,

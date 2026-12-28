@@ -43,7 +43,10 @@ MODULES = "share/libc++/v1"
 CRT = ("clang_rt.crtbegin.o", "clang_rt.crtend.o", "libclang_rt.builtins.a", "libclang_rt.profile.a")
 SANITIZERS = {
     "base": (),
-    "asan": ("asan", "asan_cxx", "asan_static", "asan-preinit", "fuzzer", "fuzzer_no_main"),
+    # ASan includes the common UBSan handlers. Clang also links the separate
+    # C++ handlers when a mixed build requests vptr instrumentation.
+    "asan": ("asan", "asan_cxx", "asan_static", "asan-preinit", "fuzzer", "fuzzer_no_main",
+             "ubsan_standalone_cxx"),
     "msan": ("msan", "msan_cxx"),
     "rtsan": ("rtsan",),
     "tsan": ("tsan", "tsan_cxx"),

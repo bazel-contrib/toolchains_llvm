@@ -67,6 +67,12 @@ def _runtime_test_impl(ctx):
     sanitized = _check_pin(dict(_PIN, profile = "msan"), {"method": "source"})
     asserts.true(env, "msan" in sanitized["runtime_requirements"]["features"])
     asserts.true(env, "-asan" in sanitized["runtime_requirements"]["features"])
+    asan = _check_pin(dict(_PIN, profile = "asan"))["runtime_requirements"]["features"]
+    asserts.true(env, "asan" in asan and "-tsan" in asan)
+    asserts.false(env, "ubsan" in asan or "-ubsan" in asan)
+    ubsan = _check_pin(dict(_PIN, profile = "ubsan"))["runtime_requirements"]["features"]
+    asserts.true(env, "ubsan" in ubsan and "-asan" in ubsan)
+    asserts.true(env, "-ubsan" in package["runtime_requirements"]["features"])
     for arch in ["x86_64", "aarch64"]:
         triple = arch + "-unknown-linux-musl"
         target = "linux-" + arch

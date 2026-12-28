@@ -98,6 +98,31 @@ build_and_run() {
   fi
 }
 
+expect_diagnostic() {
+  if UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=halt_on_error=1 bazel-bin/sanitizer_errors "$1" >"${tmp}/diagnostic" 2>&1; then
+    echo "Expected the sanitizer to stop on $1" >&2
+    exit 1
+  fi
+  grep -F "$2" "${tmp}/diagnostic" || {
+    cat "${tmp}/diagnostic" >&2
+    exit 1
+  }
+}
+
+check_ubsan() {
+  local flags=(--cxxopt=-fsanitize=vptr --linkopt=-fsanitize=vptr)
+  if [[ ${profile} == asan ]]; then
+    flags+=(--features=ubsan)
+  fi
+  build "${runtime_args[@]}" "${flags[@]}" //:sanitizer_errors
+  grep -F '/libclang_rt.ubsan_standalone_cxx.a' "${tmp}/build.log" | grep -F '_runtime_linux_' | sed -n '1p'
+  expect_diagnostic overflow 'runtime error: signed integer overflow'
+  expect_diagnostic vptr 'runtime error: downcast of address'
+  if [[ ${profile} == asan ]]; then
+    expect_diagnostic heap 'AddressSanitizer: heap-buffer-overflow'
+  fi
+}
+
 check_musl() {
   local mode="$1" target
   local flags=(--experimental_cpp_modules "--linkopt=-Wl,-t")
@@ -191,6 +216,9 @@ for pass in warm offline; do
     fi
   else
     build_and_run
+    if [[ ${profile} == asan || ${profile} == ubsan ]]; then
+      check_ubsan
+    fi
     if [[ ${profile} == asan ]]; then
       build "${runtime_args[@]}" //:fuzzer
       grep -F '/libclang_rt.fuzzer.a' "${tmp}/build.log" | grep -F '_runtime_linux_' | sed -n '1p'
