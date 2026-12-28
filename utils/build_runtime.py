@@ -42,7 +42,7 @@ MODULES = "share/libc++/v1"
 CRT = ("clang_rt.crtbegin.o", "clang_rt.crtend.o", "libclang_rt.builtins.a", "libclang_rt.profile.a")
 SANITIZERS = {
     "base": (),
-    "asan": ("asan", "asan_cxx", "asan_static", "asan-preinit"),
+    "asan": ("asan", "asan_cxx", "asan_static", "asan-preinit", "fuzzer", "fuzzer_no_main"),
     "msan": ("msan", "msan_cxx"),
     "rtsan": ("rtsan",),
     "tsan": ("tsan", "tsan_cxx"),
@@ -170,7 +170,7 @@ def build_source(src, compiler, work, triple, profile, jobs, dest, files, sysroo
         "LIBCXXABI_USE_LLVM_UNWINDER": "ON", "LIBUNWIND_ENABLE_SHARED": "OFF",
         "COMPILER_RT_DEFAULT_TARGET_ONLY": "ON",
         "COMPILER_RT_BUILD_SANITIZERS": "OFF" if profile == "base" else "ON",
-        "COMPILER_RT_BUILD_XRAY": "OFF", "COMPILER_RT_BUILD_LIBFUZZER": "OFF",
+        "COMPILER_RT_BUILD_XRAY": "OFF", "COMPILER_RT_BUILD_LIBFUZZER": "ON" if profile == "asan" else "OFF",
         "COMPILER_RT_BUILD_MEMPROF": "OFF", "COMPILER_RT_BUILD_ORC": "OFF",
     }
     if sysroot:

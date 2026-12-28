@@ -73,7 +73,8 @@ class RuntimeTest(unittest.TestCase):
         for profile in runtime.SANITIZERS:
             files = runtime.runtime_files("22.1.8", "aarch64-unknown-linux-gnu", profile)
             self.assertIn("lib/clang/22/lib/aarch64-unknown-linux-gnu/libclang_rt.profile.a", files)
-            self.assertEqual(profile == "asan", any(n.endswith("libclang_rt.asan.a") for n in files))
+            for name in ("asan", "fuzzer", "fuzzer_no_main"):
+                self.assertEqual(profile == "asan", any(n.endswith(f"libclang_rt.{name}.a") for n in files))
 
     @unittest.skipUnless(shutil.which("zstd"), "needs zstd")
     def test_repack_is_pinned_reproducible_and_minimal(self):

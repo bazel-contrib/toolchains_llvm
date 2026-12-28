@@ -173,6 +173,11 @@ for pass in warm offline; do
     fi
   else
     build_and_run
+    if [[ ${profile} == asan ]]; then
+      build "${runtime_args[@]}" //:fuzzer
+      grep -F '/libclang_rt.fuzzer.a' "${tmp}/build.log" | grep -F '_runtime_linux_' | sed -n '1p'
+      bazel-bin/fuzzer -runs=1
+    fi
   fi
 done
 
