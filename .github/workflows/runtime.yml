@@ -38,11 +38,12 @@ jobs:
           - { arch: x86_64, runner: ubuntu-24.04 }
           - { arch: aarch64, runner: ubuntu-24.04-arm }
         libc: [glibc-2.28, glibc-2.39, musl-1.2.6]
-        profile: [base, asan, tsan, msan]
+        profile: [base, asan, tsan, msan, ubsan]
         exclude:
           - { libc: musl-1.2.6, profile: asan }
           - { libc: musl-1.2.6, profile: tsan }
           - { libc: musl-1.2.6, profile: msan }
+          - { libc: musl-1.2.6, profile: ubsan }
     name: Build ${{ matrix.platform.arch }} ${{ matrix.libc }} ${{ matrix.profile }}
     env:
       ARCH: ${{ matrix.platform.arch }}
@@ -73,6 +74,9 @@ jobs:
       - name: Test native consumption and offline cache reuse
         shell: bash
         run: |
+          if [[ $PROFILE == asan ]]; then
+            jq -e --arg target "linux-$ARCH" '.target_runtimes[$target].asan_ubsan == true' dist/llvm-runtime/*.json
+          fi
           DISTDIR="$RUNNER_TEMP/inputs" tests/scripts/run_runtime_tests.sh dist/llvm-runtime/*.json "$COMPILER"
       - uses: actions/upload-artifact@v7
         with:
@@ -104,7 +108,7 @@ jobs:
           dirs=()
           for arch in x86_64 aarch64; do
             for glibc in 2.28 2.39; do
-              for profile in base asan tsan msan; do
+              for profile in base asan tsan msan ubsan; do
                 dirs+=("verified/llvm-runtime-$arch-glibc-$glibc-$profile")
               done
             done

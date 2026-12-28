@@ -87,7 +87,12 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
         fail("unsupported runtime profile: {}".format(profile))
     if environment == "musl" and profile != "base":
         fail("musl requires the base runtime profile")
-    features = [f if profile == f else "-" + f for f in _PROFILES if f != "base"] + ["-hwasan"]
+
+    # Older ASan packages lack the C++ handlers for combined builds.
+    if "asan_ubsan" in entry and (profile != "asan" or entry["asan_ubsan"] != True):
+        fail("asan_ubsan must be true on an ASan package or omitted")
+    optional = ["ubsan"] if entry.get("asan_ubsan") else []
+    features = [f if profile == f else "-" + f for f in _PROFILES if f != "base" and f not in optional] + ["-hwasan"]
     return dict(
         distribution = url,
         compiler_rt_version = rt,
@@ -110,7 +115,7 @@ def verify_manifest(entry, manifest):
     for field in ["version", "revision", "triple", "libcxx_abi", "compatible_compilers", "profile"]:
         if entry[field] != manifest.get(field):
             fail("runtime manifest mismatch for " + field)
-    for field in ["compiler_rt_version", "glibc_version", "musl_version"]:
+    for field in ["compiler_rt_version", "glibc_version", "musl_version", "asan_ubsan"]:
         if entry.get(field) != manifest.get(field):
             fail("runtime manifest mismatch for " + field)
     if entry["profile"] == "msan" and manifest["method"] != "source":
@@ -141,6 +146,8 @@ def _standalone_runtime(rctx, entry):
     ] + [crt + "libclang_rt." + name + ".a" for name in _PROFILES[entry["profile"]]]
     if entry["profile"] != "base":
         required.append("include/sanitizer/common_interface_defs.h")
+    if entry.get("asan_ubsan"):
+        required.append(crt + "libclang_rt.ubsan_standalone_cxx.a")
     for path in required:
         if not rctx.path(path).exists:
             fail("missing required runtime file " + path)

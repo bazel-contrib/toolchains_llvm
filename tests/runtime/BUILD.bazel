@@ -6,6 +6,12 @@ cc_binary(
 )
 
 cc_binary(
+    name = "sanitizer_errors",
+    srcs = ["sanitizer_errors.cc"],
+    tags = ["manual"],
+)
+
+cc_binary(
     name = "fuzzer",
     srcs = ["fuzzer.cc"],
     copts = ["-fsanitize=fuzzer-no-link"],

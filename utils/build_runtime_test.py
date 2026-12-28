@@ -104,11 +104,17 @@ class RuntimeTest(unittest.TestCase):
             self.assertIn("lib/clang/22/lib/aarch64-unknown-linux-gnu/libclang_rt.profile.a", files)
             for name in ("asan", "fuzzer", "fuzzer_no_main"):
                 self.assertEqual(profile == "asan", any(n.endswith(f"libclang_rt.{name}.a") for n in files))
+            self.assertEqual(profile in ("asan", "ubsan"),
+                             any(n.endswith("libclang_rt.ubsan_standalone_cxx.a") for n in files))
+            self.assertEqual(profile == "ubsan", any(n.endswith("libclang_rt.ubsan_standalone.a") for n in files))
 
     @unittest.skipUnless(shutil.which("zstd"), "needs zstd")
     def test_repack_is_pinned_reproducible_and_minimal(self):
         src = self.root / ("llvm-project-" + VERSION + ".src.tar.xz")
         with tarfile.open(src, "w:xz") as tar:
+            header = tarfile.TarInfo(f"llvm-project-{VERSION}.src/compiler-rt/include/sanitizer/common_interface_defs.h")
+            header.size = 3
+            tar.addfile(header, io.BytesIO(b"abc"))
             for name in runtime.LICENSES:
                 info = tarfile.TarInfo(f"llvm-project-{VERSION}.src/{name}/LICENSE.TXT")
                 info.size = 3
@@ -153,6 +159,16 @@ class RuntimeTest(unittest.TestCase):
             manifest = json.load(tar.extractfile("runtime.json"))
             self.assertEqual("repack", manifest["method"])
             self.assertIn(runtime.sha256(src), manifest["inputs"].values())
+        self.assertNotIn("asan_ubsan", entry)
+        with mock.patch.object(runtime, "load_jsonc", return_value={binary.name: runtime.sha256(binary)}):
+            self.run_updater(*args, "--profile", "asan")
+        [pin] = self.output.glob("*-asan-*.json")
+        entry = json.loads(pin.read_text())["target_runtimes"]["linux-x86_64"]
+        self.assertIs(entry["asan_ubsan"], True)
+        raw = subprocess.check_output(["zstd", "-dc", pin.with_suffix(".tar.zst")])
+        with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+            self.assertIs(json.load(tar.extractfile("runtime.json"))["asan_ubsan"], True)
+            self.assertIn(f"lib/clang/23/lib/{TRIPLE}/libclang_rt.ubsan_standalone_cxx.a", tar.getnames())
 
 
 if __name__ == "__main__":

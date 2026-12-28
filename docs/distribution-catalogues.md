@@ -398,9 +398,16 @@ baseline and the features used in production.
 ### Sanitizers and caching
 
 The base package omits sanitizer runtimes. Generate a separate package with
-`--profile asan`, `lsan`, `tsan`, `ubsan`, `rtsan` or `msan`. Each profile supports
-one sanitizer feature. The ASan package also includes libFuzzer for
-`-fsanitize=fuzzer` and `-fsanitize=fuzzer-no-link`. MSan requires `--from-source --compiler-package X.Y.Z.R`.
+`--profile asan`, `lsan`, `tsan`, `ubsan`, `rtsan` or `msan`. For standalone
+`--features=ubsan`, select the UBSan package. For
+`--features=asan --features=ubsan`, select the ASan package. It includes
+the UBSan C++ handlers for explicit `-fsanitize=vptr` checks and libFuzzer for
+`-fsanitize=fuzzer` and `-fsanitize=fuzzer-no-link`. Both the ASan pin and
+the archive manifest declare `"asan_ubsan": true`. Earlier ASan pins without
+this field continue to support ASan alone. When adding the handlers to a
+published package, use a new packaging revision.
+
+MSan requires `--from-source --compiler-package X.Y.Z.R`.
 It instruments libc++ and libc++abi and keeps the unwinder usable by the
 sanitizer's stack tracing code. For example, add the following override before
 `use_repo` to select a generated MSan catalogue with `--features=msan`.
@@ -477,7 +484,9 @@ with the sysroot's loader, including C++23 module consumers. Each test repeats
 with a fresh output base, downloads disabled and only the shared repository
 cache. The [Linux LLVM runtime workflow](../.github/workflows/runtime.yml)
 runs natively on x86-64 and AArch64. Each architecture tests the base,
-ASan, TSan and MSan profiles for both glibc versions, plus musl base.
+ASan, TSan, MSan and UBSan profiles for both glibc versions, plus musl base.
+The UBSan and combined ASan+UBSan tests check signed overflow and invalid
+C++ downcasts. The combined test also checks for a heap buffer overflow.
 The glibc checks inspect the headers and ELF symbol versions and run
 the base executable under the target loader as well as the runner's loader.
 PR runs retain each archive and JSON catalogue as a workflow artifact
