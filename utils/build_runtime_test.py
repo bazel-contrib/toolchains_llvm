@@ -41,6 +41,8 @@ class RuntimeTest(unittest.TestCase):
             ["--from-source"],
             ["--compiler-package", "23.1.8.1"],
             ["--from-source", "--compiler-package", "23.1.8"],
+            ["--triple", "x86_64-unknown-linux-musl"],
+            ["--triple", "aarch64-unknown-linux-musl", "--from-source", "--compiler-package", "23.1.8.1", "--profile", "asan"],
         ):
             with self.subTest(args=args), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 self.run_updater(*args)
@@ -54,6 +56,18 @@ class RuntimeTest(unittest.TestCase):
         path.write_text("modified")
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             runtime.download(url, digest, self.root)
+
+    def test_musl_sysroot_excludes_bundled_cxx(self):
+        archive = self.root / "sdk.tgz"
+        with tarfile.open(archive, "w:gz") as tar:
+            for name in ("include/stdio.h", "include/c++/v1/stdio.h", "lib/libc.a", "lib/libc++.a",
+                         "lib/libc++abi.a", "lib/libunwind.a", "share/libc++/v1/std.cppm"):
+                tar.addfile(tarfile.TarInfo("package/usr/" + name))
+        fetch = mock.Mock(return_value=archive)
+        sysroot = runtime.musl_sysroot("aarch64", self.root / "sysroot", fetch)
+        self.assertEqual(fetch.call_args.args[1], runtime.MUSL_SYSROOTS["aarch64"])
+        self.assertEqual(sorted(str(p.relative_to(sysroot)) for p in sysroot.rglob("*") if p.is_file()),
+                         ["usr/include/stdio.h", "usr/lib/libc.a"])
 
     def test_runtime_is_target_specific(self):
         for profile in runtime.SANITIZERS:

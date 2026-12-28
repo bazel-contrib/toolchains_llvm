@@ -11,10 +11,12 @@ mkdir -p "${tmp}/consumer" "${tmp}/profiles"
 cp "${root}"/tests/runtime/{BUILD.bazel,MODULE.bazel,*.cc,numbers.cppm} "${tmp}/consumer/"
 cd "${tmp}/consumer"
 
-target="linux-$(uname -m)"
+arch="$(uname -m)"
+target="linux-${arch}"
 sed -i "s/tc_runtime_linux_x86_64/tc_runtime_${target//-/_}/" MODULE.bazel
 pin="$(jq -ce --arg key "${target}" '.target_runtimes[$key]' "${catalog}")"
 profile="$(jq -r '.profile' <<<"${pin}")"
+triple="$(jq -er '.triple' <<<"${pin}")"
 expected="$(jq -r '.version | split(".") | map(tonumber) | .[0]*10000 + .[1]*100 + .[2]' <<<"${pin}")"
 archive="${catalog%.json}.tar.zst"
 digest="$(jq -er '.sha256' <<<"${pin}")"
@@ -22,6 +24,21 @@ echo "${digest}  ${archive}" | sha256sum --check
 jq --arg url "file://${archive}" '.target_runtimes[].url = $url' "${catalog}" >runtime.json
 # An inactive variant must not fetch its own archive, even on a cold cache.
 jq '.target_runtimes[] |= (.url = "file:///missing.tar.zst" | .sha256 = ("0" * 64) | .profile = "asan")' runtime.json >unused.json
+
+if [[ ${triple} == *-musl ]]; then
+  # Use the same verified C sysroot as the producer, without its bundled C++.
+  PYTHONPATH="${root}/utils" python3 - "${arch}" "${DISTDIR:-${tmp}}" <<'PY'
+from pathlib import Path
+import sys
+from build_runtime import download, musl_sysroot
+
+musl_sysroot(sys.argv[1], Path("../sysroot"), lambda url, sha: download(url, sha, Path(sys.argv[2])))
+PY
+  touch ../sysroot/WORKSPACE
+  echo 'filegroup(name="sysroot", srcs=["."], visibility=["//visibility:public"])' >../sysroot/BUILD.bazel
+  chmod +x ../sysroot/usr/lib/libc.so
+  sed "s/@TRIPLE@/${triple}/g; s/@TARGET@/${target}/g" "${root}/tests/runtime/musl.MODULE.bazel" >MODULE.bazel
+fi
 
 export BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
 args=(
@@ -39,10 +56,7 @@ runtime_args=(--cxxopt=-H "--linkopt=-Wl,-t")
 if [[ ${profile} == base ]]; then
   runtime_args+=(--features=thin_lto --ltobackendopt=-Wno-unused-command-line-argument)
 else
-  runtime_args+=("--features=${profile}")
-  if [[ ${profile} == rtsan ]]; then
-    runtime_args+=(--copt=-DEXPECT_RTSAN)
-  fi
+  runtime_args+=("--features=${profile}" "--copt=-DEXPECT_${profile^^}")
 fi
 
 build() {
@@ -64,6 +78,31 @@ build_and_run() {
     return 1
   fi
   LLVM_PROFILE_FILE="${tmp}/profiles/%m.profraw" bazel-bin/runtime
+}
+
+check_musl() {
+  local mode="$1" target
+  local flags=(--experimental_cpp_modules "--linkopt=-Wl,-t")
+  if [[ ${mode} == static ]]; then
+    flags+=(--features=fully_static_link)
+  fi
+  build "${flags[@]}" //:runtime //:modules
+  for lib in libc++.a libc++abi.a libunwind.a; do
+    grep -F "/${lib}" "${tmp}/build.log" | grep -F '_runtime_linux_' | sed -n '1p'
+  done
+  for target in bazel-bin/runtime bazel-bin/modules; do
+    if [[ ${mode} == static ]]; then
+      if readelf -l "${target}" | grep INTERP || readelf -d "${target}" | grep NEEDED; then
+        echo "Expected a statically linked musl executable" >&2
+        exit 1
+      fi
+      "${target}"
+    else
+      readelf -l "${target}" | grep -F "/lib/ld-musl-${arch}.so.1"
+      # The Linux runner uses glibc. Invoke the SDK's musl loader directly.
+      ../sysroot/usr/lib/libc.so "${target}"
+    fi
+  done
 }
 
 check_module_cache() {
@@ -99,7 +138,10 @@ for pass in warm offline; do
   fi
   build_cmd=("${bazel}" --batch --output_user_root="${tmp}/user" --output_base="${tmp}/${pass}" build
     "${args[@]}" "${download[@]}")
-  if [[ ${profile} == base ]]; then
+  if [[ ${triple} == *-musl ]]; then
+    check_musl dynamic
+    check_musl static
+  elif [[ ${profile} == base ]]; then
     build_and_run --fdo_instrument="${tmp}/profiles"
     profdata=("${tmp}/${pass}"/external/*+tc_llvm/bin/llvm-profdata)
     "${profdata[0]}" merge -o "${tmp}/train.profdata" "${tmp}"/profiles/*.profraw
@@ -134,7 +176,7 @@ for pass in warm offline; do
   fi
 done
 
-if [[ ${profile} == base ]]; then
+if [[ ${profile} == base && ${triple} != *-musl ]]; then
   # Reuse the previously downloaded roots as filesystem paths. They still
   # have runtime metadata, but cannot provide :std or :std_compat labels.
   compiler=("${tmp}/warm"/external/*+tc_llvm)

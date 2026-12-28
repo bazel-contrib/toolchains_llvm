@@ -27,18 +27,52 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 90
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - method: repack
+        platform:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+        runtime:
+          - name: repack
+            method: repack
+            libc: gnu
+            profile: base
             revision: 3
-          - method: source
+          - name: source
+            method: source
+            libc: gnu
+            profile: base
             revision: 5
+          - name: asan
+            method: repack
+            libc: gnu
+            profile: asan
+            revision: 2
+          - name: tsan
+            method: repack
+            libc: gnu
+            profile: tsan
+            revision: 2
+          - name: msan
+            method: source
+            libc: gnu
+            profile: msan
+            revision: 2
+          - name: musl
+            method: source
+            libc: musl
+            profile: base
+            revision: 1
+    name: Build ${{ matrix.platform.arch }} ${{ matrix.runtime.name }}
     env:
-      METHOD: ${{ matrix.method }}
-      REVISION: ${{ matrix.revision }}
+      ARCH: ${{ matrix.platform.arch }}
+      LIBC: ${{ matrix.runtime.libc }}
+      METHOD: ${{ matrix.runtime.method }}
+      PROFILE: ${{ matrix.runtime.profile }}
+      REVISION: ${{ matrix.runtime.revision }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,7 +80,8 @@ jobs:
       - name: Build pinned runtime and release catalogue
         shell: bash
         run: |
-          options=()
+          test "$(uname -m)" = "$ARCH"
+          options=(--triple "$ARCH-unknown-linux-$LIBC" --profile "$PROFILE")
           if [[ $METHOD == source ]]; then
             options+=(--from-source --compiler-package "$COMPILER")
           fi
@@ -55,13 +90,16 @@ jobs:
             --distdir "$RUNNER_TEMP/inputs" \
             --base-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE" \
             --output dist/llvm-runtime "${options[@]}"
+      - name: Reserve shadow memory for sanitizer tests
+        if: matrix.runtime.profile == 'msan' || matrix.runtime.profile == 'tsan'
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
       - name: Test native consumption and offline cache reuse
         shell: bash
         run: |
           DISTDIR="$RUNNER_TEMP/inputs" tests/scripts/run_runtime_tests.sh dist/llvm-runtime/*.json "$COMPILER"
       - uses: actions/upload-artifact@v7
         with:
-          name: llvm-runtime-${{ matrix.method }}
+          name: llvm-runtime-${{ matrix.platform.arch }}-${{ matrix.runtime.name }}
           path: dist/llvm-runtime/
           if-no-files-found: error
           compression-level: 0
@@ -85,7 +123,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          for method in repack source; do
-            gh run download "$GITHUB_RUN_ID" --name "llvm-runtime-$method" --dir "verified/$method"
+          gh run download "$GITHUB_RUN_ID" --pattern 'llvm-runtime-*' --dir verified
+          dirs=()
+          for arch in x86_64 aarch64; do
+            for variant in repack source asan tsan msan musl; do
+              dirs+=("verified/llvm-runtime-$arch-$variant")
+            done
           done
-          bash utils/publish_runtime.sh verified/repack verified/source
+          bash utils/publish_runtime.sh "${dirs[@]}"

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Publish only the verified runtime artifacts from this workflow run.
 set -euo pipefail
-[[ $# == 2 ]] || {
-  echo "Supply both verified artifact directories" >&2
+[[ $# -gt 0 ]] || {
+  echo "Supply verified artifact directories" >&2
   exit 1
 }
 base="${GITHUB_SERVER_URL:?}/${GH_REPO:?}/releases/download/${RELEASE:?}"
@@ -36,7 +36,7 @@ check_release() {
   }
 }
 
-# Preflight both pairs and any existing release assets before uploading.
+# Preflight all pairs and any existing release assets before uploading.
 archives=()
 catalogues=()
 for dir in "$@"; do
@@ -48,15 +48,20 @@ for dir in "$@"; do
   pin="${pins[0]}"
   archive="${pin%.json}.tar.zst"
   digest="$(jq -er --arg url "${base}/${archive##*/}" \
-    '.target_runtimes["linux-x86_64"] | select(.url == $url) | .sha256' "${pin}")"
+    'select(.schema_version == 1) | .target_runtimes | to_entries | select(length == 1) | .[] |
+     select(.key == "linux-x86_64" or .key == "linux-aarch64") |
+     (.key | ltrimstr("linux-")) as $arch | .value |
+     select(.url == $url and (.triple == ($arch + "-unknown-linux-gnu") or
+                              .triple == ($arch + "-unknown-linux-musl"))) |
+     .sha256 | select(test("^[0-9a-f]{64}$"))' "${pin}")"
   echo "${digest}  ${archive}" | shasum -a 256 --check
   archives+=("${archive}")
   catalogues+=("${pin}")
 done
-[[ ${archives[0]##*/} != "${archives[1]##*/}" ]] || {
+if ! printf '%s\n' "${archives[@]##*/}" | sort | uniq -d >"${tmp}/duplicates" || [[ -s ${tmp}/duplicates ]]; then
   echo "Duplicate runtime revision" >&2
   exit 1
-}
+fi
 pending=()
 for file in "${archives[@]}" "${catalogues[@]}"; do
   name="${file##*/}"
@@ -106,11 +111,11 @@ for file in "${archives[@]}" "${catalogues[@]}"; do
     '{name: $name, digest: $digest, state: "uploaded"}' >>"${tmp}/expected.json"
 done
 
-# Finish with one snapshot of the tag and both pairs. An earlier download
+# Finish with one snapshot of the tag and all pairs. An earlier download
 # cannot tell us whether that asset was removed during the later checks.
 gh api "${api}/tags/${RELEASE}" | jq -e --argjson id "${release_id}" \
-  --slurpfile expected "${tmp}/expected.json" '
-    .id == $id and ($expected | length) == 4 and
+  --argjson count "$((2 * $#))" --slurpfile expected "${tmp}/expected.json" '
+    .id == $id and ($expected | length) == $count and
     ($expected - [.assets[] | {name, digest, state}] == [])
   ' >/dev/null || {
   echo "Release or runtime assets changed during publication" >&2

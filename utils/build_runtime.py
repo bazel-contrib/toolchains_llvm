@@ -31,6 +31,12 @@ from update_distributions import LLVM_RELEASES_URL, SHA256_RE, fetch_json, githu
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHES = {"x86_64": ("X64", "amd64"), "aarch64": ("ARM64", "arm64")}
+# musl 1.2.6 and Linux UAPI headers. Exclude the SDK's bundled C++ stack
+# from both the native runtime build and the consumer's sysroot.
+MUSL_SYSROOTS = {
+    "x86_64": "8aa1f94d3aaf71375d3fc3e26e4b63664c298b67fc8eb20a0cdf80b4f0cad679",
+    "aarch64": "74712f97decb10adb6b68da22661fc2fab040d0f2456c92867d9777ba1d35d32",
+}
 CXX = ("libc++.a", "libc++abi.a", "libunwind.a")
 MODULES = "share/libc++/v1"
 CRT = ("clang_rt.crtbegin.o", "clang_rt.crtend.o", "libclang_rt.builtins.a", "libclang_rt.profile.a")
@@ -126,7 +132,18 @@ def repack(archive, prefix, dest, files):
             raise ValueError("LLVM archive extraction failed")
 
 
-def build_source(src, compiler, work, triple, profile, jobs, dest, files):
+def musl_sysroot(arch, dest, fetch):
+    name = f"musl-sysroot-{arch}-linux-musl"
+    url = f"https://registry.npmjs.org/{name}/-/{name}-0.1.2.tgz"
+    archive = fetch(url, MUSL_SYSROOTS[arch])
+    dest.mkdir()
+    subprocess.run(["tar", "-xf", archive, "-C", dest, "--strip-components=1",
+                    "--exclude=package/usr/include/c++", "--exclude=libc++*",
+                    "--exclude=libunwind*", "package/usr/include", "package/usr/lib"], check=True)
+    return dest
+
+
+def build_source(src, compiler, work, triple, profile, jobs, dest, files, sysroot=None):
     """Build all target libraries together using the pinned execution compiler."""
     if platform.system() != "Linux" or platform.machine() != triple.split("-")[0]:
         raise ValueError("source builds require a native Linux host matching " + triple)
@@ -156,6 +173,10 @@ def build_source(src, compiler, work, triple, profile, jobs, dest, files):
         "COMPILER_RT_BUILD_XRAY": "OFF", "COMPILER_RT_BUILD_LIBFUZZER": "OFF",
         "COMPILER_RT_BUILD_MEMPROF": "OFF", "COMPILER_RT_BUILD_ORC": "OFF",
     }
+    if sysroot:
+        opts.update(CMAKE_SYSROOT=sysroot, LLVM_DEFAULT_TARGET_TRIPLE=triple, LLVM_HOST_TRIPLE=triple,
+                    CMAKE_TRY_COMPILE_TARGET_TYPE="STATIC_LIBRARY", LIBCXX_HAS_MUSL_LIBC="ON",
+                    LIBCXX_USE_COMPILER_RT="ON", LIBCXXABI_USE_COMPILER_RT="ON", LIBUNWIND_USE_COMPILER_RT="ON")
     env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"], SOURCE_DATE_EPOCH="0")
 
     def build(name):
@@ -248,7 +269,8 @@ def stage_release(args, work, version, source_sha256, fetch):
         if url not in catalog:
             raise ValueError(f"no pinned hermetic-LLVM {package} package for {arch}")
         subprocess.run(["tar", "--zstd", "-xf", fetch(url, catalog[url]), "-C", compiler], check=True)
-        build_source(src, compiler, work, triple, profile, args.jobs, root, files)
+        sysroot = musl_sysroot(arch, work / "sysroot", fetch) if triple.endswith("-musl") else None
+        build_source(src, compiler, work, triple, profile, args.jobs, root, files, sysroot)
     else:
         prefix = f"LLVM-{version}-Linux-{ARCHES[arch][0]}"
         catalog = load_jsonc(ROOT / "toolchain/distributions/github.jsonc")
@@ -340,7 +362,7 @@ def main():
     parser.add_argument("--compiler-rt-version", help="Use this release of compiler-rt with the selected libc++")
     parser.add_argument("--compiler-rt-source-sha256", help="Pin the separate compiler-rt source and license input")
     parser.add_argument("--revision", type=int, default=1)
-    parser.add_argument("--triple", choices=[a + "-unknown-linux-gnu" for a in ARCHES],
+    parser.add_argument("--triple", choices=[f"{a}-unknown-linux-{abi}" for a in ARCHES for abi in ("gnu", "musl")],
                         default="x86_64-unknown-linux-gnu")
     parser.add_argument("--profile", choices=list(SANITIZERS), default="base")
     parser.add_argument("--from-source", action="store_true")
@@ -364,6 +386,8 @@ def main():
         parser.error("use an HTTPS or absolute file URL")
     if args.jobs < 1 or args.revision < 1:
         parser.error("jobs and revision must be positive")
+    if args.triple.endswith("-musl") and (not args.from_source or args.profile != "base"):
+        parser.error("musl requires --from-source and the base profile")
     if args.profile == "msan" and not args.from_source:
         parser.error("MSan requires --from-source to instrument libc++")
     if args.from_source != bool(args.compiler_package) or (

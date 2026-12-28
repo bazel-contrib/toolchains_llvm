@@ -52,9 +52,11 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
         fail("runtime version must be an exact X.Y.Z release")
     if type(entry.get("revision")) != "int" or entry["revision"] < 1:
         fail("runtime revision must be a positive integer")
-    expected = target.removeprefix("linux-") + "-unknown-linux-gnu"
-    if entry.get("triple") != expected or triple not in [None, expected] or entry.get("libcxx_abi") != 1:
-        fail("runtime triple or libc++ ABI mismatch for {} (expected {}, ABI 1)".format(target, expected))
+    prefix = target.removeprefix("linux-") + "-unknown-linux-"
+    expected = entry.get("triple")
+    if expected not in [prefix + "gnu", prefix + "musl"] or triple not in [None, expected] or entry.get("libcxx_abi") != 1:
+        fail("runtime triple or libc++ ABI mismatch for {} (configured {}, package {}, ABI 1 required)".format(target, triple, expected))
+    environment = expected.removeprefix(prefix)
     rt = entry.get("compiler_rt_version", entry["version"])
     if not _release(rt):
         fail("compiler-rt version must be an exact X.Y.Z release")
@@ -71,6 +73,8 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
     profile = entry.get("profile")
     if profile not in _PROFILES:
         fail("unsupported runtime profile: {}".format(profile))
+    if environment == "musl" and profile != "base":
+        fail("musl requires the base runtime profile")
     features = [f if profile == f else "-" + f for f in _PROFILES if f != "base"] + ["-hwasan"]
     return dict(
         distribution = url,
@@ -80,7 +84,7 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
             "features": features,
             "stdlib": {target: ["builtin-libc++"]},
             "targets": [target],
-            "target_environments": {target: ["gnu"]},
+            "target_environments": {target: [environment]},
         },
     )
 
@@ -96,6 +100,8 @@ def verify_manifest(entry, manifest):
         fail("runtime manifest mismatch for compiler_rt_version")
     if entry["profile"] == "msan" and manifest["method"] != "source":
         fail("MSan requires an instrumented source build")
+    if entry["triple"].endswith("-musl") and manifest["method"] != "source":
+        fail("musl requires a source build")
 
 def _standalone_runtime(rctx, entry):
     runtime_package(entry, rctx.attr.target)

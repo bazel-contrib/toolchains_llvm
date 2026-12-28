@@ -9,6 +9,14 @@ static_assert(_LIBCPP_ABI_VERSION == 1);
 static_assert(_LIBCPP_VERSION == EXPECTED_LIBCPP);
 static_assert(__cplusplus >= 202302L);
 
+#if defined(EXPECT_ASAN) && !__has_feature(address_sanitizer)
+#error "Expected AddressSanitizer instrumentation"
+#elif defined(EXPECT_MSAN) && !__has_feature(memory_sanitizer)
+#error "Expected MemorySanitizer instrumentation"
+#elif defined(EXPECT_TSAN) && !__has_feature(thread_sanitizer)
+#error "Expected ThreadSanitizer instrumentation"
+#endif
+
 #ifdef EXPECT_RTSAN
 #include <sanitizer/rtsan_interface.h>
 #if !__has_feature(realtime_sanitizer)

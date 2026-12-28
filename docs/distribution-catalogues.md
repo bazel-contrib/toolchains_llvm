@@ -278,9 +278,11 @@ A `runtime_catalog` pairs a downloaded compiler with a separate, SHA-256
 pinned target archive. The compiler supplies Clang, LLD, the LLVM tools and
 Clang's resource headers. The target archive supplies libc++ headers,
 `__config_site`, static libc++, libc++abi and libunwind, compiler-rt builtins,
-CRT objects and the profile library for coverage and PGO. Supply glibc through
-the host or the existing `sysroot` setting. The supported target layouts are
-`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` with libc++ ABI 1.
+CRT objects and the profile library for coverage and PGO. Both x86-64 and
+AArch64 support glibc and musl with libc++ ABI 1. Supply glibc through the
+host or a sysroot. For musl, provide a matching C sysroot and set
+`target_system_name` to the exact triple in the catalogue for each target,
+for example `{"linux-x86_64": "x86_64-unknown-linux-musl"}`.
 
 ### Produce the archive once
 
@@ -311,6 +313,12 @@ digests in `runtime.json` inside the archive. Pass `--source-sha256` to pin
 the source directly. Otherwise the updater uses GitHub's release asset digest.
 A populated `--distdir` and explicit source hashes allow offline production.
 Use a new revision for any change to an existing package.
+
+Use `--from-source --triple x86_64-unknown-linux-musl` or
+`--from-source --triple aarch64-unknown-linux-musl` for a musl base package.
+The producer and native tests use the pinned musl 1.2.6 headers and C
+libraries, excluding the SDK's older C++ stack. The sysroot stays separate
+from the runtime archive. Sanitizer profiles currently require glibc.
 
 ### Select the runtime
 
@@ -440,18 +448,21 @@ tests/scripts/run_runtime_tests.sh \
 ```
 
 The test checks C++23 headers, typed exception handling and the actual linker
-inputs. Base profiles also exercise shared libraries, ThinLTO and both PGO passes. It repeats
+inputs. The glibc base tests exercise shared libraries, ThinLTO and both
+PGO passes. The musl tests run static binaries directly and dynamic binaries
+with the sysroot's loader, including C++23 module consumers. Each test repeats
 with a fresh output base, downloads disabled and only the shared repository
 cache. The [Linux LLVM runtime workflow](../.github/workflows/runtime.yml)
-builds and tests both pinned x86-64 packages on relevant pull requests.
-PR runs retain the tested archives and JSON catalogues as workflow artifacts
-for 14 days. Download either `llvm-runtime-repack` or `llvm-runtime-source`
-from the run. For example, to try the source build on Linux x86-64, set
+runs natively on x86-64 and AArch64. Each architecture tests glibc base
+(repacked and built from source), ASan, TSan, MSan and musl base.
+PR runs retain each archive and JSON catalogue as a workflow artifact
+for 14 days under `llvm-runtime-<arch>-<variant>`. For example, to try the
+source build on Linux x86-64, set
 `RUN_ID` to the numeric ID after `/actions/runs/` in its URL, then run
 
 ```bash
 runtime_dir="$(mktemp -d)"
-gh run download "$RUN_ID" --name llvm-runtime-source --dir "$runtime_dir"
+gh run download "$RUN_ID" --name llvm-runtime-x86_64-source --dir "$runtime_dir"
 tests/scripts/run_runtime_tests.sh "$runtime_dir"/*.json 23.1.8.1
 ```
 
@@ -470,8 +481,8 @@ Clear the variable afterward to return to artifact-only runs.
 
 The job verifies each archive against its pin and binds uploads
 to the release ID it inspected. It uploads the archives before their catalogues
-and refuses to replace completed assets. After comparing all four public files
-with the tested artifacts, it checks the release ID and all four GitHub asset
+and refuses to replace completed assets. After comparing all public files
+with the tested artifacts, it checks the release ID and all GitHub asset
 digests in one response. That check describes the release at that instant.
 Only distribute a catalogue after the publish job succeeds. Keep the
 assets in place while consumers use their pins.

@@ -61,6 +61,13 @@ def _runtime_test_impl(ctx):
     sanitized = _check_pin(dict(_PIN, profile = "msan"), {"method": "source"})
     asserts.true(env, "msan" in sanitized["runtime_requirements"]["features"])
     asserts.true(env, "-asan" in sanitized["runtime_requirements"]["features"])
+    for arch in ["x86_64", "aarch64"]:
+        triple = arch + "-unknown-linux-musl"
+        target = "linux-" + arch
+        entry = dict(_PIN, triple = triple)
+        musl = runtime_package(entry, target, "23.1.2", triple)
+        asserts.equals(env, {target: ["musl"]}, musl["runtime_requirements"]["target_environments"])
+        verify_manifest(entry, dict(entry, schema_version = 1, inputs = {"url": "a" * 64}, method = "source"))
     archive = "target-23.1.2-linux-aarch64.tar.zst"
     meta = catalogue_metadata({"target_runtimes": {"linux-aarch64": "target-{version}-linux-aarch64.tar.zst"}}, _ARCHIVE, "23.1.2")
     runtime = struct(version_string = "23.1.2", basename = archive, sha256 = "1" * 64, metadata = {"platforms": ["linux-aarch64"]})
