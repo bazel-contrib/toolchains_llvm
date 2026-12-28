@@ -1,4 +1,4 @@
-# Cut a release whenever a new tag is pushed to the repo.
+# Reserve v-prefixed versions for toolchains_llvm. Runtime tags are independent.
 # You should use an annotated tag, like `git tag -a v1.2.3`
 # and put the release notes into the commit message for the tag.
 name: Release
@@ -6,7 +6,7 @@ name: Release
 on:
   push:
     tags:
-      - "*.*.*"
+      - v[0-9]+.[0-9]+.[0-9]+
 
 permissions: read-all
 
@@ -23,6 +23,7 @@ jobs:
       - name: Release
         uses: softprops/action-gh-release@v3
         with:
+          name: ${{ github.ref_name }}
           prerelease: false
           generate_release_notes: true
           body_path: release_notes.txt

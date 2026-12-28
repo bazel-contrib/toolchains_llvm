@@ -15,6 +15,7 @@
 """Target runtime repositories paired with an execution-platform compiler."""
 
 load("@bazel_tools//tools/build_defs/repo:utils.bzl", "get_auth")
+load("//toolchain:glibc.bzl", "GLIBC_VERSIONS")
 load(":distributions_repo.bzl", "load_jsonc")
 
 _PROFILES = {
@@ -33,15 +34,22 @@ def _release(value):
 def _sha256(value):
     return type(value) == "string" and len(value) == 64 and all([c in "0123456789abcdef" for c in value.elems()])
 
+def _schema(entry):
+    # Prevent older readers from silently using the host glibc instead of
+    # applying the deployment sysroot recorded by a versioned pin.
+    return 2 if "glibc_version" in entry or "musl_version" in entry else 1
+
 def runtime_entries(rctx):
     """Read just the pins. Registration of inactive variants must not fetch archives."""
     if not rctx.attr.runtime_catalog:
         return {}
     data = load_jsonc(rctx, rctx.attr.runtime_catalog)
     entries = data.get("target_runtimes")
-    if data.get("schema_version") != 1 or type(entries) != "dict" or not entries:
-        fail("runtime_catalog requires schema_version 1 and a nonempty target_runtimes map")
-    for target in entries:
+    if type(entries) != "dict" or not entries:
+        fail("runtime_catalog requires a nonempty target_runtimes map")
+    for target, entry in entries.items():
+        if type(entry) != "dict" or data.get("schema_version") != _schema(entry):
+            fail("runtime_catalog requires schema_version 2 for versioned libc pins and 1 for unversioned pins")
         if target not in ["linux-x86_64", "linux-aarch64"]:
             fail("unsupported standalone runtime target " + target)
     return entries
@@ -52,9 +60,15 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
         fail("runtime version must be an exact X.Y.Z release")
     if type(entry.get("revision")) != "int" or entry["revision"] < 1:
         fail("runtime revision must be a positive integer")
-    expected = target.removeprefix("linux-") + "-unknown-linux-gnu"
-    if entry.get("triple") != expected or triple not in [None, expected] or entry.get("libcxx_abi") != 1:
-        fail("runtime triple or libc++ ABI mismatch for {} (expected {}, ABI 1)".format(target, expected))
+    prefix = target.removeprefix("linux-") + "-unknown-linux-"
+    expected = entry.get("triple")
+    if expected not in [prefix + "gnu", prefix + "musl"] or triple not in [None, expected] or entry.get("libcxx_abi") != 1:
+        fail("runtime triple or libc++ ABI mismatch for {} (configured {}, package {}, ABI 1 required)".format(target, triple, expected))
+    environment = expected.removeprefix(prefix)
+    if "glibc_version" in entry and (environment != "gnu" or entry["glibc_version"] not in GLIBC_VERSIONS):
+        fail("unsupported glibc version or target in runtime catalogue")
+    if "musl_version" in entry and (environment != "musl" or entry["musl_version"] != "1.2.6"):
+        fail("unsupported musl version or target in runtime catalogue")
     rt = entry.get("compiler_rt_version", entry["version"])
     if not _release(rt):
         fail("compiler-rt version must be an exact X.Y.Z release")
@@ -71,6 +85,8 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
     profile = entry.get("profile")
     if profile not in _PROFILES:
         fail("unsupported runtime profile: {}".format(profile))
+    if environment == "musl" and profile != "base":
+        fail("musl requires the base runtime profile")
     features = [f if profile == f else "-" + f for f in _PROFILES if f != "base"] + ["-hwasan"]
     return dict(
         distribution = url,
@@ -80,22 +96,27 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
             "features": features,
             "stdlib": {target: ["builtin-libc++"]},
             "targets": [target],
-            "target_environments": {target: ["gnu"]},
+            "target_environments": {target: [environment]},
         },
     )
 
 def verify_manifest(entry, manifest):
     """Verify the identity and compatibility claims inside the pinned archive."""
     inputs = manifest.get("inputs")
-    if manifest.get("schema_version") != 1 or type(inputs) != "dict" or not inputs or not all([_sha256(d) for d in inputs.values()]) or manifest.get("method") not in ["source", "repack"]:
+    if manifest.get("schema_version") != _schema(entry):
+        fail("runtime manifest schema_version mismatch")
+    if type(inputs) != "dict" or not inputs or not all([_sha256(d) for d in inputs.values()]) or manifest.get("method") not in ["source", "repack"]:
         fail("invalid runtime manifest or missing provenance")
     for field in ["version", "revision", "triple", "libcxx_abi", "compatible_compilers", "profile"]:
         if entry[field] != manifest.get(field):
             fail("runtime manifest mismatch for " + field)
-    if entry.get("compiler_rt_version") != manifest.get("compiler_rt_version"):
-        fail("runtime manifest mismatch for compiler_rt_version")
+    for field in ["compiler_rt_version", "glibc_version", "musl_version"]:
+        if entry.get(field) != manifest.get(field):
+            fail("runtime manifest mismatch for " + field)
     if entry["profile"] == "msan" and manifest["method"] != "source":
         fail("MSan requires an instrumented source build")
+    if entry["triple"].endswith("-musl") and manifest["method"] != "source":
+        fail("musl requires a source build")
 
 def _standalone_runtime(rctx, entry):
     runtime_package(entry, rctx.attr.target)

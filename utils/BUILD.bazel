@@ -22,6 +22,7 @@ py_test(
         "build_runtime_test.py",
         "update_distributions.py",
     ],
+    data = ["//toolchain:glibc_packages.json"],
     imports = ["."],
     main = "build_runtime_test.py",
 )

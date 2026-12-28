@@ -85,22 +85,45 @@ if path.name == "b.json":
         (dest / "a.tar.zst").write_bytes(b"unrelated")
 """)
         curl.chmod(0o755)
-        for name in ("a", "b"):
+        for name, arch in (("a", "x86_64"), ("b", "x86_64"), ("c", "aarch64")):
             folder = self.root / name
             folder.mkdir()
             archive = folder / (name + ".tar.zst")
             archive.write_bytes(name.encode())
-            pin = {"url": (self.release / archive.name).as_uri(),
+            pin = {"triple": arch + "-unknown-linux-gnu", "url": (self.release / archive.name).as_uri(),
                    "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
-            (folder / (name + ".json")).write_text(json.dumps({"target_runtimes": {"linux-x86_64": pin}}))
+            if name == "c":
+                pin["glibc_version"] = "2.28"
+            (folder / (name + ".json")).write_text(json.dumps(
+                {"schema_version": 2 if name == "c" else 1, "target_runtimes": {"linux-" + arch: pin}}))
 
-    def publish(self, stop_at="", starter="", completed="", change=""):
+    def publish(self, stop_at="", starter="", completed="", change="", dirs=("a", "b")):
         env = dict(os.environ, PATH=f"{self.root}{os.pathsep}{os.environ['PATH']}",
                    GH_TOKEN="fake", LOCAL_CURL=shutil.which("curl"), CHANGE=change,
                    GH_REPO="repo", RELEASE="test", GITHUB_SERVER_URL=self.root.as_uri(),
                    DEST=str(self.release), STOP_AT=stop_at, STARTER=starter, COMPLETED=completed)
-        return subprocess.run(["bash", Path(__file__).resolve().with_name("publish_runtime.sh"), "a", "b"],
+        return subprocess.run(["bash", Path(__file__).resolve().with_name("publish_runtime.sh"), *dirs],
                               cwd=self.root, env=env, check=False, timeout=30).returncode
+
+    def test_reject_legacy_schema_for_glibc_pin(self):
+        path = self.root / "c/c.json"
+        data = json.loads(path.read_text())
+        data["schema_version"] = 1
+        path.write_text(json.dumps(data))
+        self.assertNotEqual(self.publish(dirs=("a", "c")), 0)
+        self.assertFalse(list(self.release.iterdir()))
+
+    def test_native_matrix(self):
+        self.assertNotEqual(self.publish(dirs=("a", "b", "c", "a")), 0)
+        self.assertFalse(list(self.release.iterdir()))
+        self.assertEqual(self.publish(dirs=("a", "b", "c")), 0)
+        self.assertEqual(len(list(self.release.iterdir())), 6)
+
+    def test_invalid_platform(self):
+        path = self.root / "c/c.json"
+        path.write_text(path.read_text().replace("linux-aarch64", "linux-x86_64"))
+        self.assertNotEqual(self.publish(dirs=("a", "b", "c")), 0)
+        self.assertFalse(list(self.release.iterdir()))
 
     def test_resume_and_replay(self):
         self.assertNotEqual(self.publish("a.json"), 0)

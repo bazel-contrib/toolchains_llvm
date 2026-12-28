@@ -5,6 +5,14 @@ cc_binary(
     srcs = ["main.cc"],
 )
 
+cc_binary(
+    name = "fuzzer",
+    srcs = ["fuzzer.cc"],
+    copts = ["-fsanitize=fuzzer-no-link"],
+    linkopts = ["-fsanitize=fuzzer"],
+    tags = ["manual"],
+)
+
 cc_library(
     name = "exceptions",
     srcs = ["exceptions.cc"],

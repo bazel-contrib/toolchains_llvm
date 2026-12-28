@@ -25,18 +25,25 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 
 from update_distributions import LLVM_RELEASES_URL, SHA256_RE, fetch_json, github_token, load_jsonc
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHES = {"x86_64": ("X64", "amd64"), "aarch64": ("ARM64", "arm64")}
+# musl 1.2.6 and Linux UAPI headers. Exclude the SDK's bundled C++ stack
+# from both the native runtime build and the consumer's sysroot.
+MUSL_SYSROOTS = {
+    "x86_64": "8aa1f94d3aaf71375d3fc3e26e4b63664c298b67fc8eb20a0cdf80b4f0cad679",
+    "aarch64": "74712f97decb10adb6b68da22661fc2fab040d0f2456c92867d9777ba1d35d32",
+}
 CXX = ("libc++.a", "libc++abi.a", "libunwind.a")
 MODULES = "share/libc++/v1"
 CRT = ("clang_rt.crtbegin.o", "clang_rt.crtend.o", "libclang_rt.builtins.a", "libclang_rt.profile.a")
 SANITIZERS = {
     "base": (),
-    "asan": ("asan", "asan_cxx", "asan_static", "asan-preinit"),
+    "asan": ("asan", "asan_cxx", "asan_static", "asan-preinit", "fuzzer", "fuzzer_no_main"),
     "msan": ("msan", "msan_cxx"),
     "rtsan": ("rtsan",),
     "tsan": ("tsan", "tsan_cxx"),
@@ -126,7 +133,42 @@ def repack(archive, prefix, dest, files):
             raise ValueError("LLVM archive extraction failed")
 
 
-def build_source(src, compiler, work, triple, profile, jobs, dest, files):
+def glibc_sysroot(arch, version, dest, fetch):
+    pins = json.loads((ROOT / "toolchain/glibc_packages.json").read_text())
+    dest.mkdir()
+    for package in pins[version][arch]:
+        primary, snapshot = package["urls"]
+        try:
+            archive = fetch(primary, package["sha256"])
+        except urllib.error.URLError:
+            archive = fetch(snapshot, package["sha256"])
+        # Extract the payload only. Never run maintainer scripts.
+        subprocess.run(["dpkg-deb", "--extract", archive, dest], check=True)
+    # Match Bazel's tar extraction. Debian's absolute loader link would
+    # otherwise resolve against the producer's libc instead of the target's.
+    for path in dest.rglob("*"):
+        if path.is_symlink() and path.readlink().is_absolute():
+            target = dest / path.readlink().relative_to("/")
+            path.unlink()
+            path.symlink_to(os.path.relpath(target, path.parent))
+    for lib in ("lib", "lib64"):
+        if (dest / "usr" / lib).exists() and not (dest / lib).exists():
+            (dest / lib).symlink_to("usr/" + lib)
+    return dest
+
+
+def musl_sysroot(arch, dest, fetch):
+    name = f"musl-sysroot-{arch}-linux-musl"
+    url = f"https://registry.npmjs.org/{name}/-/{name}-0.1.2.tgz"
+    archive = fetch(url, MUSL_SYSROOTS[arch])
+    dest.mkdir()
+    subprocess.run(["tar", "-xf", archive, "-C", dest, "--strip-components=1",
+                    "--exclude=package/usr/include/c++", "--exclude=libc++*",
+                    "--exclude=libunwind*", "package/usr/include", "package/usr/lib"], check=True)
+    return dest
+
+
+def build_source(src, compiler, work, triple, profile, jobs, dest, files, sysroot=None):
     """Build all target libraries together using the pinned execution compiler."""
     if platform.system() != "Linux" or platform.machine() != triple.split("-")[0]:
         raise ValueError("source builds require a native Linux host matching " + triple)
@@ -153,9 +195,15 @@ def build_source(src, compiler, work, triple, profile, jobs, dest, files):
         "LIBCXXABI_USE_LLVM_UNWINDER": "ON", "LIBUNWIND_ENABLE_SHARED": "OFF",
         "COMPILER_RT_DEFAULT_TARGET_ONLY": "ON",
         "COMPILER_RT_BUILD_SANITIZERS": "OFF" if profile == "base" else "ON",
-        "COMPILER_RT_BUILD_XRAY": "OFF", "COMPILER_RT_BUILD_LIBFUZZER": "OFF",
+        "COMPILER_RT_BUILD_XRAY": "OFF", "COMPILER_RT_BUILD_LIBFUZZER": "ON" if profile == "asan" else "OFF",
         "COMPILER_RT_BUILD_MEMPROF": "OFF", "COMPILER_RT_BUILD_ORC": "OFF",
     }
+    if sysroot:
+        opts["CMAKE_SYSROOT"] = sysroot
+    if triple.endswith("-musl"):
+        opts.update(LLVM_DEFAULT_TARGET_TRIPLE=triple, LLVM_HOST_TRIPLE=triple,
+                    CMAKE_TRY_COMPILE_TARGET_TYPE="STATIC_LIBRARY", LIBCXX_HAS_MUSL_LIBC="ON",
+                    LIBCXX_USE_COMPILER_RT="ON", LIBCXXABI_USE_COMPILER_RT="ON", LIBUNWIND_USE_COMPILER_RT="ON")
     env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"], SOURCE_DATE_EPOCH="0")
 
     def build(name):
@@ -248,7 +296,12 @@ def stage_release(args, work, version, source_sha256, fetch):
         if url not in catalog:
             raise ValueError(f"no pinned hermetic-LLVM {package} package for {arch}")
         subprocess.run(["tar", "--zstd", "-xf", fetch(url, catalog[url]), "-C", compiler], check=True)
-        build_source(src, compiler, work, triple, profile, args.jobs, root, files)
+        sysroot = None
+        if triple.endswith("-musl"):
+            sysroot = musl_sysroot(arch, work / "sysroot", fetch)
+        elif args.glibc_version:
+            sysroot = glibc_sysroot(arch, args.glibc_version, work / "sysroot", fetch)
+        build_source(src, compiler, work, triple, profile, args.jobs, root, files, sysroot)
     else:
         prefix = f"LLVM-{version}-Linux-{ARCHES[arch][0]}"
         catalog = load_jsonc(ROOT / "toolchain/distributions/github.jsonc")
@@ -282,11 +335,18 @@ def produce(args, work):
     version, triple = args.version, args.triple
     arch = triple.split("-")[0]
     profile = args.profile
+    target = triple
     suffix = "" if profile == "base" else "-" + profile
+    if args.glibc_version:
+        target = f"{arch}-linux-glibc-{args.glibc_version}"
+        suffix = "-" + profile
+    elif triple.endswith("-musl"):
+        target = f"{arch}-linux-musl-1.2.6"
+        suffix = "-" + profile
     rt = args.compiler_rt_version or version
     if rt != version:
         suffix += "-rt" + rt
-    basename = f"llvm-runtime-{version}-{triple}{suffix}-r{args.revision}"
+    basename = f"llvm-runtime-{version}-{target}{suffix}-r{args.revision}"
     output = args.output.resolve()
     output.mkdir(exist_ok=True, parents=True)
     distdir = args.distdir or work
@@ -294,8 +354,9 @@ def produce(args, work):
     inputs = {}
 
     def fetch(url, digest):
+        path = download(url, digest, distdir)
         inputs[url] = digest
-        return download(url, digest, distdir)
+        return path
 
     root = stage_release(args, work / "cxx", version, args.source_sha256, fetch)
     # Clang's instrumentation format can change independently of libc++'s
@@ -310,9 +371,14 @@ def produce(args, work):
             (other / path).rename(root / path)
     identity = dict(version=version, revision=args.revision, triple=triple, libcxx_abi=1, profile=profile,
                     compatible_compilers=sorted(set([rt, *args.compatible_compiler])))
+    if args.glibc_version:
+        identity["glibc_version"] = args.glibc_version
+    elif triple.endswith("-musl"):
+        identity["musl_version"] = "1.2.6"
     if rt != version:
         identity["compiler_rt_version"] = rt
-    write_json(root / "runtime.json", dict(identity, schema_version=1, inputs=inputs,
+    schema = 2 if "glibc_version" in identity or "musl_version" in identity else 1
+    write_json(root / "runtime.json", dict(identity, schema_version=schema, inputs=inputs,
                                           method="source" if args.from_source else "repack"))
     filename = basename + ".tar.zst"
     # Stage on the destination filesystem and never replace a published revision.
@@ -323,7 +389,7 @@ def produce(args, work):
         url = args.base_url.rstrip("/") + "/" + filename if args.base_url else (output / filename).as_uri()
         entry = dict(identity, sha256=digest, url=url)
         catalog = Path(pending) / (basename + ".json")
-        write_json(catalog, dict(schema_version=1, target_runtimes={"linux-" + arch: entry}))
+        write_json(catalog, dict(schema_version=schema, target_runtimes={"linux-" + arch: entry}))
         for artifact in [archive, catalog]:
             final = output / artifact.name
             if not final.exists():
@@ -340,8 +406,10 @@ def main():
     parser.add_argument("--compiler-rt-version", help="Use this release of compiler-rt with the selected libc++")
     parser.add_argument("--compiler-rt-source-sha256", help="Pin the separate compiler-rt source and license input")
     parser.add_argument("--revision", type=int, default=1)
-    parser.add_argument("--triple", choices=[a + "-unknown-linux-gnu" for a in ARCHES],
+    parser.add_argument("--triple", choices=[f"{a}-unknown-linux-{abi}" for a in ARCHES for abi in ("gnu", "musl")],
                         default="x86_64-unknown-linux-gnu")
+    parser.add_argument("--glibc-version", choices=["2.28", "2.36", "2.39"],
+                        help="Build for a pinned GNU/Linux deployment sysroot")
     parser.add_argument("--profile", choices=list(SANITIZERS), default="base")
     parser.add_argument("--from-source", action="store_true")
     parser.add_argument("--compiler-package", help="Pinned hermetic-LLVM package for source builds, e.g. 23.1.8.1")
@@ -364,6 +432,10 @@ def main():
         parser.error("use an HTTPS or absolute file URL")
     if args.jobs < 1 or args.revision < 1:
         parser.error("jobs and revision must be positive")
+    if args.glibc_version and (not args.from_source or not args.triple.endswith("-gnu")):
+        parser.error("--glibc-version requires a GNU/Linux source build")
+    if args.triple.endswith("-musl") and (not args.from_source or args.profile != "base"):
+        parser.error("musl requires --from-source and the base profile")
     if args.profile == "msan" and not args.from_source:
         parser.error("MSan requires --from-source to instrument libc++")
     if args.from_source != bool(args.compiler_package) or (

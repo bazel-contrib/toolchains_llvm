@@ -278,9 +278,12 @@ A `runtime_catalog` pairs a downloaded compiler with a separate, SHA-256
 pinned target archive. The compiler supplies Clang, LLD, the LLVM tools and
 Clang's resource headers. The target archive supplies libc++ headers,
 `__config_site`, static libc++, libc++abi and libunwind, compiler-rt builtins,
-CRT objects and the profile library for coverage and PGO. Supply glibc through
-the host or the existing `sysroot` setting. The supported target layouts are
-`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` with libc++ ABI 1.
+CRT objects and the profile library for coverage and PGO. Both x86-64 and
+AArch64 support glibc and musl with libc++ ABI 1. A versioned glibc
+runtime selects a matching native sysroot. Unversioned pins retain the
+host default. For musl, provide a matching C sysroot and set
+`target_system_name` to the exact triple in the catalogue for each target,
+for example `{"linux-x86_64": "x86_64-unknown-linux-musl"}`.
 
 ### Produce the archive once
 
@@ -291,11 +294,11 @@ and read access to the archive.
 
 ```bash
 # Repack the official Linux binary release.
-utils/update_distributions.sh runtime --version 23.1.8 --revision 3 \
+utils/update_distributions.sh runtime --version 23.1.8 --revision 1 \
   --distdir /tmp/llvm-inputs --output dist/llvm-runtime
 
 # Or build on a native Linux host with the pinned hermetic-LLVM compiler.
-utils/update_distributions.sh runtime --version 23.1.8 --revision 5 \
+utils/update_distributions.sh runtime --version 23.1.8 --glibc-version 2.28 \
   --from-source --compiler-package 23.1.8.1 --jobs 4 \
   --distdir /tmp/llvm-inputs --output dist/llvm-runtime
 ```
@@ -311,6 +314,30 @@ digests in `runtime.json` inside the archive. Pass `--source-sha256` to pin
 the source directly. Otherwise the updater uses GitHub's release asset digest.
 A populated `--distdir` and explicit source hashes allow offline production.
 Use a new revision for any change to an existing package.
+
+For a GNU/Linux deployment baseline, build from source with
+`--glibc-version 2.28` (Debian 10) or `--glibc-version 2.39` (Ubuntu 24.04).
+The standalone sysroot rule still defaults to Debian 12 (2.36), also
+available with `--glibc-version 2.36` for custom runtime production.
+The producer uses `dpkg-deb` to extract the same pinned packages that Bazel
+extracts for the consumer. The selected version is an upper bound on the
+glibc symbols required by the test binaries. Choose a version no newer
+than the oldest deployment system, even on a newer build machine.
+Check the final application and its other shared libraries separately.
+
+For example, `llvm-runtime-23.1.8-x86_64-linux-glibc-2.28-base-r1.tar.zst`
+is revision 1 of the base runtime for that target, libc and LLVM release.
+The matching catalogue selects both the C++ runtime and the C sysroot for
+native builds. An explicit `llvm.sysroot` takes precedence. For cross builds,
+set `glibc_version` on `glibc_sysroot` to the same version as the runtime
+and supply its `//sysroot:sysroot` target via `llvm.sysroot`. Repacking
+upstream binaries cannot change their original deployment baseline.
+
+Use `--from-source --triple x86_64-unknown-linux-musl` or
+`--from-source --triple aarch64-unknown-linux-musl` for a musl base package.
+The producer and native tests use the pinned musl 1.2.6 headers and C
+libraries, excluding the SDK's older C++ stack. The sysroot stays separate
+from the runtime archive. Sanitizer profiles currently require glibc.
 
 ### Select the runtime
 
@@ -334,7 +361,10 @@ use_repo(llvm, "llvm_toolchain")
 register_toolchains("@llvm_toolchain//:all")
 ```
 
-The runtime catalogue has `schema_version` 1. Merge the generated
+Versioned libc pins use `schema_version` 2 in both the catalogue and
+archive manifest. Older toolchains reject these pins instead of silently
+falling back to the host C library. Unversioned pins continue to use
+schema 1. Merge only same-schema generated
 `target_runtimes` maps to serve both architectures from one file. Each
 `linux-x86_64` or `linux-aarch64` entry pins a URL, SHA-256, version, revision,
 target triple, libc++ ABI, profile and exact `compatible_compilers` list.
@@ -369,7 +399,8 @@ baseline and the features used in production.
 
 The base package omits sanitizer runtimes. Generate a separate package with
 `--profile asan`, `lsan`, `tsan`, `ubsan`, `rtsan` or `msan`. Each profile supports
-one sanitizer feature. MSan requires `--from-source --compiler-package X.Y.Z.R`.
+one sanitizer feature. The ASan package also includes libFuzzer for
+`-fsanitize=fuzzer` and `-fsanitize=fuzzer-no-link`. MSan requires `--from-source --compiler-package X.Y.Z.R`.
 It instruments libc++ and libc++abi and keeps the unwinder usable by the
 sanitizer's stack tracing code. For example, add the following override before
 `use_repo` to select a generated MSan catalogue with `--features=msan`.
@@ -436,22 +467,27 @@ the generated JSON next to its archive.
 
 ```bash
 tests/scripts/run_runtime_tests.sh \
-  dist/llvm-runtime/llvm-runtime-23.1.8-x86_64-unknown-linux-gnu-r3.json 23.1.8.1
+  dist/llvm-runtime/llvm-runtime-23.1.8-x86_64-linux-glibc-2.28-base-r1.json 23.1.8.1
 ```
 
 The test checks C++23 headers, typed exception handling and the actual linker
-inputs. Base profiles also exercise shared libraries, ThinLTO and both PGO passes. It repeats
+inputs. The glibc base tests exercise shared libraries, ThinLTO and both
+PGO passes. The musl tests run static binaries directly and dynamic binaries
+with the sysroot's loader, including C++23 module consumers. Each test repeats
 with a fresh output base, downloads disabled and only the shared repository
 cache. The [Linux LLVM runtime workflow](../.github/workflows/runtime.yml)
-builds and tests both pinned x86-64 packages on relevant pull requests.
-PR runs retain the tested archives and JSON catalogues as workflow artifacts
-for 14 days. Download either `llvm-runtime-repack` or `llvm-runtime-source`
-from the run. For example, to try the source build on Linux x86-64, set
+runs natively on x86-64 and AArch64. Each architecture tests the base,
+ASan, TSan and MSan profiles for both glibc versions, plus musl base.
+The glibc checks inspect the headers and ELF symbol versions and run
+the base executable under the target loader as well as the runner's loader.
+PR runs retain each archive and JSON catalogue as a workflow artifact
+for 14 days under `llvm-runtime-<arch>-<variant>`. For example, to try the
+source build on Linux x86-64, set
 `RUN_ID` to the numeric ID after `/actions/runs/` in its URL, then run
 
 ```bash
 runtime_dir="$(mktemp -d)"
-gh run download "$RUN_ID" --name llvm-runtime-source --dir "$runtime_dir"
+gh run download "$RUN_ID" --name llvm-runtime-x86_64-glibc-2.28-base --dir "$runtime_dir"
 tests/scripts/run_runtime_tests.sh "$runtime_dir"/*.json 23.1.8.1
 ```
 
@@ -462,16 +498,19 @@ can differ across build hosts. Manual runs retain artifacts for the
 repository's default period.
 
 The maintainer who dispatches publication owns verification and recovery.
+Set `RELEASE` in the workflow to `llvm-runtimes-<LLVM version>-YYYYMMDD`.
+Create a matching non-latest GitHub release with the UTC publication date
+in the title. Reserve `vMAJOR.MINOR.PATCH` tags for toolchains_llvm releases.
 Before dispatch, coordinate with other release maintainers to leave the
-`llvm-runtimes` tag, release and assets untouched through verification
+runtime tag, release and assets untouched through verification
 and any retries. Set the repository variable `PUBLISH_LLVM_RUNTIMES` to
 `true` and dispatch from `master` against the existing release.
 Clear the variable afterward to return to artifact-only runs.
 
 The job verifies each archive against its pin and binds uploads
 to the release ID it inspected. It uploads the archives before their catalogues
-and refuses to replace completed assets. After comparing all four public files
-with the tested artifacts, it checks the release ID and all four GitHub asset
+and refuses to replace completed assets. After comparing all public files
+with the tested artifacts, it checks the release ID and all GitHub asset
 digests in one response. That check describes the release at that instant.
 Only distribute a catalogue after the publish job succeeds. Keep the
 assets in place while consumers use their pins.

@@ -9,6 +9,8 @@ on:
       - tests/runtime/**
       - tests/scripts/run_runtime_tests.sh
       - toolchain/BUILD.runtime.tpl
+      - toolchain/glibc.bzl
+      - toolchain/glibc_packages.json
       - toolchain/internal/libcxx_modules.bzl
       - toolchain/internal/runtime_distributions.bzl
       - utils/build_runtime.py
@@ -19,7 +21,7 @@ permissions:
 
 # Keep release inputs under review alongside the binary catalogue pins.
 env:
-  RELEASE: llvm-runtimes
+  RELEASE: llvm-runtimes-23.1.8-20261228
   VERSION: 23.1.8
   COMPILER: 23.1.8.1
   SOURCE_SHA256: 3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433
@@ -27,18 +29,25 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 90
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - method: repack
-            revision: 3
-          - method: source
-            revision: 5
+        platform:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+        libc: [glibc-2.28, glibc-2.39, musl-1.2.6]
+        profile: [base, asan, tsan, msan]
+        exclude:
+          - { libc: musl-1.2.6, profile: asan }
+          - { libc: musl-1.2.6, profile: tsan }
+          - { libc: musl-1.2.6, profile: msan }
+    name: Build ${{ matrix.platform.arch }} ${{ matrix.libc }} ${{ matrix.profile }}
     env:
-      METHOD: ${{ matrix.method }}
-      REVISION: ${{ matrix.revision }}
+      ARCH: ${{ matrix.platform.arch }}
+      LIBC: ${{ matrix.libc }}
+      PROFILE: ${{ matrix.profile }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,22 +55,28 @@ jobs:
       - name: Build pinned runtime and release catalogue
         shell: bash
         run: |
-          options=()
-          if [[ $METHOD == source ]]; then
-            options+=(--from-source --compiler-package "$COMPILER")
+          test "$(uname -m)" = "$ARCH"
+          options=(--from-source --compiler-package "$COMPILER" --profile "$PROFILE")
+          if [[ $LIBC == glibc-* ]]; then
+            options+=(--triple "$ARCH-unknown-linux-gnu" --glibc-version "${LIBC#glibc-}")
+          else
+            options+=(--triple "$ARCH-unknown-linux-musl")
           fi
           utils/update_distributions.sh runtime --version "$VERSION" \
-            --revision "$REVISION" --source-sha256 "$SOURCE_SHA256" \
+            --revision 1 --source-sha256 "$SOURCE_SHA256" \
             --distdir "$RUNNER_TEMP/inputs" \
             --base-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE" \
             --output dist/llvm-runtime "${options[@]}"
+      - name: Reserve shadow memory for sanitizer tests
+        if: matrix.profile == 'msan' || matrix.profile == 'tsan'
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
       - name: Test native consumption and offline cache reuse
         shell: bash
         run: |
           DISTDIR="$RUNNER_TEMP/inputs" tests/scripts/run_runtime_tests.sh dist/llvm-runtime/*.json "$COMPILER"
       - uses: actions/upload-artifact@v7
         with:
-          name: llvm-runtime-${{ matrix.method }}
+          name: llvm-runtime-${{ matrix.platform.arch }}-${{ matrix.libc }}-${{ matrix.profile }}
           path: dist/llvm-runtime/
           if-no-files-found: error
           compression-level: 0
@@ -85,7 +100,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          for method in repack source; do
-            gh run download "$GITHUB_RUN_ID" --name "llvm-runtime-$method" --dir "verified/$method"
+          gh run download "$GITHUB_RUN_ID" --pattern 'llvm-runtime-*' --dir verified
+          dirs=()
+          for arch in x86_64 aarch64; do
+            for glibc in 2.28 2.39; do
+              for profile in base asan tsan msan; do
+                dirs+=("verified/llvm-runtime-$arch-glibc-$glibc-$profile")
+              done
+            done
+            dirs+=("verified/llvm-runtime-$arch-musl-1.2.6-base")
           done
-          bash utils/publish_runtime.sh verified/repack verified/source
+          bash utils/publish_runtime.sh "${dirs[@]}"

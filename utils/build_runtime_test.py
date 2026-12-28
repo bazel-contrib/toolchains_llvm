@@ -36,11 +36,17 @@ class RuntimeTest(unittest.TestCase):
         for args in (
             ["--profile", "msan"],
             ["--revision", "0"],
+            ["--glibc-version", "2.36"],
+            ["--glibc-version", "2.40", "--from-source", "--compiler-package", "23.1.8.1"],
+            ["--glibc-version", "2.39", "--triple", "x86_64-unknown-linux-musl",
+             "--from-source", "--compiler-package", "23.1.8.1"],
             ["--compatible-compiler", "latest"],
             ["--compatible-compiler", "24.1.0"],
             ["--from-source"],
             ["--compiler-package", "23.1.8.1"],
             ["--from-source", "--compiler-package", "23.1.8"],
+            ["--triple", "x86_64-unknown-linux-musl"],
+            ["--triple", "aarch64-unknown-linux-musl", "--from-source", "--compiler-package", "23.1.8.1", "--profile", "asan"],
         ):
             with self.subTest(args=args), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 self.run_updater(*args)
@@ -55,11 +61,49 @@ class RuntimeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             runtime.download(url, digest, self.root)
 
+    def test_glibc_sysroot_pins_and_loader(self):
+        for version in ("2.28", "2.36", "2.39"):
+            for arch in runtime.ARCHES:
+                with self.subTest(version=version, arch=arch):
+                    dest = self.root / (version + arch)
+
+                    def extract(cmd, check):
+                        self.assertEqual(cmd, ["dpkg-deb", "--extract", "archive", dest])
+                        self.assertTrue(check)
+                        if not (dest / "usr").exists():
+                            (dest / "usr/lib").mkdir(parents=True)
+                            (dest / "lib64").mkdir()
+                            (dest / "lib64/loader").symlink_to("/usr/lib/loader")
+
+                    fetch = mock.Mock(return_value="archive")
+                    with mock.patch.object(subprocess, "run", side_effect=extract):
+                        runtime.glibc_sysroot(arch, version, dest, fetch)
+                    self.assertEqual((dest / "lib64/loader").readlink(), Path("../usr/lib/loader"))
+                    self.assertEqual((dest / "lib").readlink(), Path("usr/lib"))
+                    self.assertEqual(fetch.call_count, 7)
+                    self.assertTrue(any("libc6_" + version in call.args[0] for call in fetch.call_args_list))
+                    for call in fetch.call_args_list:
+                        self.assertTrue(call.args[0].endswith("_" + runtime.ARCHES[arch][1] + ".deb"))
+                        self.assertRegex(call.args[1], r"^[0-9a-f]{64}$")
+
+    def test_musl_sysroot_excludes_bundled_cxx(self):
+        archive = self.root / "sdk.tgz"
+        with tarfile.open(archive, "w:gz") as tar:
+            for name in ("include/stdio.h", "include/c++/v1/stdio.h", "lib/libc.a", "lib/libc++.a",
+                         "lib/libc++abi.a", "lib/libunwind.a", "share/libc++/v1/std.cppm"):
+                tar.addfile(tarfile.TarInfo("package/usr/" + name))
+        fetch = mock.Mock(return_value=archive)
+        sysroot = runtime.musl_sysroot("aarch64", self.root / "sysroot", fetch)
+        self.assertEqual(fetch.call_args.args[1], runtime.MUSL_SYSROOTS["aarch64"])
+        self.assertEqual(sorted(str(p.relative_to(sysroot)) for p in sysroot.rglob("*") if p.is_file()),
+                         ["usr/include/stdio.h", "usr/lib/libc.a"])
+
     def test_runtime_is_target_specific(self):
         for profile in runtime.SANITIZERS:
             files = runtime.runtime_files("22.1.8", "aarch64-unknown-linux-gnu", profile)
             self.assertIn("lib/clang/22/lib/aarch64-unknown-linux-gnu/libclang_rt.profile.a", files)
-            self.assertEqual(profile == "asan", any(n.endswith("libclang_rt.asan.a") for n in files))
+            for name in ("asan", "fuzzer", "fuzzer_no_main"):
+                self.assertEqual(profile == "asan", any(n.endswith(f"libclang_rt.{name}.a") for n in files))
 
     @unittest.skipUnless(shutil.which("zstd"), "needs zstd")
     def test_repack_is_pinned_reproducible_and_minimal(self):
