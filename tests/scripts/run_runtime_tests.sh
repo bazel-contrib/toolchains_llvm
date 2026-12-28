@@ -216,7 +216,8 @@ for pass in warm offline; do
     fi
   else
     build_and_run
-    if [[ ${profile} == asan || ${profile} == ubsan ]]; then
+    # Legacy ASan pins still need their normal consumer and fuzzer checks.
+    if [[ ${profile} == ubsan ]] || jq -e '.asan_ubsan == true' <<<"${pin}" >/dev/null; then
       check_ubsan
     fi
     if [[ ${profile} == asan ]]; then

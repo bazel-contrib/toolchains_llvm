@@ -74,6 +74,9 @@ jobs:
       - name: Test native consumption and offline cache reuse
         shell: bash
         run: |
+          if [[ $PROFILE == asan ]]; then
+            jq -e --arg target "linux-$ARCH" '.target_runtimes[$target].asan_ubsan == true' dist/llvm-runtime/*.json
+          fi
           DISTDIR="$RUNNER_TEMP/inputs" tests/scripts/run_runtime_tests.sh dist/llvm-runtime/*.json "$COMPILER"
       - uses: actions/upload-artifact@v7
         with:
