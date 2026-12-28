@@ -93,7 +93,7 @@ if path.name == "b.json":
             pin = {"triple": arch + "-unknown-linux-gnu", "url": (self.release / archive.name).as_uri(),
                    "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
             if name == "c":
-                pin["glibc_version"] = "2.36"
+                pin["glibc_version"] = "2.28"
             (folder / (name + ".json")).write_text(json.dumps(
                 {"schema_version": 2 if name == "c" else 1, "target_runtimes": {"linux-" + arch: pin}}))
 

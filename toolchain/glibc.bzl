@@ -16,7 +16,7 @@
 
 load("@bazel_tools//tools/build_defs/repo:utils.bzl", "get_auth")
 
-GLIBC_VERSIONS = ["2.36", "2.39"]
+GLIBC_VERSIONS = ["2.28", "2.36", "2.39"]
 
 def _packages(rctx):
     if rctx.attr.packages:
@@ -100,7 +100,7 @@ glibc_sysroot = repository_rule(
         "glibc_version": attr.string(
             default = "2.36",
             values = GLIBC_VERSIONS,
-            doc = "Target glibc version. Selects Debian 12 (2.36) or Ubuntu 24.04 (2.39).",
+            doc = "Target glibc version. Selects Debian 10 (2.28), Debian 12 (2.36) or Ubuntu 24.04 (2.39).",
         ),
         "_pins": attr.label(default = Label("//toolchain:glibc_packages.json")),
         "packages": attr.string_dict(

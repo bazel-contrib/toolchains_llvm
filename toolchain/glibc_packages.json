@@ -1,4 +1,108 @@
 {
+  "2.28": {
+    "aarch64": [
+      {
+        "sha256": "d8385c0106d4ac559ada75b162aecb9d507a67da3ac8742eb32258f501d07c7e",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/gcc-8/libgcc-8-dev_8.3.0-6_arm64.deb",
+          "https://snapshot.debian.org/file/a86bfc4bf1bb3fd164b9c0aea91f898a0d6d63d8"
+        ]
+      },
+      {
+        "sha256": "2851ac25d12958586c035de5ec4f2fc17272dec48f776dd0dd24c62f62674fd9",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/gcc-8/libgcc1_8.3.0-6_arm64.deb",
+          "https://snapshot.debian.org/file/42ca8271e90f3d15b9a39d3d94f141ecdf2a3312"
+        ]
+      },
+      {
+        "sha256": "bb30dd9591c956a7cfed8f5449d82756dbafa91cee644c7309cbe4fa0b9ddaa7",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/gcc-8/libstdc++-8-dev_8.3.0-6_arm64.deb",
+          "https://snapshot.debian.org/file/2f3d5ea93b832cc99cbeb1e1d3f59b361154c824"
+        ]
+      },
+      {
+        "sha256": "52cf36333a405867a079a695f6a37cb63558859d7d19cef40fc7d112c39fefd6",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/gcc-8/libstdc++6_8.3.0-6_arm64.deb",
+          "https://snapshot.debian.org/file/355e3ddc982f8e8d3c95336f461591351e3ce66e"
+        ]
+      },
+      {
+        "sha256": "04097716018288cef8b82339faa1a9847838b89f39574b5b169f4657da8bf269",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/glibc/libc6-dev_2.28-10+deb10u1_arm64.deb",
+          "https://snapshot.debian.org/file/072d252ffe5c7b7e3053736560c289cf90a56a33"
+        ]
+      },
+      {
+        "sha256": "09f5e92b1527cdc06b757499bb4d97ddf1b064fc3d163f978e5de18b131cd330",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/glibc/libc6_2.28-10+deb10u1_arm64.deb",
+          "https://snapshot.debian.org/file/019e73deb0348381ed02baf7488bf45fd9f6ef28"
+        ]
+      },
+      {
+        "sha256": "e9a92d71d62655f673433c345a03fecaa4292f93c6572b28fd3d16dcfd1cc7f6",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/l/linux/linux-libc-dev_4.19.249-2_arm64.deb",
+          "https://snapshot.debian.org/file/0ab950ac432e8b689f653a73cfd148e0179083a8"
+        ]
+      }
+    ],
+    "x86_64": [
+      {
+        "sha256": "a52d5216858c7185bc245e52ad95a6ad515d087bc25e8556df06c5626b41a837",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/gcc-8/libgcc-8-dev_8.3.0-6_amd64.deb",
+          "https://snapshot.debian.org/file/3859435dc51d04bcc58a23c8c6f1fca1e0bf8db0"
+        ]
+      },
+      {
+        "sha256": "b1bb7611f3372732889d502cb1d09fe572b5fbb5288a4a8b1ed0363fecc3555a",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/gcc-8/libgcc1_8.3.0-6_amd64.deb",
+          "https://snapshot.debian.org/file/2880dd2d522777e858eea2f33b680615f9842b65"
+        ]
+      },
+      {
+        "sha256": "79965b74e6c839e7b90d24ac5b61840f57872ecb1e4ac1007937036c85364f82",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/gcc-8/libstdc++-8-dev_8.3.0-6_amd64.deb",
+          "https://snapshot.debian.org/file/630398dde58385fd3986d096c348483c602cd924"
+        ]
+      },
+      {
+        "sha256": "5cc70625329655ff9382580971d4616db8aa39af958b7c995ee84598f142a4ee",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/gcc-8/libstdc++6_8.3.0-6_amd64.deb",
+          "https://snapshot.debian.org/file/8c6241094cb8367195d29423f2061def11acbef9"
+        ]
+      },
+      {
+        "sha256": "76b8413920d91a9a4289f99839933d0d30095e0ec12b05bb4f1a7f27e5ef4a55",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/glibc/libc6-dev_2.28-10+deb10u1_amd64.deb",
+          "https://snapshot.debian.org/file/8fe350ef06ddf097deb81d81f0050467b4ea82a1"
+        ]
+      },
+      {
+        "sha256": "0ee0f0bfcd7b59ffda1dbc76ef58fa79512913204f2a336206467bfbf45bc69f",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/g/glibc/libc6_2.28-10+deb10u1_amd64.deb",
+          "https://snapshot.debian.org/file/867774b1c7a3dd5065f485d79afb1976e5a617fc"
+        ]
+      },
+      {
+        "sha256": "c512f30f5abe413464b79ed23b54958df8cc104446c3ae93d83d28e23728a571",
+        "urls": [
+          "https://archive.debian.org/debian/pool/main/l/linux/linux-libc-dev_4.19.249-2_amd64.deb",
+          "https://snapshot.debian.org/file/173caa06f4591d8f19e8b7dcbfb6166325f9f971"
+        ]
+      }
+    ]
+  },
   "2.36": {
     "aarch64": [
       {

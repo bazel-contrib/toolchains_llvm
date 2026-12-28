@@ -62,7 +62,7 @@ class RuntimeTest(unittest.TestCase):
             runtime.download(url, digest, self.root)
 
     def test_glibc_sysroot_pins_and_loader(self):
-        for version in ("2.36", "2.39"):
+        for version in ("2.28", "2.36", "2.39"):
             for arch in runtime.ARCHES:
                 with self.subTest(version=version, arch=arch):
                     dest = self.root / (version + arch)

@@ -408,7 +408,7 @@ def main():
     parser.add_argument("--revision", type=int, default=1)
     parser.add_argument("--triple", choices=[f"{a}-unknown-linux-{abi}" for a in ARCHES for abi in ("gnu", "musl")],
                         default="x86_64-unknown-linux-gnu")
-    parser.add_argument("--glibc-version", choices=["2.36", "2.39"],
+    parser.add_argument("--glibc-version", choices=["2.28", "2.36", "2.39"],
                         help="Build for a pinned GNU/Linux deployment sysroot")
     parser.add_argument("--profile", choices=list(SANITIZERS), default="base")
     parser.add_argument("--from-source", action="store_true")

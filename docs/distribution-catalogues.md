@@ -298,7 +298,7 @@ utils/update_distributions.sh runtime --version 23.1.8 --revision 1 \
   --distdir /tmp/llvm-inputs --output dist/llvm-runtime
 
 # Or build on a native Linux host with the pinned hermetic-LLVM compiler.
-utils/update_distributions.sh runtime --version 23.1.8 --glibc-version 2.36 \
+utils/update_distributions.sh runtime --version 23.1.8 --glibc-version 2.28 \
   --from-source --compiler-package 23.1.8.1 --jobs 4 \
   --distdir /tmp/llvm-inputs --output dist/llvm-runtime
 ```
@@ -316,14 +316,16 @@ A populated `--distdir` and explicit source hashes allow offline production.
 Use a new revision for any change to an existing package.
 
 For a GNU/Linux deployment baseline, build from source with
-`--glibc-version 2.36` (Debian 12) or `--glibc-version 2.39` (Ubuntu 24.04).
+`--glibc-version 2.28` (Debian 10) or `--glibc-version 2.39` (Ubuntu 24.04).
+The standalone sysroot rule still defaults to Debian 12 (2.36), also
+available with `--glibc-version 2.36` for custom runtime production.
 The producer uses `dpkg-deb` to extract the same pinned packages that Bazel
 extracts for the consumer. The selected version is an upper bound on the
 glibc symbols required by the test binaries. Choose a version no newer
 than the oldest deployment system, even on a newer build machine.
 Check the final application and its other shared libraries separately.
 
-For example, `llvm-runtime-23.1.8-x86_64-linux-glibc-2.36-base-r1.tar.zst`
+For example, `llvm-runtime-23.1.8-x86_64-linux-glibc-2.28-base-r1.tar.zst`
 is revision 1 of the base runtime for that target, libc and LLVM release.
 The matching catalogue selects both the C++ runtime and the C sysroot for
 native builds. An explicit `llvm.sysroot` takes precedence. For cross builds,
@@ -465,7 +467,7 @@ the generated JSON next to its archive.
 
 ```bash
 tests/scripts/run_runtime_tests.sh \
-  dist/llvm-runtime/llvm-runtime-23.1.8-x86_64-linux-glibc-2.36-base-r1.json 23.1.8.1
+  dist/llvm-runtime/llvm-runtime-23.1.8-x86_64-linux-glibc-2.28-base-r1.json 23.1.8.1
 ```
 
 The test checks C++23 headers, typed exception handling and the actual linker
@@ -485,7 +487,7 @@ source build on Linux x86-64, set
 
 ```bash
 runtime_dir="$(mktemp -d)"
-gh run download "$RUN_ID" --name llvm-runtime-x86_64-glibc-2.36-base --dir "$runtime_dir"
+gh run download "$RUN_ID" --name llvm-runtime-x86_64-glibc-2.28-base --dir "$runtime_dir"
 tests/scripts/run_runtime_tests.sh "$runtime_dir"/*.json 23.1.8.1
 ```
 
