@@ -18,7 +18,7 @@ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load(":distribution_metadata.bzl", "catalogue_metadata", "catalogue_target_roots", "check_distribution_requirements", "distribution_requirements", "resolve_distribution_overlays", "resolve_target_runtime_archives")
 load(":distributions_repo.bzl", "archive_version", "load_distribution_files")
 load(":llvm_distributions.bzl", "testing")
-load(":runtime_distributions.bzl", "runtime_package", "verify_manifest")
+load(":runtime_distributions.bzl", "runtime_entries", "runtime_package", "verify_manifest")
 
 _ARCHIVE = "llvm-toolchain-minimal-23.1.2-linux-amd64-musl.tar.zst"
 _META = {
@@ -44,11 +44,17 @@ _PIN = dict(
 
 def _check_pin(entry, manifest = {}):
     package = runtime_package(entry, "linux-x86_64", "23.1.2", _PIN["triple"])
-    verify_manifest(entry, dict(entry, schema_version = 1, inputs = {"url": "a" * 64}, method = "repack") | manifest)
+    schema = 2 if "glibc_version" in entry else 1
+    verify_manifest(entry, dict(entry, schema_version = schema, inputs = {"url": "a" * 64}, method = "repack") | manifest)
     return package
 
 def _invalid_pin_impl(ctx):
-    _check_pin(_PIN | json.decode(ctx.attr.changes), json.decode(ctx.attr.manifest))
+    changes = json.decode(ctx.attr.changes)
+    if "catalog_schema" in changes:
+        version = changes.pop("catalog_schema")
+        data = {"schema_version": version, "target_runtimes": {"linux-x86_64": _PIN | changes}}
+        runtime_entries(struct(attr = struct(runtime_catalog = "pin.json"), path = str, read = {"pin.json": json.encode(data)}.get))
+    _check_pin(_PIN | changes, json.decode(ctx.attr.manifest))
     return []
 
 _invalid_pin = rule(implementation = _invalid_pin_impl, attrs = {"changes": attr.string(), "manifest": attr.string()})
@@ -344,6 +350,9 @@ def distribution_metadata_test_suite(name):
         ("checksum", {"sha256": "g" * 64}, {}, "pinned SHA-256"),
         ("url", {"url": "http://example.test"}, {}, "HTTPS or local"),
         ("profile", {"profile": "unknown"}, {}, "unsupported runtime profile"),
+        ("legacy_schema", {"glibc_version": "2.36", "catalog_schema": 1}, {}, "requires schema_version 2"),
+        ("missing_libc", {"catalog_schema": 2}, {}, "requires schema_version 2"),
+        ("legacy_manifest", {"glibc_version": "2.36"}, {"schema_version": 1}, "manifest schema_version mismatch"),
         ("glibc_version", {"glibc_version": "2.37"}, {}, "unsupported glibc version"),
         ("glibc_mismatch", {"glibc_version": "2.36"}, {"glibc_version": "2.39"}, "manifest mismatch for glibc_version"),
         ("unexpected_musl", {"musl_version": "1.2.6"}, {}, "unsupported musl version"),

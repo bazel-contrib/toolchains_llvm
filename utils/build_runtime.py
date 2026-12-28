@@ -377,7 +377,8 @@ def produce(args, work):
         identity["musl_version"] = "1.2.6"
     if rt != version:
         identity["compiler_rt_version"] = rt
-    write_json(root / "runtime.json", dict(identity, schema_version=1, inputs=inputs,
+    schema = 2 if "glibc_version" in identity or "musl_version" in identity else 1
+    write_json(root / "runtime.json", dict(identity, schema_version=schema, inputs=inputs,
                                           method="source" if args.from_source else "repack"))
     filename = basename + ".tar.zst"
     # Stage on the destination filesystem and never replace a published revision.
@@ -388,7 +389,7 @@ def produce(args, work):
         url = args.base_url.rstrip("/") + "/" + filename if args.base_url else (output / filename).as_uri()
         entry = dict(identity, sha256=digest, url=url)
         catalog = Path(pending) / (basename + ".json")
-        write_json(catalog, dict(schema_version=1, target_runtimes={"linux-" + arch: entry}))
+        write_json(catalog, dict(schema_version=schema, target_runtimes={"linux-" + arch: entry}))
         for artifact in [archive, catalog]:
             final = output / artifact.name
             if not final.exists():

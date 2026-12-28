@@ -48,9 +48,10 @@ for dir in "$@"; do
   pin="${pins[0]}"
   archive="${pin%.json}.tar.zst"
   digest="$(jq -er --arg url "${base}/${archive##*/}" \
-    'select(.schema_version == 1) | .target_runtimes | to_entries | select(length == 1) | .[] |
+    '.schema_version as $schema | .target_runtimes | to_entries | select(length == 1) | .[] |
      select(.key == "linux-x86_64" or .key == "linux-aarch64") |
      (.key | ltrimstr("linux-")) as $arch | .value |
+     select($schema == (if has("glibc_version") or has("musl_version") then 2 else 1 end)) |
      select(.url == $url and (.triple == ($arch + "-unknown-linux-gnu") or
                               .triple == ($arch + "-unknown-linux-musl"))) |
      .sha256 | select(test("^[0-9a-f]{64}$"))' "${pin}")"

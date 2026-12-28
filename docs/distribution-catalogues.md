@@ -359,7 +359,10 @@ use_repo(llvm, "llvm_toolchain")
 register_toolchains("@llvm_toolchain//:all")
 ```
 
-The runtime catalogue has `schema_version` 1. Merge the generated
+Versioned libc pins use `schema_version` 2 in both the catalogue and
+archive manifest. Older toolchains reject these pins instead of silently
+falling back to the host C library. Unversioned pins continue to use
+schema 1. Merge only same-schema generated
 `target_runtimes` maps to serve both architectures from one file. Each
 `linux-x86_64` or `linux-aarch64` entry pins a URL, SHA-256, version, revision,
 target triple, libc++ ABI, profile and exact `compatible_compilers` list.

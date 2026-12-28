@@ -86,7 +86,7 @@ build_and_run() {
     local highest
     highest="$(readelf --version-info bazel-bin/runtime | grep -oE 'GLIBC_[0-9.]*[0-9]' | sort -V | tail -1)"
     echo "Highest glibc requirement: ${highest} (target ${glibc})"
-    dpkg --compare-versions "${highest#GLIBC_}" le "${glibc}"
+    printf '%s\n' "${highest#GLIBC_}" "${glibc}" | sort -V -C
     if [[ ${profile} == base ]]; then
       # Exercise the older deployment loader too, independently of the host.
       local roots=("${tmp}/${pass}"/external/*+tc_glibc_"${arch}_${glibc//./_}"/sysroot)

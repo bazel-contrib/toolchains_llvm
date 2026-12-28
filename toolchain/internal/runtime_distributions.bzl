@@ -34,15 +34,22 @@ def _release(value):
 def _sha256(value):
     return type(value) == "string" and len(value) == 64 and all([c in "0123456789abcdef" for c in value.elems()])
 
+def _schema(entry):
+    # Prevent older readers from silently using the host glibc instead of
+    # applying the deployment sysroot recorded by a versioned pin.
+    return 2 if "glibc_version" in entry or "musl_version" in entry else 1
+
 def runtime_entries(rctx):
     """Read just the pins. Registration of inactive variants must not fetch archives."""
     if not rctx.attr.runtime_catalog:
         return {}
     data = load_jsonc(rctx, rctx.attr.runtime_catalog)
     entries = data.get("target_runtimes")
-    if data.get("schema_version") != 1 or type(entries) != "dict" or not entries:
-        fail("runtime_catalog requires schema_version 1 and a nonempty target_runtimes map")
-    for target in entries:
+    if type(entries) != "dict" or not entries:
+        fail("runtime_catalog requires a nonempty target_runtimes map")
+    for target, entry in entries.items():
+        if type(entry) != "dict" or data.get("schema_version") != _schema(entry):
+            fail("runtime_catalog requires schema_version 2 for versioned libc pins and 1 for unversioned pins")
         if target not in ["linux-x86_64", "linux-aarch64"]:
             fail("unsupported standalone runtime target " + target)
     return entries
@@ -96,7 +103,9 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
 def verify_manifest(entry, manifest):
     """Verify the identity and compatibility claims inside the pinned archive."""
     inputs = manifest.get("inputs")
-    if manifest.get("schema_version") != 1 or type(inputs) != "dict" or not inputs or not all([_sha256(d) for d in inputs.values()]) or manifest.get("method") not in ["source", "repack"]:
+    if manifest.get("schema_version") != _schema(entry):
+        fail("runtime manifest schema_version mismatch")
+    if type(inputs) != "dict" or not inputs or not all([_sha256(d) for d in inputs.values()]) or manifest.get("method") not in ["source", "repack"]:
         fail("invalid runtime manifest or missing provenance")
     for field in ["version", "revision", "triple", "libcxx_abi", "compatible_compilers", "profile"]:
         if entry[field] != manifest.get(field):
