@@ -402,7 +402,12 @@ The base package omits sanitizer runtimes. Generate a separate package with
 `--features=ubsan`, select the UBSan package. For
 `--features=asan --features=ubsan`, select the ASan package. It includes
 the UBSan C++ handlers for explicit `-fsanitize=vptr` checks and libFuzzer for
-`-fsanitize=fuzzer` and `-fsanitize=fuzzer-no-link`. MSan requires `--from-source --compiler-package X.Y.Z.R`.
+`-fsanitize=fuzzer` and `-fsanitize=fuzzer-no-link`. Both the ASan pin and
+the archive manifest declare `"asan_ubsan": true`. Earlier ASan pins without
+this field continue to support ASan alone. When adding the handlers to a
+published package, use a new packaging revision.
+
+MSan requires `--from-source --compiler-package X.Y.Z.R`.
 It instruments libc++ and libc++abi and keeps the unwinder usable by the
 sanitizer's stack tracing code. For example, add the following override before
 `use_repo` to select a generated MSan catalogue with `--features=msan`.

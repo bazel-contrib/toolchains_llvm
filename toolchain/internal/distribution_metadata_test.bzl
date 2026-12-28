@@ -67,7 +67,9 @@ def _runtime_test_impl(ctx):
     sanitized = _check_pin(dict(_PIN, profile = "msan"), {"method": "source"})
     asserts.true(env, "msan" in sanitized["runtime_requirements"]["features"])
     asserts.true(env, "-asan" in sanitized["runtime_requirements"]["features"])
-    asan = _check_pin(dict(_PIN, profile = "asan"))["runtime_requirements"]["features"]
+    legacy = _check_pin(dict(_PIN, profile = "asan"))["runtime_requirements"]["features"]
+    asserts.true(env, "asan" in legacy and "-ubsan" in legacy)
+    asan = _check_pin(dict(_PIN, profile = "asan", asan_ubsan = True))["runtime_requirements"]["features"]
     asserts.true(env, "asan" in asan and "-tsan" in asan)
     asserts.false(env, "ubsan" in asan or "-ubsan" in asan)
     ubsan = _check_pin(dict(_PIN, profile = "ubsan"))["runtime_requirements"]["features"]
@@ -365,6 +367,9 @@ def distribution_metadata_test_suite(name):
         ("unmodified_msan", {"profile": "msan"}, {}, "instrumented source build"),
         ("provenance", {}, {"inputs": {}}, "missing provenance"),
         ("manifest_revision", {}, {"revision": 2}, "manifest mismatch for revision"),
+        ("mixed_base", {"asan_ubsan": True}, {}, "asan_ubsan must be true on an ASan package or omitted"),
+        ("mixed_type", {"profile": "asan", "asan_ubsan": "true"}, {}, "asan_ubsan must be true on an ASan package or omitted"),
+        ("mixed_manifest", {"profile": "asan", "asan_ubsan": True}, {"asan_ubsan": None}, "manifest mismatch for asan_ubsan"),
         ("manifest_compiler", {}, {"compatible_compilers": ["22.1.8"]}, "manifest mismatch for compatible_compilers"),
     ]:
         subject = name + "_pin_" + case + "_subject"
