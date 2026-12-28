@@ -24,7 +24,21 @@ digest="$(jq -er '.sha256' <<<"${pin}")"
 echo "${digest}  ${archive}" | sha256sum --check
 jq --arg url "file://${archive}" '.target_runtimes[].url = $url' "${catalog}" >runtime.json
 # An inactive variant must not fetch its own archive, even on a cold cache.
-jq '.target_runtimes[] |= (.url = "file:///missing.tar.zst" | .sha256 = ("0" * 64) | .profile = "asan")' runtime.json >unused.json
+jq '.target_runtimes[] |= (.url = "file:///missing.tar.zst" | .sha256 = ("0" * 64) | .profile = "asan" | del(.asan_ubsan))' runtime.json >unused.json
+
+if [[ ${profile} != base ]]; then
+  # Register the real archive through a base catalogue. Neither the base
+  # package nor other inactive variants may be fetched by this build.
+  # Mixed ASan+UBSan must select ASan even with a standalone UBSan
+  # catalogue present. Point the latter at a nonexistent archive.
+  jq '.target_runtimes[].profile = "ubsan"' unused.json >unused-ubsan.json
+  jq --arg profile "${profile}" '
+    .target_runtimes[].profile = "base" |
+    .sanitizer_catalogs = {($profile): "runtime.json"} |
+    if $profile == "asan" then .sanitizer_catalogs.ubsan = "unused-ubsan.json" else . end
+  ' unused.json >base.json
+  sed -i '0,/runtime_catalog = "\/\/:runtime.json"/s//runtime_catalog = "\/\/:base.json"/' MODULE.bazel
+fi
 
 if [[ ${triple} == *-musl ]]; then
   # Use the same verified C sysroot as the producer, without its bundled C++.

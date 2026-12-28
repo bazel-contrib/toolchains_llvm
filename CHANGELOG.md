@@ -11,6 +11,10 @@ for release artifacts and the [README](README.md) for configuration and requirem
 
 ### Standalone Linux runtimes
 
+- Select prebuilt Linux x86-64 or AArch64 runtimes with the
+  [LLVM 23.1.8 catalogues](docs/distribution-catalogues.md#use-a-published-runtime).
+  Target glibc 2.28 or 2.39 and select ASan, TSan, MSan or UBSan with
+  Bazel features. A separate base runtime supports musl 1.2.6.
 - Pair a compiler-only distribution with a checksum-pinned `runtime_catalog`
   for libc++, libc++abi, libunwind and compiler-rt. Native builds keep
   the compiler's runtime unless a separate runtime is explicitly selected.

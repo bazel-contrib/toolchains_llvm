@@ -301,13 +301,21 @@ See
 [package versions and identities](docs/distribution-catalogues.md#package-versions-and-identities).
 
 On Linux, the example above uses libstdc++ and libgcc from the host or sysroot.
-For a separately pinned **libc++** stack, replace the `stdlib` setting with
-`runtime_catalog = "//:runtime.json"`. Generate that file and its archive with
-`utils/update_distributions.sh runtime`. The
+For prebuilt **libc++** with hermetic-LLVM 23.1.8.1 on Linux glibc, replace
+the `stdlib` setting with the following attribute on `llvm.toolchain`.
+
+```starlark
+runtime_catalog = "@toolchains_llvm//toolchain/distributions/runtimes:linux-glibc-2.28-23.1.8.json",
+```
+
+This selects the glibc 2.28 deployment sysroot on native Linux builds.
+Use `linux-glibc-2.39-23.1.8.json` to target glibc 2.39.
+Bazel selects the base runtime or the matching `--features=asan`,
+`--features=tsan`, `--features=msan` or `--features=ubsan` archive for x86-64
+or AArch64. Combined `--features=asan --features=ubsan` uses the ASan archive.
+Use a separate catalogue and C sysroot for musl. The
 [standalone runtime guide](docs/distribution-catalogues.md#standalone-linux-runtimes)
-covers repacking official LLVM, building from source, selecting a different
-libc++ version and fetching sanitizer profiles on demand. Both Linux paths
-require glibc headers and libraries from the host or a separate sysroot.
+covers these choices, custom runtime builds and cache behavior.
 Explicit `target_toolchain_roots` take precedence. macOS uses the Apple SDK.
 
 Hermetic LLVM zstd archives work with the tested Bazel 8/9 versions. Official

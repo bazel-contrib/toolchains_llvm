@@ -285,6 +285,76 @@ host default. For musl, provide a matching C sysroot and set
 `target_system_name` to the exact triple in the catalogue for each target,
 for example `{"linux-x86_64": "x86_64-unknown-linux-musl"}`.
 
+### Use a published runtime
+
+The [runtime release](https://github.com/bazel-contrib/toolchains_llvm/releases/tag/llvm-runtimes-23.1.8-20261228)
+contains independent archives for Linux x86-64 and AArch64. With Bzlmod and
+hermetic-LLVM 23.1.8.1, a single label on the toolchain selects the glibc
+base runtime, its native C sysroot and its sanitizer variants. Choose the
+oldest deployment system you intend to support. The example targets glibc
+2.28, including when run on a machine with newer glibc. For a glibc 2.39
+baseline use `linux-glibc-2.39-23.1.8.json`.
+
+```starlark
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "23.1.8.1",
+    use_builtin_llvm_distributions = False,
+    extra_llvm_distribution_files = [
+        "@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc",
+    ],
+    runtime_catalog = "@toolchains_llvm//toolchain/distributions/runtimes:linux-glibc-2.28-23.1.8.json",
+)
+use_repo(llvm, "llvm_toolchain")
+register_toolchains("@llvm_toolchain//:all")
+```
+
+| Linux configuration                | Runtime selection                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------ |
+| Default glibc                      | Base built from source                                                         |
+| `--features=asan`                  | ASan with libFuzzer                                                            |
+| `--features=tsan`                  | TSan                                                                           |
+| `--features=msan`                  | MSan with instrumented libc++ and libc++abi                                    |
+| `--features=ubsan`                 | Standalone UBSan                                                               |
+| `--features=asan --features=ubsan` | ASan with UBSan handlers                                                       |
+| musl base                          | Use `linux-musl-1.2.6-23.1.8.json` with a matching target triple and C sysroot |
+
+Choose the baseline for the **oldest deployment system**. For example,
+both profiles can run on Ubuntu 24.04, but a glibc 2.39 binary may require
+symbols that Ubuntu 22.04 lacks.
+
+| Linux family             | Select 2.28  | Either 2.28 or 2.39 |
+| ------------------------ | ------------ | ------------------- |
+| Ubuntu LTS               | 20.04, 22.04 | 24.04, 26.04        |
+| Debian                   | 11, 12       | 13                  |
+| RHEL (UBI) and AlmaLinux | 8, 9         | 10                  |
+| SUSE Linux Enterprise    | 15 SP7       | 16.0, 16.1          |
+| Amazon Linux             | 2023         |                     |
+
+These are libc compatibility examples. CPU instructions, kernel interfaces
+and other linked libraries can impose additional requirements.
+
+The extension reads the base file's optional `sanitizer_catalogs` map.
+Each key names one sanitizer feature. Its value is a catalogue filename
+in the same Bazel package. These act like `llvm.feature_override` tags for
+the listed Linux targets. Pass each feature as a separate Bazel option.
+The UBSan entry matches `["ubsan", "-asan"]` so a combined ASan+UBSan build
+downloads just the ASan package for the target. Other sanitizer combinations
+are unsupported.
+Keep other override conditions disjoint, for example
+`features = ["thin_lto", "-asan", "-tsan", "-msan", "-ubsan"]`. To manage the selection
+yourself, use a single-profile catalogue without that map. The extension
+does not recursively register profiles from feature overrides.
+
+Bazel fetches only archives required by the selected configurations.
+Uninstrumented build tools can additionally need the base runtime. Each
+profile contains its own headers and libraries, so CI does not have to
+assemble overlays or build libc++. Switching sanitizers changes compiler
+options and creates distinct application cache entries. The same disk cache
+can serve all profiles. Keep the repository cache separate if CI should
+download the compiler and runtime on each fresh runner.
+
 ### Produce the archive once
 
 The ordinary distribution refresh only updates compiler and linker pins.
@@ -521,8 +591,24 @@ to the release ID it inspected. It uploads the archives before their catalogues
 and refuses to replace completed assets. After comparing all public files
 with the tested artifacts, it checks the release ID and all GitHub asset
 digests in one response. That check describes the release at that instant.
-Only distribute a catalogue after the publish job succeeds. Keep the
-assets in place while consumers use their pins.
+After a successful publish job, download its artifacts into an empty
+directory. Regenerate the curated catalogues from that run and review the
+changed pins before committing them.
+
+```bash
+verified="$(mktemp -d)"
+gh run download "$RUN_ID" --pattern 'llvm-runtime-*' --dir "$verified"
+utils/update_distributions.sh runtime-catalogues --version 23.1.8 "$verified" \
+  --release-tag llvm-runtimes-23.1.8-20261228 --run-id "$RUN_ID" --notes "$verified/notes.md"
+```
+
+The updater checks the digest of every archive and JSON file against the
+public release before writing any catalogue. It prints a title and writes
+a Markdown table with the verified archive and JSON links for every target.
+Review the notes and use them for the runtime release. The `rN` suffix
+identifies the immutable package revision within an LLVM version, CPU, C library
+version and profile.
+Keep the assets in place while consumers use their pins.
 
 A failed job can leave a catalogue publicly visible with its archive missing.
 The dispatching maintainer should flag the affected pin as unavailable and

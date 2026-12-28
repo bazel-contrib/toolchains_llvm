@@ -18,7 +18,7 @@ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load(":distribution_metadata.bzl", "catalogue_metadata", "catalogue_target_roots", "check_distribution_requirements", "distribution_requirements", "resolve_distribution_overlays", "resolve_target_runtime_archives")
 load(":distributions_repo.bzl", "archive_version", "load_distribution_files")
 load(":llvm_distributions.bzl", "testing")
-load(":runtime_distributions.bzl", "runtime_entries", "runtime_package", "verify_manifest")
+load(":runtime_distributions.bzl", "runtime_entries", "runtime_package", "sanitizer_catalogs", "verify_manifest")
 
 _ARCHIVE = "llvm-toolchain-minimal-23.1.2-linux-amd64-musl.tar.zst"
 _META = {
@@ -59,8 +59,38 @@ def _invalid_pin_impl(ctx):
 
 _invalid_pin = rule(implementation = _invalid_pin_impl, attrs = {"changes": attr.string(), "manifest": attr.string()})
 
+def _test_catalogs(name = "asan.json", feature = "asan", profile = "asan", target = "linux-x86_64", nested = False, glibc = "2.28"):
+    base = Label("//:base.json")
+    child = Label("//:asan.json")
+    data = {
+        str(base): json.encode(dict(
+            schema_version = 2,
+            target_runtimes = {"linux-x86_64": dict(_PIN, glibc_version = "2.28")},
+            sanitizer_catalogs = {feature: name},
+        )),
+        str(child): json.encode(dict(
+            schema_version = 2,
+            target_runtimes = {target: dict(_PIN, profile = profile, glibc_version = glibc)},
+            sanitizer_catalogs = {"tsan": "tsan.json"} if nested else {},
+        )),
+    }
+    return sanitizer_catalogs(struct(path = str, read = data.get), base)
+
+def _invalid_catalogs_impl(ctx):
+    _test_catalogs(**json.decode(ctx.attr.changes))
+    return []
+
+_invalid_catalogs = rule(implementation = _invalid_catalogs_impl, attrs = {"changes": attr.string()})
+
 def _runtime_test_impl(ctx):
     env = unittest.begin(ctx)
+    catalogs = _test_catalogs()
+    asserts.equals(env, 1, len(catalogs))
+    asserts.equals(env, ["asan"], catalogs[0].features)
+    standalone = _test_catalogs(feature = "ubsan", profile = "ubsan")
+    asserts.equals(env, ["ubsan", "-asan"], standalone[0].features)
+    asserts.equals(env, Label("//:asan.json"), catalogs[0].catalog)
+    asserts.equals(env, ["linux-x86_64"], catalogs[0].targets)
     package = _check_pin(_PIN)
     asserts.equals(env, "23.1.2", package["compiler_rt_version"])
     asserts.true(env, "-msan" in package["runtime_requirements"]["features"])
@@ -346,6 +376,18 @@ def distribution_metadata_test_suite(name):
         subject = name + "_runtime_" + case + "_subject"
         test = name + "_runtime_" + case + "_test"
         _invalid_runtime(name = subject, case = case, tags = ["manual"])
+        _failure_test(name = test, target_under_test = subject, message = message)
+        tests.append(test)
+    for case, changes, message in [
+        ("label", {"name": "//other:asan.json"}, "same package"),
+        ("feature", {"profile": "msan"}, "profile or target mismatch"),
+        ("target", {"target": "linux-aarch64"}, "profile or target mismatch"),
+        ("baseline", {"glibc": "2.39"}, "profile or target mismatch"),
+        ("nested", {"nested": True}, "nested sanitizer_catalogs"),
+    ]:
+        subject = name + "_catalog_" + case + "_subject"
+        test = name + "_catalog_" + case + "_test"
+        _invalid_catalogs(name = subject, changes = json.encode(changes), tags = ["manual"])
         _failure_test(name = test, target_under_test = subject, message = message)
         tests.append(test)
     for case, changes, manifest, message in [
