@@ -126,10 +126,13 @@ def _check_runtime_override(base, settings, result):
         if source == dest:
             continue
         roots = settings.get("sysroot", {})
-        if (not settings.get("target_system_name", {}).get(target) or
-            not (settings.get("runtime_catalog") or settings.get("runtime_variant")) or
-            not roots.get(target, roots.get(""))):
-            fail("Switching {} from {} to {} requires an explicit target_system_name, runtime_catalog or runtime_variant, and sysroot in the same feature override".format(target, source, dest))
+
+        # A per-target root replaces the catalogue for this ABI. A catch-all
+        # root also affects unrelated targets and cannot declare this switch.
+        runtime = settings.get("target_toolchain_roots", {}).get(target) or settings.get("runtime_catalog") or settings.get("runtime_variant")
+        if not settings.get("target_system_name", {}).get(target) or not runtime or not roots.get(target, roots.get("")):
+            fail(("Switching {} from {} to {} requires an explicit target_system_name, sysroot, and runtime " +
+                  "(runtime_catalog, runtime_variant or a target-specific target_toolchain_roots entry) in the same feature override").format(target, source, dest))
 
 def merge_override(base, settings, reset = []):
     """Inherit settings, replacing dictionary entries and all other values."""

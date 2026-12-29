@@ -115,6 +115,10 @@ def _invalid_impl(ctx):
         settings = dict(_GNU_OVERRIDE)
         if case == "libc_missing_runtime":
             settings.pop("runtime_variant")
+        elif case in ["libc_default_runtime", "libc_other_runtime"]:
+            settings.pop("runtime_variant")
+            target = "" if case == "libc_default_runtime" else "linux-aarch64"
+            settings["target_toolchain_roots"] = {target: "@runtime//"}
         elif case == "libc_cross_root":
             settings["sysroot"] = {"linux-aarch64": "/opt/arm"}
         elif case == "libc_reset_triple":
@@ -246,6 +250,11 @@ def _distribution_sysroot_test_impl(ctx):
     gnu = merge_override(_MUSL_BASE, _GNU_OVERRIDE)
     asserts.equals(env, "/opt/gnu", gnu["sysroot"][_NATIVE])
     asserts.equals(env, "glibc-2.39", gnu["runtime_variant"])
+    explicit = dict(_GNU_OVERRIDE, target_toolchain_roots = {_NATIVE: "@gnu_runtime//"})
+    explicit.pop("runtime_variant")
+    gnu_root = merge_override(_MUSL_BASE, explicit)
+    asserts.equals(env, "@gnu_runtime//", gnu_root["target_toolchain_roots"][_NATIVE])
+    asserts.equals(env, "/opt/gnu", gnu_root["sysroot"][_NATIVE])
     linker = merge_override(_MUSL_BASE, dict(linker = {_NATIVE: "mold"}))
     asserts.equals(env, _MUSL_BASE["runtime_variant"], linker["runtime_variant"])
     asserts.equals(env, _MUSL_BASE["catalogue_musl_sysroot"], linker["catalogue_musl_sysroot"])
@@ -324,6 +333,8 @@ def feature_overrides_test_suite(name):
         "internal": "unknown or internal toolchain override attribute",
         "target": "invalid feature override target",
         "libc_missing_runtime": "requires an explicit target_system_name",
+        "libc_default_runtime": "requires an explicit target_system_name",
+        "libc_other_runtime": "requires an explicit target_system_name",
         "libc_missing_sysroot": "requires an explicit target_system_name",
         "libc_cross_root": "requires an explicit target_system_name",
         "libc_reset": "requires an explicit target_system_name",

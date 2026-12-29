@@ -362,8 +362,9 @@ def llvm_config_impl(rctx):
 
     runtime_exports = {}
     for label, target in rctx.attr.catalogue_runtime_exports.items():
-        if ((target in standalone and target_toolchain_roots.get(target) == runtime_repositories.get(target)) or
-            (target == "darwin-aarch64" and distribution_metadata.get("darwin_runtime") and target not in target_toolchain_roots)):
+        root = _dict_value(target_toolchain_roots, target, toolchain_root)
+        if ((target in standalone and root == runtime_repositories.get(target)) or
+            (target == "darwin-aarch64" and distribution_metadata.get("darwin_runtime") and root == toolchain_root)):
             runtime_exports[target] = str(label).rsplit(":", 1)[0]
 
     toolchain_info = struct(

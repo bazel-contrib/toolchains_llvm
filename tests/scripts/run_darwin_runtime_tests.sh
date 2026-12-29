@@ -10,7 +10,7 @@ host="$(uname -sm)"
 test "${host}" = "Darwin arm64"
 cp "${root}"/tests/hermetic_llvm/{BUILD.bazel,*.cc,*.c} "${tmp}/"
 cd "${tmp}"
-printf '\n#include <sanitizer/asan_interface.h>\n' >>cpp_part.cc
+printf '\n#include <sanitizer/asan_interface.h>\n#include <sanitizer/lsan_interface.h>\n' >>cpp_part.cc
 jq --arg url "file://${catalog%.json}.tar.zst" '.target_runtimes[].url = $url' "${catalog}" >runtime.json
 cat >MODULE.bazel <<'MODULE'
 module(name = "darwin_runtime_test")
@@ -29,7 +29,7 @@ register_toolchains("@tc//:all")
 MODULE
 export LLVM_VERSION="${compiler}"
 flags=(--override_module="toolchains_llvm=${root}" --repo_env="LLVM_VERSION=${compiler}"
-  --macos_minimum_os=11.0 --copt="-DEXPECTED_LLVM_PATCHLEVEL=$(cut -d. -f3 <<<"${compiler}")" -c opt)
+  --macos_minimum_os=11.0 --features=layering_check --copt="-DEXPECTED_LLVM_PATCHLEVEL=$(cut -d. -f3 <<<"${compiler}")" -c opt)
 for feature in thin_lto asan ubsan tsan; do
   bazel test "${flags[@]}" --features="${feature}" //:stdlib_test
   if [[ ${feature} != thin_lto ]]; then

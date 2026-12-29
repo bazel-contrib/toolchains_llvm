@@ -141,8 +141,11 @@ def resolve_source(ctx, attrs, overrides):
                 glibc,
                 ", ".join(available) or "none",
             ))
-        if source == "hermetic" or musl or variants:
-            fail("No compatible hermetic compiler and runtime for {} on {} (glibc {}, musl {})".format(selection, target, glibc, musl))
+        if source == "hermetic" or (host.os == "linux" and (musl or variants)):
+            reason = "No compatible hermetic compiler and runtime for {} on {}".format(selection, target)
+            if host.os == "linux":
+                reason += " (glibc {}, musl {})".format(glibc, musl)
+            fail(reason)
         return
     attrs.update(
         llvm_version = package.package_version,

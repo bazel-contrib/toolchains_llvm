@@ -310,7 +310,7 @@ On Linux, an explicit `glibc_version` is a deployment requirement. Both
 `hermetic` and `prefer-hermetic` fail if the requested compiler and glibc
 baseline have no compatible pair. This prevents accidental use of the host
 sysroot. Omit `glibc_version` to let `prefer-hermetic` try glibc 2.28 and
-then fall back to official LLVM. A musl request always requires a pair.
+then fall back to official LLVM. A musl request on Linux always requires a pair.
 Linux deployment settings do not constrain Darwin selection.
 
 Use `extra_runtime_catalogs` to supply additional verified base catalogues.
@@ -338,10 +338,13 @@ Use explicit catalogues and sysroots for cross compilation.
 
 A libc switch must replace the target triple, runtime and C sysroot together.
 The automatic `musl_version` override above supplies all three. A manual
-switch on a catalogue-backed toolchain must set `target_system_name`,
-`runtime_catalog` (or `runtime_variant` within a release) and `sysroot`
-for that target in the same override. Resetting an inherited path alone
-does not supply a sysroot. A linker-only override keeps the existing ABI.
+switch on a catalogue-backed toolchain must set `target_system_name` and
+`sysroot` for that target in the same override as the runtime. Select the
+runtime with `runtime_catalog`, `runtime_variant` within a release, or a
+`target_toolchain_roots` entry keyed by that exact target. A default root
+with an empty key cannot declare a libc switch. Resetting an inherited
+path alone does not supply a sysroot. A linker-only override keeps the
+existing ABI.
 
 ### Darwin AArch64 runtimes
 

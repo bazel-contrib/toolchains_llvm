@@ -18,9 +18,9 @@ For example, choose 2.28 for RHEL 8 or 9, Debian 11 or 12 and Ubuntu 20.04 or 22
 - compiler-rt builtins, startup objects, profiling support and the selected sanitizer where applicable
 - C++23 `std` and `std.compat` sources, licenses and a manifest of input checksums
 
-With a toolchains_llvm checkout containing the release catalogue, set `llvm_source = "prefer-hermetic"` and `llvm_version = "latest:major==23"` on `llvm.toolchain`. Linux defaults to glibc 2.28. Set `glibc_version = "2.39"` or `musl_version = "1.2.6"` to select another ABI.
+With a toolchains_llvm checkout containing the release catalogue, set `llvm_source = "prefer-hermetic"` and `llvm_version = "{version}"` on `llvm.toolchain`. Linux defaults to glibc 2.28. Set `glibc_version = "2.39"` or `musl_version = "1.2.6"` to select another ABI.
 
-For manual selection, supply Clang separately and add this attribute to the hermetic-LLVM toolchain.
+For manual selection, remove `llvm_source = "prefer-hermetic"` and any automatic `glibc_version` or `musl_version` setting. Configure the hermetic-LLVM compiler archive separately and add this attribute to `llvm.toolchain`.
 
 ```starlark
 runtime_catalog = "@toolchains_llvm//toolchain/distributions/runtimes:{version}.json",

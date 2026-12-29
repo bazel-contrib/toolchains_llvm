@@ -69,6 +69,8 @@ class RuntimeCataloguesTest(unittest.TestCase):
         self.assertEqual(title, "LLVM 23.1.8 Linux runtimes (2026-12-28)")
         self.assertIn("actions/runs/1234", body)
         self.assertIn("runtimes:23.1.8.json", body)
+        self.assertIn('llvm_version = "23.1.8"', body)
+        self.assertIn('remove `llvm_source = "prefer-hermetic"`', body)
         self.assertIn("--features=asan --features=ubsan", body)
         for name in self.assets:
             self.assertEqual(body.count("/" + name + ")"), 1)

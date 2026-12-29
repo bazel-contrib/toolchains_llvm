@@ -241,8 +241,13 @@ def install_darwin_runtime(rctx, metadata, host):
     for path in ["lib/libLTO.dylib", directory]:
         rctx.symlink(rctx.path("darwin-runtime/" + path), path)
     headers = "lib/clang/" + compiler.split(".")[0] + "/include/sanitizer"
-    if not rctx.path(headers).exists:
-        rctx.symlink(rctx.path("darwin-runtime/include/sanitizer"), headers)
+
+    # Clang resolves directory symlinks before checking umbrella membership.
+    # Keep the interface headers inside the resource directory's module map.
+    for header in rctx.path("darwin-runtime/include/sanitizer").readdir():
+        dest = headers + "/" + header.basename
+        if header.basename.endswith(".h") and not rctx.path(dest).exists:
+            rctx.file(dest, rctx.read(header), executable = False)
     return dict(metadata, darwin_runtime = pin, runtime_requirements = policy["runtime_requirements"])
 
 def _standalone_runtime(rctx, entry):

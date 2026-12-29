@@ -111,18 +111,18 @@ _invalid_catalogs = rule(implementation = _invalid_catalogs_impl, attrs = {"chan
 def _unexpected_catalogue_read(label):
     fail("unexpected catalogue read for an excluded host: " + str(label))
 
-def _resolve_test_source(os, source, platforms, glibc = ""):
-    ctx = struct(os = None, path = str, read = _unexpected_catalogue_read if os == "darwin" else (lambda _: "[]"))
+def _resolve_test_source(os, source, platforms, glibc = "", musl = "", arch = "aarch64", version = ""):
+    ctx = struct(os = None, path = str, read = _unexpected_catalogue_read if os == "darwin" and not version else (lambda _: "[]"))
     attrs = dict(
         exec_os = os,
-        exec_arch = "aarch64",
+        exec_arch = arch,
         supported_platforms = platforms,
         llvm_source = source,
         llvm_sources = {},
-        llvm_versions = {"linux-aarch64": "22.1.8"},
-        llvm_version = "",
+        llvm_versions = {} if version else {"linux-aarch64": "22.1.8"},
+        llvm_version = version,
         glibc_version = glibc,
-        musl_version = "",
+        musl_version = musl,
         distribution = "auto",
         use_builtin_llvm_distributions = True,
         extra_runtime_catalogs = [],
@@ -138,13 +138,15 @@ def _resolve_test_source(os, source, platforms, glibc = ""):
     return attrs
 
 def _invalid_source_impl(ctx):
-    if ctx.attr.baseline:
+    if ctx.attr.musl_os:
+        _resolve_test_source(ctx.attr.musl_os, ctx.attr.source, [ctx.attr.musl_os], musl = "1.2.6", arch = "x86_64", version = "23.1.8")
+    elif ctx.attr.baseline:
         _resolve_test_source("linux", ctx.attr.source, ["linux"], ctx.attr.baseline)
     else:
         _resolve_test_source("darwin", ctx.attr.source, ["darwin-aarch64"])
     return []
 
-_invalid_source = rule(implementation = _invalid_source_impl, attrs = {"source": attr.string(), "baseline": attr.string()})
+_invalid_source = rule(implementation = _invalid_source_impl, attrs = {"source": attr.string(), "baseline": attr.string(), "musl_os": attr.string()})
 
 def _check_source_fallback(env):
     for source in ["hermetic", "prefer-hermetic"]:
@@ -152,6 +154,11 @@ def _check_source_fallback(env):
             attrs = _resolve_test_source("darwin", source, platforms)
             asserts.equals(env, {"linux-aarch64": "22.1.8"}, attrs["llvm_versions"])
             asserts.equals(env, None, attrs["runtime_catalog"])
+    for glibc, musl in [("2.39", ""), ("", "1.2.6")]:
+        darwin = _resolve_test_source("darwin", "prefer-hermetic", ["darwin"], glibc, musl, arch = "x86_64", version = "23.1.8")
+        asserts.true(env, darwin["use_builtin_llvm_distributions"])
+        asserts.equals(env, "23.1.8", darwin["llvm_version"])
+        asserts.equals(env, None, darwin["runtime_catalog"])
     attrs = _resolve_test_source("linux", "prefer-hermetic", ["linux"])
     asserts.true(env, attrs["use_builtin_llvm_distributions"])
     asserts.equals(env, {"linux-aarch64": "22.1.8"}, attrs["llvm_versions"])
@@ -499,6 +506,12 @@ def distribution_metadata_test_suite(name):
         test = name + "_" + source + "_baseline_test"
         _invalid_source(name = subject, source = source, baseline = "2.36", tags = ["manual"])
         _failure_test(name = test, target_under_test = subject, message = "with required glibc 2.36")
+        tests.append(test)
+    for os, source in [("darwin", "hermetic"), ("linux", "prefer-hermetic")]:
+        subject = name + "_" + os + "_musl_subject"
+        test = name + "_" + os + "_musl_test"
+        _invalid_source(name = subject, source = source, musl_os = os, tags = ["manual"])
+        _failure_test(name = test, target_under_test = subject, message = "No compatible hermetic compiler and runtime")
         tests.append(test)
     for case, changes, message in [
         ("label", {"name": "//other:asan.json"}, "same package"),

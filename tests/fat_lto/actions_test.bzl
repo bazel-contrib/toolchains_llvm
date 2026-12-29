@@ -25,6 +25,8 @@ def _native_actions_impl(ctx):
     asserts.true(env, len(compiles) > 0)
     asserts.equals(env, 1 if ctx.attr.sanitizer else 2, len(links))
     for link in links:
+        if ctx.attr.sanitizer:
+            asserts.true(env, "-Wl,-z,keep-text-section-prefix" in link.argv, "LLD should retain the requested layout when sanitizers disable FatLTO")
         files = [f.basename for f in link.inputs.to_list()]
         asserts.equals(env, "LLVMgold.so" in files, any([f.startswith("libLTO.so.") for f in files]))
     for action in links + compiles:
@@ -54,7 +56,7 @@ def native_action_tests(name):
             name = target,
             srcs = ["main.cc"],
             deps = [":common"],
-            features = [feature, "fat_lto_link"],
+            features = [feature, "fat_lto_link", "preserve_text_sections"],
             tags = ["manual"],
         )
         _native_actions_test(
