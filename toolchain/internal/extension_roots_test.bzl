@@ -16,7 +16,8 @@
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load("//toolchain/extensions:llvm.bzl", "testing")
-load("//toolchain/internal:sysroot.bzl", sysroot_testing = "testing")
+load("//toolchain/internal:feature_overrides.bzl", "merge_override")
+load("//toolchain/internal:sysroot.bzl", "native_runtime_sysroot", sysroot_testing = "testing")
 
 def _root(path = "", label = None, targets = []):
     return struct(path = path, label = label, targets = targets)
@@ -45,6 +46,27 @@ def _roots_test_impl(ctx):
     asserts.equals(env, ("/opt/default", None), sysroot_testing.sysroot_path(roots, "linux", "x86_64"))
     asserts.equals(env, ("/opt/arm64", None), sysroot_testing.sysroot_path(roots, "linux", "aarch64"))
     asserts.equals(env, (None, None), sysroot_testing.sysroot_path({}, "linux", "x86_64"))
+
+    # A musl base can have a GNU feature override. Only use the generated
+    # musl sysroot when the selected runtime is actually musl.
+    base = dict(
+        catalogue_glibc_roots = {"@glibc//:root": "x86_64-2.39"},
+        catalogue_musl_sysroot = "@musl//:root",
+        sysroot = {},
+    )
+    gnu = {"glibc_version": "2.39"}
+    musl = {"musl_version": "1.2.6"}
+    for sysroot, pin, expected in [
+        ({"linux-x86_64": "/opt/gnu"}, gnu, "/opt/gnu"),
+        ({"": "/opt/default"}, gnu, "/opt/default"),
+        ({"linux-aarch64": "/opt/cross"}, musl, "@musl//:root"),
+        ({"linux-x86_64": "/opt/musl"}, musl, "/opt/musl"),
+        ({}, gnu, "@glibc//:root"),
+        ({}, musl, "@musl//:root"),
+        ({}, {}, None),
+    ]:
+        merged = merge_override(base, {"sysroot": sysroot})
+        asserts.equals(env, expected, native_runtime_sysroot(struct(**merged), "x86_64", pin))
     return unittest.end(env)
 
 def _invalid_root_impl(ctx):

@@ -289,10 +289,17 @@ llvm.toolchain(
 ```
 
 `prefer-hermetic` considers only compatible hermetic compiler and runtime pairs
-when at least one matches. Otherwise it selects an official LLVM release.
+when at least one matches. On Linux, an explicit `glibc_version` or
+`musl_version` requires a compatible pair. Omit the baseline to let
+`prefer-hermetic` select official LLVM when no pair matches.
 Use `hermetic` to require a pair. Omitting the source keeps the existing
 catalogue behavior. See [automatic runtime selection](docs/distribution-catalogues.md#automatic-runtime-selection)
 for per-platform overrides, musl and Darwin.
+
+To [save the selected runtime](docs/distribution-catalogues.md#download-a-runtime-for-reuse)
+and its SHA-256 pin for reuse, run
+`bazel run @llvm_toolchain//:export_runtime -- --output=dist`. Use the
+same build features and target platform as the application.
 
 For manual configuration, use the opt-in catalogue to select checksum-pinned
 [hermetic-LLVM compiler packages](https://github.com/hermeticbuild/hermetic-llvm/releases/tag/llvm-23.1.8-1).
@@ -322,18 +329,20 @@ For prebuilt **libc++** with hermetic-LLVM 23.1.8.1 on Linux glibc, replace
 the `stdlib` setting with the following attribute on `llvm.toolchain`.
 
 ```starlark
-runtime_catalog = "@toolchains_llvm//toolchain/distributions/runtimes:23.1.8-linux-glibc-2.28.json",
+runtime_catalog = "@toolchains_llvm//toolchain/distributions/runtimes:23.1.8.json",
 ```
 
 This selects the glibc 2.28 deployment sysroot on native Linux builds.
-Use `23.1.8-linux-glibc-2.39.json` to target glibc 2.39.
+Set `runtime_variant = "glibc-2.39"` to target glibc 2.39.
 Bazel selects the base runtime or the matching `--features=asan`,
 `--features=tsan`, `--features=msan` or `--features=ubsan` archive for x86-64
 or AArch64. Combined `--features=asan --features=ubsan` uses the ASan archive.
-Use a separate catalogue and C sysroot for musl. The
+Use `runtime_variant = "musl-1.2.6"` with a matching musl triple and C sysroot. The
 [standalone runtime guide](docs/distribution-catalogues.md#standalone-linux-runtimes)
 covers these choices, custom runtime builds and cache behavior.
-Explicit `target_toolchain_roots` take precedence. macOS uses the Apple SDK.
+Explicit `target_toolchain_roots` take precedence. On Apple Silicon,
+automatic selection pairs hermetic LLVM 23.1.8.1 with the verified Darwin
+compiler-rt and libLTO package. libc++ and libSystem come from the Apple SDK.
 
 Hermetic LLVM zstd archives work with the tested Bazel 8/9 versions. Official
 LLVM archives retain the Bazel-version-dependent compression selection described
@@ -592,8 +601,9 @@ Values such as `lin`, `linux-*`, and `ubuntu-22.04-x86_64` are invalid.
 Matching uses the host OS and architecture unless overridden by `exec_os` and
 `exec_arch`; it does not restrict cross-compilation targets.
 An omitted or empty list preserves normal platform validation, including errors
-for unknown operating systems. Included platforms still require an available
-LLVM distribution.
+for unknown operating systems. Excluded hosts skip compiler and runtime
+selection, including with `hermetic` and `prefer-hermetic`. Included hosts
+still require a matching version and an available LLVM distribution.
 
 On excluded platforms, that configuration contributes no LLVM toolchain. Bazel
 may select another registered C++ toolchain, often the system compiler, which

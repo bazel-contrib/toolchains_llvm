@@ -24,11 +24,6 @@ def variants():
     yield MUSL, "base"
 
 
-def filename(libc, profile, version):
-    suffix = "" if profile == "base" else "-" + profile
-    return f"{version}-linux-{libc}{suffix}.json"
-
-
 def checked_pair(folder, published):
     pins = list(folder.glob("*.json"))
     if len(pins) != 1:
@@ -45,9 +40,8 @@ def collect(directory, version, published, tag):
     """Validate the complete matrix before writing any catalogue."""
     if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", version):
         raise ValueError("expected an LLVM release X.Y.Z")
-    catalogs = {}
+    groups = {}
     for libc, profile in variants():
-        name = filename(libc, profile, version)
         family, baseline = libc.split("-")
         entries = {}
         env = "musl" if libc == MUSL else "gnu"
@@ -74,11 +68,7 @@ def collect(directory, version, published, tag):
                     "sha256:" + entry["sha256"] != published[archive.name]):
                 raise ValueError(f"unexpected runtime identity or checksum in {pin}")
             entries[key] = entry
-        catalogs[name] = dict(schema_version=2, target_runtimes=entries)
-        if profile == "base" and libc != MUSL:
-            catalogs[name]["sanitizer_catalogs"] = {
-                feature: filename(libc, feature, version) for feature in SANITIZERS
-            }
+        groups.setdefault(libc, {})[profile] = entries
     darwin = directory / "llvm-runtime-aarch64-darwin-base"
     if darwin.exists() or any("-aarch64-apple-darwin-" in asset for asset in published):
         pin, archive, data = checked_pair(darwin, published)
@@ -94,25 +84,25 @@ def collect(directory, version, published, tag):
                 entry["url"] != f"{DOWNLOAD}/{tag}/{expected}" or archive.name != expected or
                 "sha256:" + entry["sha256"] != published[archive.name]):
             raise ValueError(f"unexpected Darwin runtime identity or checksum in {pin}")
-        catalogs[f"{runtime}-darwin.json"] = data
-    return catalogs
+        groups["darwin"] = {"base": data["target_runtimes"]}
+    return dict(schema_version=3, variants=groups)
 
 
-def release_notes(catalogs, version, published_at, run_id):
+def release_notes(catalog, version, published_at, run_id):
     """Return the release title and the downloads for the verified batch."""
     day = date.fromisoformat(published_at[:10])
     title = f"LLVM {version} Linux runtimes ({day})"
     darwin = ""
-    for catalog in catalogs.values():
-        entry = catalog["target_runtimes"].get("darwin-aarch64")
-        if entry:
-            title = f"LLVM {version} runtimes for Linux and macOS ({day})"
-            url = entry["url"]
-            darwin = (
-                f"\n### macOS arm64\n\n[LLVM {entry['version']} compiler-rt and libLTO]({url}) · "
-                f"[JSON]({url.removesuffix('.tar.zst')}.json). Tested with hermetic LLVM {version}. "
-                "Uses libc++ and libSystem from the Apple SDK. MemorySanitizer requires Linux.\n"
-            )
+    groups = catalog["variants"]
+    if "darwin" in groups:
+        entry = groups["darwin"]["base"]["darwin-aarch64"]
+        title = f"LLVM {version} runtimes for Linux and macOS ({day})"
+        url = entry["url"]
+        darwin = (
+            f"\n### macOS arm64\n\n[LLVM {entry['version']} compiler-rt and libLTO]({url}) · "
+            f"[JSON]({url.removesuffix('.tar.zst')}.json). Tested with hermetic LLVM {version}. "
+            "Uses libc++ and libSystem from the Apple SDK. MemorySanitizer requires Linux.\n"
+        )
     rows = []
     purposes = {
         "base": "Ordinary builds, ThinLTO and profile-guided optimization.",
@@ -122,7 +112,7 @@ def release_notes(catalogs, version, published_at, run_id):
         "msan": "MemorySanitizer with instrumented libc++ and libc++abi. Use `--features=msan`.",
     }
     for libc, profile in variants():
-        entries = catalogs[filename(libc, profile, version)]["target_runtimes"]
+        entries = groups[libc][profile]
         purpose = purposes[profile] if libc != MUSL else "Static or dynamic binaries with a separate musl C sysroot."
         if all(pin.get("fat_lto") for pin in entries.values()):
             purpose += " Includes FatLTO libc++ and libc++abi."
@@ -137,11 +127,8 @@ def release_notes(catalogs, version, published_at, run_id):
 
 
 def write_index(output):
-    """List base catalogues across all curated runtime releases."""
-    files = sorted(
-        path.name for path in output.glob("[0-9]*.json")
-        if all(pin["profile"] == "base" for pin in json.loads(path.read_text())["target_runtimes"].values())
-    )
+    """Keep a small index of available runtime releases for automatic selection."""
+    files = sorted(path.name for path in output.glob("*.json") if re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+[.]json", path.name))
     index = output / "index.json"
     write_json(index, files)
     return index
@@ -165,14 +152,14 @@ def main():
         parser.error("expected a published runtime release with the requested tag")
     published = {a["name"]: a["digest"] for a in release["assets"] if a["state"] == "uploaded"}
     output = ROOT / "toolchain/distributions/runtimes"
-    catalogs = collect(args.directory, args.version, published, tag)
+    data = collect(args.directory, args.version, published, tag)
     if args.notes:
-        title, notes = release_notes(catalogs, args.version, release["published_at"], args.run_id)
+        title, notes = release_notes(data, args.version, release["published_at"], args.run_id)
         args.notes.write_text(notes)
         print(title)
-    for name, data in catalogs.items():
-        write_json(output / name, data)
-    format_files(ROOT, [output / name for name in catalogs] + [write_index(output)])
+    catalog = output / f"{args.version}.json"
+    write_json(catalog, data)
+    format_files(ROOT, [catalog, write_index(output)])
 
 
 if __name__ == "__main__":

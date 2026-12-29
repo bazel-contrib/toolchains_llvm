@@ -82,6 +82,19 @@ def _inheritance_test_impl(ctx):
     asserts.equals(env, {"llvm_versions": {"": "22"}}, merge_override({"llvm_version": "23"}, {"llvm_versions": {"": "22"}}))
     return unittest.end(env)
 
+_NATIVE = "linux-x86_64"
+_MUSL_BASE = dict(
+    runtime_catalog = "release.json",
+    runtime_variant = "musl-1.2.6",
+    target_system_name = {_NATIVE: "x86_64-unknown-linux-musl"},
+    catalogue_musl_sysroot = "@musl//:root",
+)
+_GNU_OVERRIDE = dict(
+    runtime_variant = "glibc-2.39",
+    target_system_name = {_NATIVE: "x86_64-unknown-linux-gnu"},
+    sysroot = {_NATIVE: "/opt/gnu"},
+)
+
 def _invalid_impl(ctx):
     case = ctx.attr.case
     if case == "ambiguous":
@@ -98,6 +111,18 @@ def _invalid_impl(ctx):
         llvm_feature_override(features = ["a"], reset = ["feature_condition"])
     elif case == "target":
         llvm_feature_override(features = ["a"], targets = ["invalid"])
+    elif case.startswith("libc_"):
+        settings = dict(_GNU_OVERRIDE)
+        if case == "libc_missing_runtime":
+            settings.pop("runtime_variant")
+        elif case == "libc_cross_root":
+            settings["sysroot"] = {"linux-aarch64": "/opt/arm"}
+        elif case == "libc_reset_triple":
+            settings.pop("target_system_name")
+        else:
+            settings.pop("sysroot")
+        reset = {"libc_reset": ["sysroot"], "libc_reset_triple": ["target_system_name"]}.get(case, [])
+        merge_override(_MUSL_BASE, settings, reset)
     elif case == "empty_name":
         llvm_feature_override(features = [""])
     elif case == "bare_minus":
@@ -218,6 +243,12 @@ def _distribution_explicit_roots_test_impl(ctx):
 
 def _distribution_sysroot_test_impl(ctx):
     env = unittest.begin(ctx)
+    gnu = merge_override(_MUSL_BASE, _GNU_OVERRIDE)
+    asserts.equals(env, "/opt/gnu", gnu["sysroot"][_NATIVE])
+    asserts.equals(env, "glibc-2.39", gnu["runtime_variant"])
+    linker = merge_override(_MUSL_BASE, dict(linker = {_NATIVE: "mold"}))
+    asserts.equals(env, _MUSL_BASE["runtime_variant"], linker["runtime_variant"])
+    asserts.equals(env, _MUSL_BASE["catalogue_musl_sysroot"], linker["catalogue_musl_sysroot"])
     base = _external_roots_base()
     for settings, reset, expected in [
         ({"llvm_version": "22.1.8"}, [], base["sysroot"]),
@@ -292,6 +323,11 @@ def feature_overrides_test_suite(name):
         "unknown": "unknown or internal toolchain override attribute",
         "internal": "unknown or internal toolchain override attribute",
         "target": "invalid feature override target",
+        "libc_missing_runtime": "requires an explicit target_system_name",
+        "libc_missing_sysroot": "requires an explicit target_system_name",
+        "libc_cross_root": "requires an explicit target_system_name",
+        "libc_reset": "requires an explicit target_system_name",
+        "libc_reset_triple": "requires an explicit target_system_name",
     }.items():
         _invalid(name = name + "_" + case + "_subject", case = case, tags = ["manual"])
         _invalid_test(name = name + "_" + case + "_test", target_under_test = name + "_" + case + "_subject", message = message)

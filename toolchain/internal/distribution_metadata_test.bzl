@@ -19,7 +19,7 @@ load(":distribution_metadata.bzl", "catalogue_metadata", "catalogue_target_roots
 load(":distributions_repo.bzl", "archive_version", "load_distribution_files")
 load(":llvm_distributions.bzl", "testing")
 load(":runtime_distributions.bzl", "runtime_entries", "runtime_package", "sanitizer_catalogs", "verify_manifest")
-load(":runtime_selection.bzl", "compatible_runtimes")
+load(":runtime_selection.bzl", "compatible_runtimes", "resolve_source")
 
 _ARCHIVE = "llvm-toolchain-minimal-23.1.2-linux-amd64-musl.tar.zst"
 _META = {
@@ -77,14 +77,89 @@ def _test_catalogs(name = "asan.json", feature = "asan", profile = "asan", targe
     }
     return sanitizer_catalogs(struct(path = str, read = data.get), base)
 
+def _release_catalog(variant = "glibc-2.28", profile = "", baseline = "2.28", sanitizer = "asan"):
+    target = "linux-x86_64"
+    linux = dict(_PIN, glibc_version = "2.28")
+    darwin = dict(_PIN, version = "23.1.2", triple = "aarch64-apple-darwin")
+    darwin.pop("libcxx_abi")
+    data = json.encode(dict(schema_version = 3, variants = {
+        "darwin": {"base": {"darwin-aarch64": darwin}},
+        "glibc-2.28": {
+            "base": {target: linux},
+            "asan": {target: dict(linux, profile = sanitizer, glibc_version = baseline, asan_ubsan = True)},
+            "ubsan": {target: dict(linux, profile = "ubsan")},
+        },
+        "glibc-2.39": {"base": {target: dict(linux, glibc_version = "2.39")}},
+        "musl-1.2.6": {"base": {target: dict(_PIN, triple = "x86_64-unknown-linux-musl", musl_version = "1.2.6")}},
+    }))
+    return struct(
+        attr = struct(runtime_catalog = "release.json", runtime_variant = variant, catalogue_profile = profile),
+        path = str,
+        read = {"release.json": data}.get,
+    )
+
 def _invalid_catalogs_impl(ctx):
-    _test_catalogs(**json.decode(ctx.attr.changes))
+    changes = json.decode(ctx.attr.changes)
+    if changes.pop("release", False):
+        runtime_entries(_release_catalog(**changes))
+    else:
+        _test_catalogs(**changes)
     return []
 
 _invalid_catalogs = rule(implementation = _invalid_catalogs_impl, attrs = {"changes": attr.string()})
 
+def _unexpected_catalogue_read(label):
+    fail("unexpected catalogue read for an excluded host: " + str(label))
+
+def _resolve_test_source(os, source, platforms, glibc = ""):
+    ctx = struct(os = None, path = str, read = _unexpected_catalogue_read if os == "darwin" else (lambda _: "[]"))
+    attrs = dict(
+        exec_os = os,
+        exec_arch = "aarch64",
+        supported_platforms = platforms,
+        llvm_source = source,
+        llvm_sources = {},
+        llvm_versions = {"linux-aarch64": "22.1.8"},
+        llvm_version = "",
+        glibc_version = glibc,
+        musl_version = "",
+        distribution = "auto",
+        use_builtin_llvm_distributions = True,
+        extra_runtime_catalogs = [],
+        extra_llvm_distribution_files = [],
+        extra_llvm_distributions = {},
+        urls = {},
+        toolchain_roots = {},
+        target_toolchain_roots = {},
+        runtime_catalog = None,
+        runtime_variant = "",
+    )
+    resolve_source(ctx, attrs, [])
+    return attrs
+
+def _invalid_source_impl(ctx):
+    if ctx.attr.baseline:
+        _resolve_test_source("linux", ctx.attr.source, ["linux"], ctx.attr.baseline)
+    else:
+        _resolve_test_source("darwin", ctx.attr.source, ["darwin-aarch64"])
+    return []
+
+_invalid_source = rule(implementation = _invalid_source_impl, attrs = {"source": attr.string(), "baseline": attr.string()})
+
+def _check_source_fallback(env):
+    for source in ["hermetic", "prefer-hermetic"]:
+        for platforms in [["linux"], ["darwin-x86_64"]]:
+            attrs = _resolve_test_source("darwin", source, platforms)
+            asserts.equals(env, {"linux-aarch64": "22.1.8"}, attrs["llvm_versions"])
+            asserts.equals(env, None, attrs["runtime_catalog"])
+    attrs = _resolve_test_source("linux", "prefer-hermetic", ["linux"])
+    asserts.true(env, attrs["use_builtin_llvm_distributions"])
+    asserts.equals(env, {"linux-aarch64": "22.1.8"}, attrs["llvm_versions"])
+    asserts.equals(env, None, attrs["runtime_catalog"])
+
 def _runtime_test_impl(ctx):
     env = unittest.begin(ctx)
+    _check_source_fallback(env)
     darwin = dict(_PIN, version = "23.1.2", triple = "aarch64-apple-darwin")
     darwin.pop("libcxx_abi")
     data = {
@@ -103,6 +178,19 @@ def _runtime_test_impl(ctx):
     ]:
         pins = compatible_runtimes(repo, data.keys(), target, glibc, musl)
         asserts.equals(env, {"23.1.2": selected, "23.1.3": selected} if selected else {}, pins)
+        release = compatible_runtimes(_release_catalog(), ["release.json"], target, glibc, musl)
+        if selected or (target == "linux-x86_64" and glibc == "2.39"):
+            asserts.equals(env, {"23.1.2": "release.json", "23.1.3": "release.json"}, release)
+        else:
+            asserts.equals(env, {}, release)
+    for variant, field, version in [("", "glibc_version", "2.28"), ("glibc-2.39", "glibc_version", "2.39"), ("musl-1.2.6", "musl_version", "1.2.6")]:
+        asserts.equals(env, version, runtime_entries(_release_catalog(variant))["linux-x86_64"][field])
+    profiles = sanitizer_catalogs(_release_catalog(), "release.json")
+    asserts.equals(env, [["asan"], ["ubsan", "-asan"]], [p.features for p in profiles])
+    for p in profiles:
+        asserts.equals(env, "release.json", p.catalog)
+        asserts.equals(env, p.features[0], runtime_entries(_release_catalog(profile = p.profile))["linux-x86_64"]["profile"])
+    asserts.equals(env, [], sanitizer_catalogs(_release_catalog(), "release.json", "musl-1.2.6"))
     data["local"] = data["glibc"]
     pins = compatible_runtimes(repo, ["glibc"], "linux-x86_64", "2.28", "", ["local"])
     asserts.equals(env, {"23.1.2": "local", "23.1.3": "local"}, pins)
@@ -401,12 +489,26 @@ def distribution_metadata_test_suite(name):
         _invalid_runtime(name = subject, case = case, tags = ["manual"])
         _failure_test(name = test, target_under_test = subject, message = message)
         tests.append(test)
+    for source in ["hermetic", "prefer-hermetic"]:
+        subject = name + "_" + source + "_included_subject"
+        test = name + "_" + source + "_included_test"
+        _invalid_source(name = subject, source = source, tags = ["manual"])
+        _failure_test(name = test, target_under_test = subject, message = "Missing LLVM version for darwin-aarch64")
+        tests.append(test)
+        subject = name + "_" + source + "_baseline_subject"
+        test = name + "_" + source + "_baseline_test"
+        _invalid_source(name = subject, source = source, baseline = "2.36", tags = ["manual"])
+        _failure_test(name = test, target_under_test = subject, message = "with required glibc 2.36")
+        tests.append(test)
     for case, changes, message in [
         ("label", {"name": "//other:asan.json"}, "same package"),
         ("feature", {"profile": "msan"}, "profile or target mismatch"),
         ("target", {"target": "linux-aarch64"}, "profile or target mismatch"),
         ("baseline", {"glibc": "2.39"}, "profile or target mismatch"),
         ("nested", {"nested": True}, "nested sanitizer_catalogs"),
+        ("release_abi", {"release": True, "baseline": "2.39"}, "runtime ABI mismatch"),
+        ("release_profile", {"release": True, "sanitizer": "tsan"}, "runtime profile or target mismatch"),
+        ("release_missing", {"release": True, "variant": "glibc-2.36"}, "has no base profile"),
     ]:
         subject = name + "_catalog_" + case + "_subject"
         test = name + "_catalog_" + case + "_test"

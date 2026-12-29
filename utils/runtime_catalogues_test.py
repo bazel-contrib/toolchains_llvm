@@ -45,22 +45,20 @@ class RuntimeCataloguesTest(unittest.TestCase):
                 for file in (pin, archive):
                     self.assets[file.name] = "sha256:" + sha256(file)
 
-    def test_index_retains_older_releases_and_excludes_sanitizers(self):
-        for name, profile in [("23.1.5-darwin", "base"), ("23.1.8-linux-glibc-2.28", "base"),
-                              ("23.1.8-linux-glibc-2.28-asan", "asan")]:
-            write_json(self.root / (name + ".json"), {"target_runtimes": {"platform": {"profile": profile}}})
-        self.assertEqual(json.loads(write_index(self.root).read_text()),
-                         ["23.1.5-darwin.json", "23.1.8-linux-glibc-2.28.json"])
+    def test_index_retains_older_releases_and_excludes_standalone_files(self):
+        for name in ["22.1.8", "23.1.8", "23.1.8-linux-glibc-2.28-asan", "index"]:
+            write_json(self.root / (name + ".json"), {})
+        self.assertEqual(json.loads(write_index(self.root).read_text()), ["22.1.8.json", "23.1.8.json"])
 
-    def test_separate_abis_and_sanitizers(self):
-        catalogs = collect(self.root, self.version, self.assets, TAG)
-        self.assertEqual(len(catalogs), 11)
-        self.assertNotIn("sanitizer_catalogs", catalogs["23.1.8-linux-musl-1.2.6.json"])
-        for name in ("linux-glibc-2.28", "linux-glibc-2.39"):
-            base = catalogs[f"23.1.8-{name}.json"]
-            self.assertEqual(set(base["sanitizer_catalogs"]), set(SANITIZERS))
-            for feature, filename in base["sanitizer_catalogs"].items():
-                pins = catalogs[filename]["target_runtimes"]
+    def test_release_groups_abis_and_profiles(self):
+        catalog = collect(self.root, self.version, self.assets, TAG)
+        self.assertEqual(catalog["schema_version"], 3)
+        groups = catalog["variants"]
+        self.assertEqual(set(groups), {"glibc-2.28", "glibc-2.39", "musl-1.2.6"})
+        self.assertEqual(set(groups["musl-1.2.6"]), {"base"})
+        for name in ("glibc-2.28", "glibc-2.39"):
+            self.assertEqual(set(groups[name]), {"base", *SANITIZERS})
+            for feature, pins in groups[name].items():
                 self.assertEqual({p["glibc_version"] for p in pins.values()}, {name.split("-")[-1]})
                 self.assertEqual(set(pins), {"linux-x86_64", "linux-aarch64"})
                 self.assertEqual({p["profile"] for p in pins.values()}, {feature})
@@ -70,7 +68,7 @@ class RuntimeCataloguesTest(unittest.TestCase):
         title, body = release_notes(catalogs, self.version, "2026-12-28T10:20:11Z", 1234)
         self.assertEqual(title, "LLVM 23.1.8 Linux runtimes (2026-12-28)")
         self.assertIn("actions/runs/1234", body)
-        self.assertIn("runtimes:23.1.8-linux-glibc-2.28.json", body)
+        self.assertIn("runtimes:23.1.8.json", body)
         self.assertIn("--features=asan --features=ubsan", body)
         for name in self.assets:
             self.assertEqual(body.count("/" + name + ")"), 1)
@@ -88,7 +86,7 @@ class RuntimeCataloguesTest(unittest.TestCase):
         for file in (pin, archive):
             self.assets[file.name] = "sha256:" + sha256(file)
         catalogs = collect(self.root, self.version, self.assets, TAG)
-        self.assertEqual(catalogs["23.1.5-darwin.json"]["target_runtimes"]["darwin-aarch64"], entry)
+        self.assertEqual(catalogs["variants"]["darwin"]["base"]["darwin-aarch64"], entry)
         title, body = release_notes(catalogs, self.version, "2026-12-29T10:20:11Z", 1234)
         self.assertIn("Linux and macOS", title)
         self.assertIn("FatLTO", body)

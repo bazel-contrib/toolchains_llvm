@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 
 py_test(
     name = "extra_distributions_test",
@@ -13,6 +13,22 @@ py_test(
         "update_distributions_test.py",
     ],
     main = "update_distributions_test.py",
+)
+
+py_binary(
+    name = "export_runtime",
+    srcs = [
+        "build_runtime.py",
+        "update_distributions.py",
+    ],
+    data = [
+        "//toolchain:glibc_packages.json",
+        "//toolchain/distributions:github.jsonc",
+        "//toolchain/distributions:hermetic_llvm.jsonc",
+    ],
+    imports = ["."],
+    main = "build_runtime.py",
+    visibility = ["//visibility:public"],
 )
 
 py_test(

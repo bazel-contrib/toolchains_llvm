@@ -230,7 +230,10 @@ def build_source(src, compiler, work, triple, profile, jobs, dest, files, sysroo
         opts.update(LLVM_DEFAULT_TARGET_TRIPLE=triple, LLVM_HOST_TRIPLE=triple,
                     CMAKE_TRY_COMPILE_TARGET_TYPE="STATIC_LIBRARY", LIBCXX_HAS_MUSL_LIBC="ON",
                     LIBCXX_USE_COMPILER_RT="ON", LIBCXXABI_USE_COMPILER_RT="ON", LIBUNWIND_USE_COMPILER_RT="ON")
-    env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"], SOURCE_DATE_EPOCH="0")
+    # Bazel's Python launcher can exclude the script directory from sys.path.
+    # LLVM's generate_iwyu_mapping.py imports its sibling libcxx package.
+    env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"],
+               PYTHONPATH=str(src / "libcxx/utils"), SOURCE_DATE_EPOCH="0")
 
     def build(name):
         build_dir = work / name
@@ -491,4 +494,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if "BUILD_WORKSPACE_DIRECTORY" in os.environ:
+        os.chdir(os.environ["BUILD_WORKSPACE_DIRECTORY"])
     main()

@@ -87,7 +87,7 @@ def _llvm_impl_(module_ctx):
                     variant = _feature_override(tag)
                     variants.append(variant)
                     if tag.musl_version:
-                        if tag.sysroot or tag.runtime_catalog or tag.target_system_name or tag.llvm_version or tag.llvm_versions:
+                        if tag.sysroot or tag.runtime_catalog or tag.runtime_variant or tag.target_system_name or tag.llvm_version or tag.llvm_versions:
                             fail("musl_version inherits the compiler and selects its own runtime, sysroot and triple")
                         musl.append((variant, tag.musl_version))
             resolve_source(module_ctx, attrs, musl)
@@ -95,11 +95,12 @@ def _llvm_impl_(module_ctx):
 
             # Resolve labels during registration. Each runtime archive stays
             # lazy until its target and sanitizer are selected by Bazel.
-            for profile in sanitizer_catalogs(module_ctx, attrs["runtime_catalog"]):
+            for profile in sanitizer_catalogs(module_ctx, attrs["runtime_catalog"], attrs["runtime_variant"]):
                 attrs["feature_overrides"].append(llvm_feature_override(
                     features = profile.features,
                     targets = profile.targets,
                     runtime_catalog = profile.catalog,
+                    catalogue_profile = profile.profile,
                 ))
 
             llvm_toolchain(
@@ -143,10 +144,11 @@ _attrs.update(_llvm_config_attrs)
 _attrs.update(_llvm_repo_attrs)
 
 _attrs.pop("darwin_runtime_catalog")
+_attrs.pop("catalogue_profile")
 _attrs.update({
     "llvm_source": attr.string(default = "llvm", values = ["llvm", "prefer-hermetic", "hermetic"], doc = "Select an LLVM distribution family before resolving compiler versions."),
     "llvm_sources": attr.string_dict(doc = "Execution-platform overrides for llvm_source, with an optional empty-key fallback."),
-    "glibc_version": attr.string(doc = "Linux glibc deployment baseline for automatic runtime selection. Defaults to 2.28."),
+    "glibc_version": attr.string(doc = "Required Linux glibc deployment baseline. Omit to prefer 2.28 and allow official LLVM fallback with prefer-hermetic."),
     "musl_version": attr.string(doc = "Select the matching Linux musl runtime, triple and C sysroot."),
     "extra_runtime_catalogs": attr.label_list(doc = "Additional verified base runtime catalogues for automatic selection."),
 })
@@ -160,6 +162,7 @@ _attrs.pop("feature_condition", None)
 _attrs.pop("feature_variants", None)
 _attrs.pop("feature_base_llvm", None)
 _attrs.pop("catalogue_runtime_roots", None)
+_attrs.pop("catalogue_runtime_exports", None)
 _attrs.pop("catalogue_glibc_roots", None)
 _attrs.pop("catalogue_musl_sysroot", None)
 
@@ -182,9 +185,10 @@ def _feature_override(tag):
             settings[key] = value
     return llvm_feature_override(features = tag.features, targets = tag.targets, reset = tag.reset, **settings)
 
-_override_attrs = {key: value for key, value in _llvm_config_attrs.items() if not key.startswith("_") and key not in ["feature_condition", "feature_variants", "feature_base_llvm", "catalogue_runtime_roots", "catalogue_glibc_roots", "catalogue_musl_sysroot"]}
+_override_attrs = {key: value for key, value in _llvm_config_attrs.items() if not key.startswith("_") and key not in ["feature_condition", "feature_variants", "feature_base_llvm", "catalogue_runtime_roots", "catalogue_runtime_exports", "catalogue_glibc_roots", "catalogue_musl_sysroot"]}
 _override_attrs.update(_llvm_repo_attrs)
 _override_attrs.pop("darwin_runtime_catalog")
+_override_attrs.pop("catalogue_profile")
 _override_attrs["musl_version"] = _attrs["musl_version"]
 _override_attrs.update({
     "name": _attrs["name"],

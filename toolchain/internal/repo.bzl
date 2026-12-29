@@ -175,13 +175,18 @@ _compiler_configuration_attrs = {
     "cache_libcxx_modules": attr.bool(
         doc = "Allow disk and remote caching of the standalone runtime's std and std.compat module actions. Consumer actions remain cacheable either way.",
     ),
+    "runtime_variant": attr.string(doc = "Linux ABI in a release runtime_catalog, for example glibc-2.28 (default), glibc-2.39 or musl-1.2.6."),
+    "catalogue_profile": attr.string(doc = "Internal runtime profile selected by sanitizer features."),
     "runtime_catalog": attr.label(
         allow_single_file = [".json", ".jsonc"],
-        doc = "Optional standalone target_runtimes catalogue. On an llvm.toolchain tag, its sanitizer_catalogs map also registers feature-selected runtime variants. Explicit target toolchain roots take precedence.",
+        doc = "Optional release or standalone runtime catalogue. On an llvm.toolchain tag, sanitizer profiles register feature-selected runtime variants. Explicit target toolchain roots take precedence.",
     ),
     "catalogue_musl_sysroot": attr.label(doc = "Internal native musl C sysroot for an automatic runtime."),
     "catalogue_glibc_roots": attr.label_keyed_string_dict(
         doc = "Internal: lazy GNU/Linux sysroots for versioned runtime catalogues.",
+    ),
+    "catalogue_runtime_exports": attr.label_keyed_string_dict(
+        doc = "Internal: lazily downloaded archives for export_runtime.",
     ),
     "catalogue_runtime_roots": attr.label_keyed_string_dict(
         doc = "Internal: target runtime repositories declared by llvm_toolchain.",

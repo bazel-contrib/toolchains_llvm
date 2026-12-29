@@ -42,6 +42,18 @@ def default_sysroot_path(rctx, os):
     else:
         return ""
 
+def native_runtime_sysroot(attrs, arch, pin):
+    """Resolve a native Linux runtime's C sysroot after applying feature overrides."""
+    explicit = attrs.sysroot.get("linux-" + arch, attrs.sysroot.get(""))
+    if explicit:
+        return explicit
+    if pin.get("glibc_version"):
+        roots = {key: str(label) for label, key in attrs.catalogue_glibc_roots.items()}
+        return roots[arch + "-" + pin["glibc_version"]]
+    if pin.get("musl_version") and attrs.catalogue_musl_sysroot:
+        return str(attrs.catalogue_musl_sysroot)
+    return None
+
 # Return the sysroot path and the label to the files, if sysroot is not a system path.
 def _sysroot_path(sysroot_dict, os, arch):
     sysroot = sysroot_dict.get(_os_arch_pair(os, arch), sysroot_dict.get(""))

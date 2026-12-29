@@ -31,7 +31,7 @@ load(
     _llvm_repo_attrs = "llvm_repo_attrs",
     _llvm_repo_impl = "llvm_repo_impl",
 )
-load("//toolchain/internal:runtime_distributions.bzl", "target_runtime_repository")
+load("//toolchain/internal:runtime_distributions.bzl", "runtime_archive_repository", "target_runtime_repository")
 
 llvm = repository_rule(
     attrs = _llvm_repo_attrs,
@@ -108,6 +108,8 @@ def llvm_toolchain(name, feature_overrides = [], **kwargs):
             if can_share_llvm_archive(kwargs, override["settings"], override["reset"]):
                 variant["feature_base_llvm"] = "@{}//:BUILD.bazel".format(name + "_llvm")
                 if (variant.get("runtime_catalog") == kwargs.get("runtime_catalog") and
+                    variant.get("runtime_variant", "") == kwargs.get("runtime_variant", "") and
+                    variant.get("catalogue_profile", "") == kwargs.get("catalogue_profile", "") and
                     variant.get("cache_libcxx_modules", False) == kwargs.get("cache_libcxx_modules", False)):
                     variant["catalogue_runtime_roots"] = _runtime_roots(name)
             variant["feature_condition"] = "@{}//:variant_{}".format(conditions_name, index)
@@ -198,12 +200,32 @@ def _llvm_toolchain(name, **kwargs):
                 name = _runtime_name(name, target),
                 compiler = kwargs.get("feature_base_llvm") or "@{}//:BUILD.bazel".format(name + "_llvm"),
                 runtime_catalog = kwargs.get("runtime_catalog"),
+                runtime_variant = kwargs.get("runtime_variant", ""),
+                catalogue_profile = kwargs.get("catalogue_profile", ""),
                 cache_libcxx_modules = kwargs.get("cache_libcxx_modules", False),
                 target = target,
                 netrc = kwargs.get("netrc", ""),
                 auth_patterns = kwargs.get("auth_patterns", {}),
             )
         kwargs["catalogue_runtime_roots"] = runtime_roots
+
+    exports = {}
+    for target in ["linux-x86_64", "linux-aarch64", "darwin-aarch64"]:
+        catalog = kwargs.get("darwin_runtime_catalog" if target == "darwin-aarch64" else "runtime_catalog")
+        if not catalog:
+            continue
+        repo = _runtime_name(name, target) + "_export"
+        runtime_archive_repository(
+            name = repo,
+            target = target,
+            runtime_catalog = catalog,
+            runtime_variant = kwargs.get("runtime_variant", ""),
+            catalogue_profile = kwargs.get("catalogue_profile", ""),
+            netrc = kwargs.get("netrc", ""),
+            auth_patterns = kwargs.get("auth_patterns", {}),
+        )
+        exports["@{}//:export_runtime".format(repo)] = target
+    kwargs["catalogue_runtime_exports"] = exports
 
     toolchain_args = {
         k: v

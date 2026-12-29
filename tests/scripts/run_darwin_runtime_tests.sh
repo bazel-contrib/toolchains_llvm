@@ -47,4 +47,7 @@ LLVM_PROFILE_FILE="${tmp}/profiles/test.profraw" bazel-bin/stdlib_test
 profdata="$(bazel cquery "${flags[@]}" @tc//:llvm-profdata --output=starlark --starlark:expr='target.files_to_run.executable.path')"
 "${profdata}" merge -o test.profdata profiles/*.profraw
 bazel test "${flags[@]}" --fdo_optimize="${tmp}/test.profdata" //:stdlib_test
+bazel run "${flags[@]}" @tc//:export_runtime -- --output=dist
+cmp "${catalog%.json}.tar.zst" dist/*.tar.zst
+jq -se 'length == 2 and .[0] == .[1]' runtime.json dist/*.json
 bazel shutdown

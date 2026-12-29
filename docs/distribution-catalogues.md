@@ -287,11 +287,11 @@ llvm.toolchain(
 )
 ```
 
-| `llvm_source`     | Selection                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------- |
-| `llvm` (default)  | Keep the usual official LLVM catalogue and any explicitly configured archives.        |
-| `hermetic`        | Require a hermetic compiler and compatible prebuilt runtime.                          |
-| `prefer-hermetic` | Use the hermetic family exclusively when a pair matches. Otherwise use official LLVM. |
+| `llvm_source`     | Selection                                                                      |
+| ----------------- | ------------------------------------------------------------------------------ |
+| `llvm` (default)  | Keep the usual official LLVM catalogue and any explicitly configured archives. |
+| `hermetic`        | Require a hermetic compiler and compatible prebuilt runtime.                   |
+| `prefer-hermetic` | Prefer a matching pair. Allow official LLVM when no Linux ABI is required.     |
 
 The optional `llvm_sources` dictionary overrides the scalar per execution
 platform. For example, `llvm_sources = {"linux-aarch64": "hermetic", "linux-x86_64": "hermetic"}`
@@ -305,6 +305,13 @@ For example, if 23.1.8 is the only eligible LLVM 23 compiler, both
 `first:major==23` and `latest:major==23` select 23.1.8 even if an older
 official release exists. A fourth component pins the package revision.
 A failed download or integrity check never triggers a fallback.
+
+On Linux, an explicit `glibc_version` is a deployment requirement. Both
+`hermetic` and `prefer-hermetic` fail if the requested compiler and glibc
+baseline have no compatible pair. This prevents accidental use of the host
+sysroot. Omit `glibc_version` to let `prefer-hermetic` try glibc 2.28 and
+then fall back to official LLVM. A musl request always requires a pair.
+Linux deployment settings do not constrain Darwin selection.
 
 Use `extra_runtime_catalogs` to supply additional verified base catalogues.
 A matching local pin takes precedence over a bundled pin for the same
@@ -329,6 +336,13 @@ runtime. The compiler must work with both ABIs. Use the base musl profile
 without sanitizer features. Add static link flags separately if needed.
 Use explicit catalogues and sysroots for cross compilation.
 
+A libc switch must replace the target triple, runtime and C sysroot together.
+The automatic `musl_version` override above supplies all three. A manual
+switch on a catalogue-backed toolchain must set `target_system_name`,
+`runtime_catalog` (or `runtime_variant` within a release) and `sysroot`
+for that target in the same override. Resetting an inherited path alone
+does not supply a sysroot. A linker-only override keeps the existing ABI.
+
 ### Darwin AArch64 runtimes
 
 Darwin uses the Apple SDK's libc++ and libSystem. Its combined archive adds
@@ -339,7 +353,7 @@ in a Linux VM or on a Linux runner.
 To build and verify a local archive on Apple Silicon, run
 
 ```sh
-utils/update_distributions.sh runtime --version 23.1.5 \
+bazel run @llvm_toolchain//:export_runtime -- --version 23.1.5 \
   --triple aarch64-apple-darwin --compatible-compiler 23.1.8 \
   --output dist/llvm-runtime/darwin-arm64
 tests/scripts/run_darwin_runtime_tests.sh dist/llvm-runtime/darwin-arm64/*.json 23.1.8.1
@@ -350,9 +364,9 @@ generated catalogue uses a local file URL by default. When moving it,
 update the URL to the archive's absolute `file://` location. Add the JSON
 to a Bazel package and set `extra_runtime_catalogs = ["//:darwin.json"]`
 on the toolchain tag. For the Apple linker set
-`linker = {"darwin-aarch64": "auto"}`. Until a verified Darwin catalogue
-is bundled, `prefer-hermetic` without a local pin selects official LLVM
-on macOS.
+`linker = {"darwin-aarch64": "auto"}`. The curated `23.1.8.json` includes
+the Apple Silicon runtime from LLVM 23.1.5, verified with hermetic LLVM
+23.1.8.1. No extra catalogue is required for that combination.
 
 ## Standalone Linux runtimes
 
@@ -369,13 +383,15 @@ for example `{"linux-x86_64": "x86_64-unknown-linux-musl"}`.
 
 ### Use a published runtime
 
-The [runtime release](https://github.com/bazel-contrib/toolchains_llvm/releases/tag/llvm-runtimes-23.1.8-20261228)
-contains independent archives for Linux x86-64 and AArch64. With Bzlmod and
+The [runtime release](https://github.com/bazel-contrib/toolchains_llvm/releases/tag/llvm-runtimes-23.1.8-20261229)
+contains independent Linux archives for x86-64 and AArch64, plus the
+Darwin arm64 archive. All six Linux base packages include FatLTO libc++
+and libc++abi. The sanitizer packages use native code. With Bzlmod and
 hermetic-LLVM 23.1.8.1, a single label on the toolchain selects the glibc
 base runtime, its native C sysroot and its sanitizer variants. Choose the
 oldest deployment system you intend to support. The example targets glibc
 2.28, including when run on a machine with newer glibc. For a glibc 2.39
-baseline use `23.1.8-linux-glibc-2.39.json`.
+baseline set `runtime_variant = "glibc-2.39"`.
 
 ```starlark
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
@@ -386,21 +402,21 @@ llvm.toolchain(
     extra_llvm_distribution_files = [
         "@toolchains_llvm//toolchain/distributions:hermetic_llvm.jsonc",
     ],
-    runtime_catalog = "@toolchains_llvm//toolchain/distributions/runtimes:23.1.8-linux-glibc-2.28.json",
+    runtime_catalog = "@toolchains_llvm//toolchain/distributions/runtimes:23.1.8.json",
 )
 use_repo(llvm, "llvm_toolchain")
 register_toolchains("@llvm_toolchain//:all")
 ```
 
-| Linux configuration                | Runtime selection                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------ |
-| Default glibc                      | Base built from source                                                         |
-| `--features=asan`                  | ASan with libFuzzer                                                            |
-| `--features=tsan`                  | TSan                                                                           |
-| `--features=msan`                  | MSan with instrumented libc++ and libc++abi                                    |
-| `--features=ubsan`                 | Standalone UBSan                                                               |
-| `--features=asan --features=ubsan` | ASan with UBSan handlers                                                       |
-| musl base                          | Use `23.1.8-linux-musl-1.2.6.json` with a matching target triple and C sysroot |
+| Linux configuration                | Runtime selection                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------- |
+| Default glibc                      | Base built from source                                                    |
+| `--features=asan`                  | ASan with libFuzzer                                                       |
+| `--features=tsan`                  | TSan                                                                      |
+| `--features=msan`                  | MSan with instrumented libc++ and libc++abi                               |
+| `--features=ubsan`                 | Standalone UBSan                                                          |
+| `--features=asan --features=ubsan` | ASan with UBSan handlers                                                  |
+| musl base                          | Set `runtime_variant = "musl-1.2.6"` with a matching triple and C sysroot |
 
 Choose the baseline for the **oldest deployment system**. For example,
 both profiles can run on Ubuntu 24.04, but a glibc 2.39 binary may require
@@ -417,16 +433,22 @@ symbols that Ubuntu 22.04 lacks.
 These are libc compatibility examples. CPU instructions, kernel interfaces
 and other linked libraries can impose additional requirements.
 
-The extension reads the base file's optional `sanitizer_catalogs` map.
-Each key names one sanitizer feature. Its value is a catalogue filename
-in the same Bazel package. These act like `llvm.feature_override` tags for
-the listed Linux targets. Pass each feature as a separate Bazel option.
+The curated release uses one file, `23.1.8.json`. Its schema version 3
+`variants` map groups pins by ABI, then profile, then target. For example,
+`variants["glibc-2.28"]["asan"]["linux-x86_64"]` holds the URL, SHA-256 and
+compatibility metadata for that package. Each pin records its actual LLVM
+runtime version. The release index lists only catalogue filenames.
+
+Existing standalone catalogues (schemas 1 and 2) remain supported. Their
+optional `sanitizer_catalogs` map refers to sibling files in the same Bazel
+package. Both layouts register profiles like `llvm.feature_override` tags
+for the listed Linux targets. Pass each feature as a separate Bazel option.
 The UBSan entry matches `["ubsan", "-asan"]` so a combined ASan+UBSan build
 downloads just the ASan package for the target. Other sanitizer combinations
 are unsupported.
 Keep other override conditions disjoint, for example
 `features = ["thin_lto", "-asan", "-tsan", "-msan", "-ubsan"]`. To manage the selection
-yourself, use a single-profile catalogue without that map. The extension
+yourself, use a single-profile catalogue. The extension
 does not recursively register profiles from feature overrides.
 
 Bazel fetches only archives required by the selected configurations.
@@ -437,20 +459,49 @@ options and creates distinct application cache entries. The same disk cache
 can serve all profiles. Keep the repository cache separate if CI should
 download the compiler and runtime on each fresh runner.
 
+### Download a runtime for reuse
+
+In a consumer workspace, run the following command with the same Bazel
+configuration and features you use for the build. Substitute the repository
+name from your `llvm.toolchain` declaration if it differs.
+
+```bash
+bazel run @llvm_toolchain//:export_runtime -- --output=dist
+bazel run --features=asan @llvm_toolchain//:export_runtime -- --output=dist
+```
+
+The target exports one selected archive and its standalone JSON pin. The
+archive retains its original SHA-256 and the JSON retains the source URL.
+Relative output paths start at the workspace root. Export requires Python 3
+and refuses to overwrite different files. Bazel can reuse the download from
+its repository cache. Normal builds do not run the exporter or compile a
+missing runtime. The target is available for catalogued standalone runtimes.
+For other platforms or profiles, use the
+[release table](https://github.com/bazel-contrib/toolchains_llvm/releases/tag/llvm-runtimes-23.1.8-20261229)
+to download an archive and its JSON pin directly.
+
+To mirror the archive, change the URL in a copy of the companion JSON to
+the new HTTPS or absolute `file://` location. Keep the pinned SHA-256.
+Use `extra_runtime_catalogs` for an additional base package or
+`runtime_catalog` for a manually selected profile.
+
 ### Produce the archive once
 
 The ordinary distribution refresh only updates compiler and linker pins.
-Run the `runtime` subcommand separately on a producer. It emits a
-`.tar.zst` and a companion JSON catalogue. Consumers only need the catalogue
-and read access to the archive.
+In a **toolchains_llvm checkout**, the release workflow and local producers
+use the same Bazel command. Here the development repository selects the
+producer directly, so it can create the first package for a new ABI without
+an existing runtime catalogue. It emits a `.tar.zst` and a companion JSON
+catalogue. The standalone `utils/update_distributions.sh runtime` command
+accepts the same producer arguments.
 
 ```bash
 # Repack the official Linux binary release.
-utils/update_distributions.sh runtime --version 23.1.8 --revision 1 \
+bazel run @llvm_toolchain//:export_runtime -- --version 23.1.8 --revision 1 \
   --distdir /tmp/llvm-inputs --output dist/llvm-runtime
 
 # Or build on a native Linux host with the pinned hermetic-LLVM compiler.
-utils/update_distributions.sh runtime --version 23.1.8 --glibc-version 2.28 \
+bazel run @llvm_toolchain//:export_runtime -- --version 23.1.8 --glibc-version 2.28 \
   --from-source --compiler-package 23.1.8.1 --jobs 4 \
   --distdir /tmp/llvm-inputs --output dist/llvm-runtime
 ```
@@ -521,8 +572,9 @@ use_repo(llvm, "llvm_toolchain")
 register_toolchains("@llvm_toolchain//:all")
 ```
 
-Versioned libc pins use `schema_version` 2 in both the catalogue and
-archive manifest. Older toolchains reject these pins instead of silently
+Individual versioned libc pins use `schema_version` 2 in both the standalone
+catalogue and archive manifest. The schema 3 release catalogue groups these
+pins without changing the archive manifests. Older toolchains reject these pins instead of silently
 falling back to the host C library. Unversioned pins continue to use
 schema 1. Merge only same-schema generated
 `target_runtimes` maps to serve both architectures from one file. Each
@@ -560,7 +612,7 @@ Clang's profiling and sanitizer instrumentation can change between majors.
 For example, use libc++ 22 with Clang 23 by packaging compiler-rt 23 with it.
 
 ```bash
-utils/update_distributions.sh runtime --version 22.1.8 \
+bazel run @llvm_toolchain//:export_runtime -- --version 22.1.8 \
   --compiler-rt-version 23.1.8 --output dist/llvm-runtime
 ```
 
@@ -604,7 +656,7 @@ even when that variant is inactive. Absolute paths require resolving
 repository directories during configuration.
 
 A feature override that inherits the compiler archive also reuses the
-runtime repository when both `runtime_catalog` and `cache_libcxx_modules`
+runtime repository when its catalogue, ABI, profile and `cache_libcxx_modules`
 match the base toolchain. Changing only `cache_libcxx_modules` keeps the
 compiler and creates a separate runtime repository. A shared repository
 cache can supply the same pinned archive to both. PGO training and
@@ -657,7 +709,7 @@ inputs. The glibc base tests exercise shared libraries, ThinLTO and both
 PGO passes. The musl tests run static binaries directly and dynamic binaries
 with the sysroot's loader, including C++23 module consumers. Each test repeats
 with a fresh output base, downloads disabled and only the shared repository
-cache. The [Linux LLVM runtime workflow](../.github/workflows/runtime.yml)
+cache. The [LLVM runtime workflow](../.github/workflows/runtime.yml)
 runs natively on x86-64 and AArch64. Each architecture tests the base,
 ASan, TSan, MSan and UBSan profiles for both glibc versions, plus musl base.
 The UBSan and combined ASan+UBSan tests check signed overflow and invalid
@@ -696,15 +748,17 @@ to the release ID it inspected. It uploads the archives before their catalogues
 and refuses to replace completed assets. After comparing all public files
 with the tested artifacts, it checks the release ID and all GitHub asset
 digests in one response. That check describes the release at that instant.
-After a successful publish job, download its artifacts into an empty
-directory. Regenerate the curated catalogues from that run and review the
-changed pins before committing them.
+The job also combines the verified JSON pins into a single release catalogue
+and uploads it, the index and the draft release notes as the
+`runtime-catalogue-<version>` workflow artifact. Review the pins before
+committing them. To reproduce this step locally, download the same run’s
+package artifacts into an empty directory.
 
 ```bash
 verified="$(mktemp -d)"
 gh run download "$RUN_ID" --pattern 'llvm-runtime-*' --dir "$verified"
 utils/update_distributions.sh runtime-catalogues --version 23.1.8 "$verified" \
-  --release-tag llvm-runtimes-23.1.8-20261228 --run-id "$RUN_ID" --notes "$verified/notes.md"
+  --release-tag llvm-runtimes-23.1.8-20261229 --run-id "$RUN_ID" --notes "$verified/notes.md"
 ```
 
 The updater checks the digest of every archive and JSON file against the

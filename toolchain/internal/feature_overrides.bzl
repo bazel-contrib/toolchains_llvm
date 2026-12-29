@@ -16,6 +16,7 @@
 
 load("//toolchain/internal:common.bzl", "SUPPORTED_TARGETS", "os_arch_pair", "os_bzl", "supported_os_arch_keys")
 load("//toolchain/internal:repo.bzl", "llvm_config_attrs", "llvm_repo_attrs")
+load("//toolchain/internal:target_triples.bzl", "target_libc_from_triple")
 
 def make_override(features = [], targets = [], reset = [], **settings):
     """Validate and construct a complete configuration override."""
@@ -31,7 +32,7 @@ def make_override(features = [], targets = [], reset = [], **settings):
         if not target or target not in supported_os_arch_keys():
             fail("invalid feature override target '{}'".format(target))
     for key in list(settings.keys()) + reset:
-        if key.startswith("_") or key in ["feature_condition", "feature_variants", "feature_base_llvm", "catalogue_runtime_roots", "catalogue_glibc_roots", "catalogue_musl_sysroot"] or (key not in llvm_config_attrs and key not in llvm_repo_attrs):
+        if key.startswith("_") or key in ["feature_condition", "feature_variants", "feature_base_llvm", "catalogue_runtime_roots", "catalogue_runtime_exports", "catalogue_glibc_roots", "catalogue_musl_sysroot"] or (key not in llvm_config_attrs and key not in llvm_repo_attrs):
             fail("unknown or internal toolchain override attribute '{}'".format(key))
     return dict(features = features, targets = targets, reset = reset, settings = settings)
 
@@ -112,6 +113,24 @@ feature_conditions_repository = repository_rule(
     },
 )
 
+def _check_runtime_override(base, settings, result):
+    # Generated musl variants provide all three settings together. Manual
+    # changes of libc must not inherit any ABI-specific inputs from the base.
+    if not base.get("runtime_catalog") or settings.get("catalogue_musl_sysroot"):
+        return
+    for target in ["linux-x86_64", "linux-aarch64"]:
+        before = base.get("target_system_name", {}).get(target, "")
+        after = result.get("target_system_name", {}).get(target, "")
+        source = target_libc_from_triple(before) if before else "glibc"
+        dest = target_libc_from_triple(after) if after else "glibc"
+        if source == dest:
+            continue
+        roots = settings.get("sysroot", {})
+        if (not settings.get("target_system_name", {}).get(target) or
+            not (settings.get("runtime_catalog") or settings.get("runtime_variant")) or
+            not roots.get(target, roots.get(""))):
+            fail("Switching {} from {} to {} requires an explicit target_system_name, runtime_catalog or runtime_variant, and sysroot in the same feature override".format(target, source, dest))
+
 def merge_override(base, settings, reset = []):
     """Inherit settings, replacing dictionary entries and all other values."""
     result = dict(base)
@@ -131,6 +150,8 @@ def merge_override(base, settings, reset = []):
             result[key] = merged
         else:
             result[key] = value
+
+    _check_runtime_override(base, settings, result)
 
     # A version scalar supersedes its inherited per-platform counterpart.
     for scalar, mapping in [("llvm_version", "llvm_versions"), ("linker_version", "linker_versions")]:

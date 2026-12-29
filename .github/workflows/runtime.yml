@@ -6,6 +6,12 @@ on:
     branches: [master]
     paths:
       - .github/workflows/runtime.yml
+      - MODULE.bazel
+      - toolchain/export_runtime.py.tpl
+      - toolchain/runtime_export.bzl
+      - toolchain/rules.bzl
+      - toolchain/internal/configure.bzl
+      - utils/BUILD.bazel
       - tests/runtime/**
       - tests/scripts/run_runtime_tests.sh
       - tests/scripts/run_darwin_runtime_tests.sh
@@ -19,6 +25,8 @@ on:
       - toolchain/internal/runtime_distributions.bzl
       - utils/build_runtime.py
       - utils/publish_runtime.sh
+      - utils/runtime_catalogues.py
+      - utils/runtime_release_notes.txt
 
 permissions:
   contents: read
@@ -70,7 +78,7 @@ jobs:
           else
             options+=(--triple "$ARCH-unknown-linux-musl")
           fi
-          utils/update_distributions.sh runtime --version "$VERSION" \
+          bazel run @llvm_toolchain//:export_runtime -- --version "$VERSION" \
             --revision 2 --source-sha256 "$SOURCE_SHA256" \
             --distdir "$RUNNER_TEMP/inputs" \
             --base-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE" \
@@ -105,7 +113,7 @@ jobs:
           persist-credentials: false
       - name: Repack the pinned upstream compiler libraries
         run: |
-          utils/update_distributions.sh runtime --version 23.1.5 \
+          bazel run @llvm_toolchain//:export_runtime -- --version 23.1.5 \
             --triple aarch64-apple-darwin --compatible-compiler "$VERSION" \
             --source-sha256 fb50b1eac93ddeb3aa8dab4cfe324dff74f4a9c2bdee6160c9e36188f8d06a6e \
             --base-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE" \
@@ -148,3 +156,16 @@ jobs:
             dirs+=("verified/llvm-runtime-$arch-musl-1.2.6-base")
           done
           bash utils/publish_runtime.sh "${dirs[@]}"
+      - name: Assemble the catalogue from the verified public assets
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/catalogue
+          utils/update_distributions.sh runtime-catalogues --version "$VERSION" verified \
+            --release-tag "$RELEASE" --run-id "$GITHUB_RUN_ID" --notes dist/catalogue/notes.md
+          cp "toolchain/distributions/runtimes/$VERSION.json" toolchain/distributions/runtimes/index.json dist/catalogue/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: runtime-catalogue-${{ env.VERSION }}
+          path: dist/catalogue/
+          if-no-files-found: error
