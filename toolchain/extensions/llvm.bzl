@@ -11,6 +11,7 @@ load(
     "//toolchain/internal:common.bzl",
     _is_absolute_path = "is_absolute_path",
 )
+load("//toolchain/internal:runtime_distributions.bzl", "sanitizer_catalogs")
 
 def _root_dict(roots, cls, name, strip_target):
     res = {}
@@ -83,6 +84,15 @@ def _llvm_impl_(module_ctx):
                 for tag in mod.tags.feature_override
                 if tag.name == name
             ]
+
+            # Resolve labels during registration. Each runtime archive stays
+            # lazy until its target and sanitizer are selected by Bazel.
+            for profile in sanitizer_catalogs(module_ctx, attrs["runtime_catalog"]):
+                attrs["feature_overrides"].append(llvm_feature_override(
+                    features = profile.features,
+                    targets = profile.targets,
+                    runtime_catalog = profile.catalog,
+                ))
 
             llvm_toolchain(
                 **attrs

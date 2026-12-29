@@ -1,0 +1,2 @@
+# Each file pins one profile for the supported Linux targets.
+exports_files(glob(["*.json"]))

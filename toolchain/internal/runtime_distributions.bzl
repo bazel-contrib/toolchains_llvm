@@ -39,11 +39,7 @@ def _schema(entry):
     # applying the deployment sysroot recorded by a versioned pin.
     return 2 if "glibc_version" in entry or "musl_version" in entry else 1
 
-def runtime_entries(rctx):
-    """Read just the pins. Registration of inactive variants must not fetch archives."""
-    if not rctx.attr.runtime_catalog:
-        return {}
-    data = load_jsonc(rctx, rctx.attr.runtime_catalog)
+def _entries(data):
     entries = data.get("target_runtimes")
     if type(entries) != "dict" or not entries:
         fail("runtime_catalog requires a nonempty target_runtimes map")
@@ -53,6 +49,47 @@ def runtime_entries(rctx):
         if target not in ["linux-x86_64", "linux-aarch64"]:
             fail("unsupported standalone runtime target " + target)
     return entries
+
+def runtime_entries(rctx):
+    """Read just the pins. Registration of inactive variants must not fetch archives."""
+    if not rctx.attr.runtime_catalog:
+        return {}
+    return _entries(load_jsonc(rctx, rctx.attr.runtime_catalog))
+
+def sanitizer_catalogs(ctx, catalog):
+    """Resolve optional package-relative sanitizer catalogues on a base pin."""
+    if not catalog:
+        return []
+    data = load_jsonc(ctx, catalog)
+    profiles = data.get("sanitizer_catalogs", {})
+    if type(profiles) != "dict":
+        fail("sanitizer_catalogs must map sanitizer features to catalogue filenames")
+    if not profiles:
+        return []
+    base = _entries(data)
+    if any([type(entry) != "dict" or entry.get("profile") != "base" for entry in base.values()]):
+        fail("only a base runtime catalogue may declare sanitizer_catalogs")
+    result = []
+    for feature, filename in profiles.items():
+        if feature == "base" or feature not in _PROFILES:
+            fail("unknown runtime sanitizer " + feature)
+        if type(filename) != "string" or "/" in filename or ":" in filename or not filename.endswith((".json", ".jsonc")):
+            fail("expected a sanitizer catalogue filename in the same package")
+        label = catalog.same_package_label(filename)
+        child = load_jsonc(ctx, label)
+        if child.get("sanitizer_catalogs"):
+            fail("nested sanitizer_catalogs are not supported")
+        entries = _entries(child)
+        for target, pin in entries.items():
+            if (type(pin) != "dict" or pin.get("profile") != feature or
+                target not in base or pin.get("triple") != base[target].get("triple") or
+                pin.get("glibc_version") != base[target].get("glibc_version")):
+                fail("runtime sanitizer profile or target mismatch for {} on {}".format(feature, target))
+
+        # The ASan package supplies both runtimes in a combined build.
+        features = ["ubsan", "-asan"] if feature == "ubsan" else [feature]
+        result.append(struct(features = features, catalog = label, targets = sorted(entries.keys())))
+    return result
 
 def runtime_package(entry, target, compiler_version = None, triple = None):
     """Validate an independently versioned package before downloading it."""

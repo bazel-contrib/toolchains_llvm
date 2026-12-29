@@ -32,3 +32,16 @@ py_test(
     srcs = ["publish_runtime_test.py"],
     data = ["publish_runtime.sh"],
 )
+
+py_test(
+    name = "runtime_catalogues_test",
+    srcs = [
+        "build_runtime.py",
+        "runtime_catalogues.py",
+        "runtime_catalogues_test.py",
+        "update_distributions.py",
+    ],
+    data = ["runtime_release_notes.txt"],
+    imports = ["."],
+    main = "runtime_catalogues_test.py",
+)
