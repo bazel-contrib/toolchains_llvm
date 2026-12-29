@@ -19,6 +19,7 @@ load("@rules_cc//cc/toolchains:feature.bzl", "cc_feature")
 load("@rules_cc//cc/toolchains:feature_constraint.bzl", "cc_feature_constraint")
 load("@rules_cc//cc/toolchains/impl:documented_api.bzl", "cc_external_feature")
 
+_THIN_LTO = "@rules_cc//cc/toolchains/args/thin_lto:feature"
 _COMPILE_FLAGS = ["-flto=full", "-ffat-lto-objects"]
 
 # dynamic_link_test_srcs also links a nodeps shared library without setting
@@ -90,18 +91,17 @@ def _test_link_mold(name, mold, without_thin_lto):
     )
     return _requested("test_link_mold", [":" + name + "_test_link_mold"])
 
-def _fat_lto(name, lld, mold, llvmgold, without_thin_lto):
+def _fat_lto(name, lld, mold, llvmgold):
     # Avoid running sanitizer instrumentation twice (llvm/llvm-project#159629).
     # Check action features so this also covers rule-local sanitizer requests.
-    sanitizers = [":" + name + "_msan"]
+    blockers = [_THIN_LTO, ":" + name + "_msan"]
     for feature in ["asan", "tsan"]:
         label = name + "_fat_lto_" + feature
         cc_external_feature(name = label, feature_name = feature, overridable = False)
-        sanitizers.append(":" + label)
+        blockers.append(":" + label)
     cc_feature_constraint(
         name = name + "_allow_fat_lto",
-        all_of = without_thin_lto,
-        none_of = sanitizers,
+        none_of = blockers,
     )
     allow_fat_lto = [":" + name + "_allow_fat_lto"]
     cc_args(
@@ -151,15 +151,53 @@ def _fat_lto(name, lld, mold, llvmgold, without_thin_lto):
         args = [":" + name + "_fat_link_args"],
         requires_any_of = [":" + name + "_fat_objects"],
     )
-    return _requested("fat_lto_objects", [":" + name + "_fat_objects", ":" + name + "_fat_link"])
+    return _requested("fat_lto_objects", [":" + name + "_fat_objects", ":" + name + "_fat_link"]), blockers
 
-def link_features(name, *, test_mold, release_mold, llvmgold, lld, llvm_major):
+def _preserve_text_sections(name, default_lld, release_lld, blockers):
+    # Only non-test executables and final shared libraries use this layout.
+    # A FatLTO release link may switch away from the configured default.
+    if not default_lld and not (blockers and release_lld):
+        return []
+    requires = []
+    if blockers and default_lld != release_lld:
+        fat = ":" + name + "_fat_link"
+        if release_lld:
+            cc_feature_constraint(
+                name = name + "_release_lld",
+                all_of = [fat, ":" + name + "_allow_fat_lto"],
+            )
+            requires = [":" + name + "_release_lld"]
+        else:
+            cc_feature_constraint(
+                name = name + "_default_lld",
+                none_of = [fat],
+            )
+
+            # LLD remains selected when the release marker is absent or
+            # a rule-local sanitizer or ThinLTO prevents the mold switch.
+            requires = _requested("fat_lto_objects", [":" + name + "_default_lld"] + blockers)
+    cc_args(
+        name = name + "_preserve_text_args",
+        actions = _FINAL_LINKS,
+        args = ["-Wl,-z,keep-text-section-prefix"],
+        requires_any_of = requires,
+        requires_false = "@rules_cc//cc/toolchains/variables:is_cc_test",
+    )
+    label = name + "_preserve_text_sections"
+    cc_feature(
+        name = label,
+        feature_name = "preserve_text_sections",
+        args = [":" + name + "_preserve_text_args"],
+    )
+    return [":" + label] if default_lld else _requested("fat_lto_objects", [":" + label])
+
+def link_features(name, *, test_mold, release_mold, llvmgold, lld, llvm_major, default_lld):
     """Declare independent Linux link options and their sandbox inputs."""
 
     # Preserve Bazel's existing indexing, backend and final link protocol.
     cc_feature_constraint(
         name = name + "_without_thin_lto",
-        none_of = ["@rules_cc//cc/toolchains/args/thin_lto:feature"],
+        none_of = [_THIN_LTO],
     )
     without_thin_lto = [":" + name + "_without_thin_lto"]
     features = []
@@ -169,12 +207,15 @@ def link_features(name, *, test_mold, release_mold, llvmgold, lld, llvm_major):
         features = features + _test_link_mold(name, test_mold, without_thin_lto)
         linkers = linkers + _requested("test_link_mold", [test_mold])
 
+    blockers = []
     if llvm_major >= 18:
-        features = features + _fat_lto(name, lld, release_mold, llvmgold, without_thin_lto)
+        fat_features, blockers = _fat_lto(name, lld, release_mold, llvmgold)
+        features = features + fat_features
         if llvmgold:
             linkers = linkers + _requested("fat_lto_objects", [release_mold])
             plugins = _requested("fat_lto_objects", [llvmgold])
 
+    features = features + _preserve_text_sections(name, default_lld, not llvmgold, blockers)
     _optional_linker_files(name = name + "_optional_linker_files", linkers = linkers, plugins = plugins)
     native.config_setting(
         name = name + "_supports_start_end_lib",

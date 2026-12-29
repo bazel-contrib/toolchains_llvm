@@ -119,6 +119,15 @@ if path.name == "b.json":
         self.assertEqual(self.publish(dirs=("a", "b", "c")), 0)
         self.assertEqual(len(list(self.release.iterdir())), 6)
 
+    def test_darwin_with_linux(self):
+        path = self.root / "b/b.json"
+        data = json.loads(path.read_text())
+        pin = data["target_runtimes"].pop("linux-x86_64")
+        data["target_runtimes"]["darwin-aarch64"] = dict(pin, triple="aarch64-apple-darwin", profile="base")
+        path.write_text(json.dumps(data))
+        self.assertEqual(self.publish(), 0)
+        self.assertEqual(len(list(self.release.iterdir())), 4)
+
     def test_invalid_platform(self):
         path = self.root / "c/c.json"
         path.write_text(path.read_text().replace("linux-aarch64", "linux-x86_64"))

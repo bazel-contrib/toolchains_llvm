@@ -28,6 +28,7 @@ load(
 )
 load("//toolchain/internal:distribution_metadata.bzl", "resolve_distribution_overlays", "resolve_target_runtime_archives")
 load("//toolchain/internal:distributions_repo.bzl", "archive_stem", "archive_version", "archive_versions", "compiler_version", "load_distribution_files", _distribution_basename = "distribution_basename")
+load("//toolchain/internal:runtime_distributions.bzl", "install_darwin_runtime")
 load("//toolchain/internal:version_selectors.bzl", "version_selectors")
 
 # The merged distribution table is built at module-load time by the
@@ -154,6 +155,8 @@ def download_llvm(rctx):
         stripPrefix = strip_prefix,
         auth = _get_auth(rctx, urls),
     )
+    if getattr(rctx.attr, "darwin_runtime_catalog", None):
+        metadata = install_darwin_runtime(rctx, metadata, host)
     rctx.file("distribution_metadata.json", json.encode(dict(metadata, archive = _distribution_basename(metadata.get("distribution", urls[0])))))
 
     for output, entry in overlays.items():
@@ -752,6 +755,25 @@ def _required_llvm_release_name(*, version_or_requirements, all_llvm_distributio
     if selected != None:
         return selected[0], selected[1], None
     return None, None, "ERROR: No matching distribution found."
+
+def select_hermetic_package(ctx, catalog, host, selection, compatible, bazel_version):
+    """Filter by runtime compatibility before comparing compiler releases."""
+    entries, _, metadata = load_distribution_files(ctx, [catalog], with_metadata = True)
+    candidates = _get_all_llvm_distributions(
+        llvm_distributions = {},
+        extra_llvm_distributions = {name: digest for name, digest in entries.items() if archive_version(name) in compatible},
+        parsed_llvm_version = None,
+        metadata = metadata,
+    )
+    if not candidates:
+        return None
+    _, name, error = _required_llvm_release_name(
+        version_or_requirements = selection,
+        all_llvm_distributions = candidates,
+        host_info = host,
+        bazel_version = bazel_version,
+    )
+    return None if error else candidates[name]
 
 def _required_llvm_release_name_rctx(rctx, llvm_version, *, distribution = None):
     llvm_version = version_selectors.resolve_environment(rctx, llvm_version)

@@ -24,19 +24,26 @@ cc_binary(
     features = [
         "-fat_lto_objects",
         "fat_lto_link",
+        "preserve_text_sections",
     ],
     deps = [":program"],
 )
 
 cc_binary(
     name = "release",
-    features = ["fat_lto_link"],
+    features = [
+        "fat_lto_link",
+        "preserve_text_sections",
+    ],
     deps = [":program"],
 )
 
 cc_test(
     name = "guarded",
-    features = ["fat_lto_link"],
+    features = [
+        "fat_lto_link",
+        "preserve_text_sections",
+    ],
     linkstatic = True,
     deps = [":program"],
 )
@@ -50,7 +57,10 @@ cc_library(
 
 cc_shared_library(
     name = "shared",
-    features = ["fat_lto_link"],
+    features = [
+        "fat_lto_link",
+        "preserve_text_sections",
+    ],
     deps = [":public_api"],
 )
 

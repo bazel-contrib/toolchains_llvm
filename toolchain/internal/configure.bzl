@@ -53,6 +53,7 @@ load("//toolchain/internal:runtime_distributions.bzl", "runtime_entries", "runti
 load(
     "//toolchain/internal:sysroot.bzl",
     _default_sysroot_path = "default_sysroot_path",
+    _native_runtime_sysroot = "native_runtime_sysroot",
     _sysroot_paths_dict = "sysroot_paths_dict",
 )
 load("//toolchain/internal:target_triples.bzl", "select_target_stdlib", "target_sysroot_tuple", "target_triple_error")
@@ -121,7 +122,7 @@ def _detect_gcc_cxx_headers(rctx, sysroot_path, target_system_name):
 def _empty_repository(rctx):
     # A fallback may be unavailable on this execution platform while an
     # override explicitly supplies a distribution or another execution platform.
-    registrations = _variant_registrations(rctx, {})
+    registrations = _variant_registrations(rctx, {}, {})
     rctx.file("BUILD.bazel", "exports_files([\"toolchain_manifest.json\"])\n" + registrations)
     rctx.file("toolchain_manifest.json", json.encode(dict(registrations = [], libcxx_modules = False)))
 
@@ -215,12 +216,10 @@ def llvm_config_impl(rctx):
             triple = _dict_value(rctx.attr.target_system_name, target)
             target_distribution_metadata[target] = runtime_package(standalone[target], target, llvm_version, triple)
 
-            # Only fill the native default. An explicit sysroot still controls
-            # cross targets, and a musl override must never inherit glibc.
-            glibc = standalone[target].get("glibc_version")
-            if glibc and target == _os_arch_pair(os, arch) and not _dict_value(sysroots, target):
-                roots = {key: str(label) for label, key in rctx.attr.catalogue_glibc_roots.items()}
-                sysroots[target] = roots[arch + "-" + glibc]
+            if target == _os_arch_pair(os, arch):
+                native_sysroot = _native_runtime_sysroot(rctx.attr, arch, standalone[target])
+                if native_sysroot:
+                    sysroots[target] = native_sysroot
         else:
             metadata = distribution_metadata if root == toolchain_root else _read_distribution_metadata(rctx, root)
 
@@ -361,7 +360,15 @@ def llvm_config_impl(rctx):
         use_absolute_paths_sysroot,
     )
 
+    runtime_exports = {}
+    for label, target in rctx.attr.catalogue_runtime_exports.items():
+        root = _dict_value(target_toolchain_roots, target, toolchain_root)
+        if ((target in standalone and root == runtime_repositories.get(target)) or
+            (target == "darwin-aarch64" and distribution_metadata.get("darwin_runtime") and root == toolchain_root)):
+            runtime_exports[target] = str(label).rsplit(":", 1)[0]
+
     toolchain_info = struct(
+        runtime_exports = runtime_exports,
         distribution_metadata = distribution_metadata,
         target_distribution_metadata = target_distribution_metadata,
         os = os,
@@ -499,6 +506,7 @@ def _cc_toolchains_str(
     cc_toolchains_str = ""
     registrations = []
     module_roots = {}
+    export_roots = {}
     for (target_os, target_arch) in _supported_targets:
         if _is_standalone_arch(target_os, target_arch):
             suffix = target_arch
@@ -522,46 +530,57 @@ def _cc_toolchains_str(
 
             # Filesystem roots supply headers and archives, but cannot
             # serve as Bazel labels for the standard module interfaces.
-            if (bazel_features.cc.cc_toolchain_has_generate_modmap and
+            has_modules = (
+                bazel_features.cc.cc_toolchain_has_generate_modmap and
                 not _is_absolute_path(root) and
                 metadata.get("compiler_rt_version") and
-                pair in metadata["runtime_requirements"]["targets"]):
-                # A Linux runtime must never supply interfaces to another
-                # OS sharing its CPU. Follow the toolchain's own constraints.
-                condition = "libcxx-modules-" + suffix
+                pair in metadata["runtime_requirements"]["targets"]
+            )
+            if has_modules or pair in toolchain_info.runtime_exports:
+                # Match OS as well as CPU, just like the toolchain.
+                condition = "runtime-platform-" + suffix
                 cc_toolchains_str += '\nconfig_setting(name = "{}", constraint_values = {})\n'.format(
                     condition,
                     repr(registration["target_compatible_with"]),
                 )
-                module_roots[":" + condition] = root
+                if has_modules:
+                    module_roots[":" + condition] = root
+                if pair in toolchain_info.runtime_exports:
+                    export_roots[":" + condition] = toolchain_info.runtime_exports[pair]
 
-    cc_toolchains_str += _variant_registrations(rctx, module_roots)
-    return cc_toolchains_str, dict(registrations = registrations, libcxx_modules = bool(module_roots))
+    cc_toolchains_str += _variant_registrations(rctx, module_roots, export_roots)
+    return cc_toolchains_str, dict(
+        registrations = registrations,
+        libcxx_modules = bool(module_roots),
+        runtime_export = bool(export_roots),
+    )
 
-def _libcxx_module_aliases(rctx, roots, module_variants):
-    # Mirror the toolchain's feature selection. Each selected runtime owns
-    # just one pair of module targets, shared across matching configurations.
+def _runtime_aliases(rctx, roots, feature_variants, names, description):
+    # Mirror the toolchain's feature selection before selecting a platform.
     result = ""
-    for name in ["std", "std_compat"]:
+    for name in names:
         variants = {}
         if roots:
             platforms = {condition: root + ":" + name for condition, root in roots.items()}
             local = name + "_default" if rctx.attr.feature_variants else name
-            result += '\nalias(name = "{}", actual = select({}, no_match_error = "No libc++ modules for the selected target platform"), tags = ["manual"])\n'.format(local, repr(platforms))
+            result += '\nalias(name = "{}", actual = select({}, no_match_error = "No {} for the selected target platform"), tags = ["manual"])\n'.format(local, repr(platforms), description)
             if rctx.attr.feature_variants:
                 variants[str(rctx.attr.feature_condition)] = ":" + local
         if rctx.attr.feature_variants:
-            for index, manifest in module_variants.items():
+            for index, manifest in feature_variants.items():
                 condition = rctx.attr.feature_condition.same_package_label("variant_" + str(index))
                 variants[str(condition)] = str(manifest.same_package_label(name))
             result += '\nalias(name = "{}", actual = select({}), tags = ["manual"], visibility = ["//visibility:public"])\n'.format(name, repr(variants))
     return result
 
-def _variant_registrations(rctx, module_roots):
+def _variant_registrations(rctx, module_roots, export_roots):
     registrations = ""
     module_variants = {}
+    export_variants = {}
     for index, manifest in enumerate(rctx.attr.feature_variants):
         data = json.decode(rctx.read(manifest))
+        if data.get("runtime_export"):
+            export_variants[index] = manifest
         if data["libcxx_modules"]:
             module_variants[index] = manifest
         for registration in data["registrations"]:
@@ -569,7 +588,9 @@ def _variant_registrations(rctx, module_roots):
             registration["name"] = name
             registrations += _registration_str(registration)
     if module_roots or module_variants:
-        registrations += _libcxx_module_aliases(rctx, module_roots, module_variants)
+        registrations += _runtime_aliases(rctx, module_roots, module_variants, ["std", "std_compat"], "libc++ modules")
+    if export_roots or export_variants:
+        registrations += _runtime_aliases(rctx, export_roots, export_variants, ["export_runtime"], "runtime archive")
     return registrations
 
 def _toolchain_registration(rctx, suffix, target_os, target_arch, toolchain_info):

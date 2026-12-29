@@ -50,17 +50,60 @@ def _entries(data):
             fail("unsupported standalone runtime target " + target)
     return entries
 
+def release_profiles(data, variant):
+    """Read the profile maps of one ABI from a release without fetching any archives."""
+    variants = data.get("variants")
+    if type(variants) != "dict" or not variants or "target_runtimes" in data or "sanitizer_catalogs" in data:
+        fail("schema_version 3 requires a nonempty variants map")
+    if variant not in variants:
+        return {}
+    profiles = variants[variant]
+    if type(profiles) != "dict" or "base" not in profiles:
+        fail("missing base runtime for " + variant)
+    for profile, entries in profiles.items():
+        if profile not in _PROFILES or type(entries) != "dict" or not entries:
+            fail("invalid runtime profile {} for {}".format(profile, variant))
+        for target, pin in entries.items():
+            if type(pin) != "dict" or pin.get("profile") != profile or target not in profiles["base"]:
+                fail("runtime profile or target mismatch for {} on {}".format(profile, target))
+            if variant == "darwin":
+                if target != "darwin-aarch64" or profile != "base":
+                    fail("expected Darwin AArch64 base runtime")
+            else:
+                family, _, version = variant.partition("-")
+                if (family not in ["glibc", "musl"] or not version or pin.get(family + "_version") != version or
+                    target not in ["linux-x86_64", "linux-aarch64"]):
+                    fail("runtime ABI mismatch for {} on {}".format(variant, target))
+            runtime_package(pin, target)
+    return profiles
+
 def runtime_entries(rctx):
     """Read just the pins. Registration of inactive variants must not fetch archives."""
     if not rctx.attr.runtime_catalog:
         return {}
-    return _entries(load_jsonc(rctx, rctx.attr.runtime_catalog))
+    data = load_jsonc(rctx, rctx.attr.runtime_catalog)
+    if data.get("schema_version") != 3:
+        return _entries(data)
+    variant = rctx.attr.runtime_variant or "glibc-2.28"
+    profile = rctx.attr.catalogue_profile or "base"
+    entries = release_profiles(data, variant).get(profile)
+    if not entries:
+        fail("runtime catalogue has no {} profile for {}".format(profile, variant))
+    return entries
 
-def sanitizer_catalogs(ctx, catalog):
-    """Resolve optional package-relative sanitizer catalogues on a base pin."""
+def _sanitizer(feature, label, entries, profile = ""):
+    # The ASan package supplies both runtimes in a combined build.
+    features = ["ubsan", "-asan"] if feature == "ubsan" else [feature]
+    return struct(features = features, catalog = label, profile = profile, targets = sorted(entries.keys()))
+
+def sanitizer_catalogs(ctx, catalog, variant = ""):
+    """Resolve inline release profiles or legacy package-relative sanitizer catalogues."""
     if not catalog:
         return []
     data = load_jsonc(ctx, catalog)
+    if data.get("schema_version") == 3:
+        profiles = release_profiles(data, variant or "glibc-2.28")
+        return [_sanitizer(key, catalog, entries, key) for key, entries in profiles.items() if key != "base"]
     profiles = data.get("sanitizer_catalogs", {})
     if type(profiles) != "dict":
         fail("sanitizer_catalogs must map sanitizer features to catalogue filenames")
@@ -86,9 +129,7 @@ def sanitizer_catalogs(ctx, catalog):
                 pin.get("glibc_version") != base[target].get("glibc_version")):
                 fail("runtime sanitizer profile or target mismatch for {} on {}".format(feature, target))
 
-        # The ASan package supplies both runtimes in a combined build.
-        features = ["ubsan", "-asan"] if feature == "ubsan" else [feature]
-        result.append(struct(features = features, catalog = label, targets = sorted(entries.keys())))
+        result.append(_sanitizer(feature, label, entries))
     return result
 
 def runtime_package(entry, target, compiler_version = None, triple = None):
@@ -97,9 +138,13 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
         fail("runtime version must be an exact X.Y.Z release")
     if type(entry.get("revision")) != "int" or entry["revision"] < 1:
         fail("runtime revision must be a positive integer")
+    darwin = target == "darwin-aarch64"
     prefix = target.removeprefix("linux-") + "-unknown-linux-"
     expected = entry.get("triple")
-    if expected not in [prefix + "gnu", prefix + "musl"] or triple not in [None, expected] or entry.get("libcxx_abi") != 1:
+    if darwin:
+        if expected != "aarch64-apple-darwin" or "libcxx_abi" in entry or triple not in [None, expected]:
+            fail("Darwin runtime requires aarch64-apple-darwin and SDK libc++")
+    elif expected not in [prefix + "gnu", prefix + "musl"] or triple not in [None, expected] or entry.get("libcxx_abi") != 1:
         fail("runtime triple or libc++ ABI mismatch for {} (configured {}, package {}, ABI 1 required)".format(target, triple, expected))
     environment = expected.removeprefix(prefix)
     if "glibc_version" in entry and (environment != "gnu" or entry["glibc_version"] not in GLIBC_VERSIONS):
@@ -122,6 +167,12 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
     profile = entry.get("profile")
     if profile not in _PROFILES:
         fail("unsupported runtime profile: {}".format(profile))
+    if "fat_lto" in entry and (darwin or profile != "base" or entry["fat_lto"] != True):
+        fail("fat_lto must be true on a Linux base runtime or omitted")
+    if darwin:
+        if profile != "base" or rt != entry["version"] or "asan_ubsan" in entry:
+            fail("Darwin requires a combined base runtime")
+        return {"runtime_requirements": {"features": ["-msan", "-hwasan"]}}
     if environment == "musl" and profile != "base":
         fail("musl requires the base runtime profile")
 
@@ -149,16 +200,55 @@ def verify_manifest(entry, manifest):
         fail("runtime manifest schema_version mismatch")
     if type(inputs) != "dict" or not inputs or not all([_sha256(d) for d in inputs.values()]) or manifest.get("method") not in ["source", "repack"]:
         fail("invalid runtime manifest or missing provenance")
-    for field in ["version", "revision", "triple", "libcxx_abi", "compatible_compilers", "profile"]:
+    for field in ["version", "revision", "triple", "compatible_compilers", "profile"]:
         if entry[field] != manifest.get(field):
             fail("runtime manifest mismatch for " + field)
-    for field in ["compiler_rt_version", "glibc_version", "musl_version", "asan_ubsan"]:
+    for field in ["libcxx_abi", "compiler_rt_version", "glibc_version", "musl_version", "asan_ubsan", "fat_lto"]:
         if entry.get(field) != manifest.get(field):
             fail("runtime manifest mismatch for " + field)
     if entry["profile"] == "msan" and manifest["method"] != "source":
         fail("MSan requires an instrumented source build")
+    if entry.get("fat_lto") and manifest["method"] != "source":
+        fail("FatLTO requires a source build")
     if entry["triple"].endswith("-musl") and manifest["method"] != "source":
         fail("musl requires a source build")
+
+def _darwin_pin(rctx, catalog, target):
+    data = load_jsonc(rctx, catalog)
+    if data.get("schema_version") == 3:
+        entries = release_profiles(data, "darwin").get("base", {})
+    else:
+        entries = data.get("target_runtimes", {}) if data.get("schema_version") == 1 else {}
+    if target != "darwin-aarch64" or target not in entries:
+        fail("expected a Darwin AArch64 runtime catalogue")
+    return entries[target]
+
+def install_darwin_runtime(rctx, metadata, host):
+    """Install compiler-rt at Clang's resource path and libLTO beside it."""
+    target = host.os + "-" + host.arch
+    pin = _darwin_pin(rctx, rctx.attr.darwin_runtime_catalog, target)
+    compiler = ".".join(metadata["package_version"].split(".")[:3])
+    policy = runtime_package(pin, target, compiler)
+    _download(rctx, pin, "darwin-runtime")
+    verify_manifest(pin, json.decode(rctx.read("darwin-runtime/runtime.json")))
+    directory = "lib/clang/" + compiler.split(".")[0] + "/lib/darwin"
+    for path in ["lib/libLTO.dylib", "include/sanitizer/asan_interface.h", directory + "/libclang_rt.osx.a", directory + "/libclang_rt.profile_osx.a"] + [
+        directory + "/libclang_rt." + san + "_osx_dynamic.dylib"
+        for san in ["asan", "lsan", "tsan", "ubsan"]
+    ]:
+        if not rctx.path("darwin-runtime/" + path).exists:
+            fail("Darwin runtime missing " + path)
+    for path in ["lib/libLTO.dylib", directory]:
+        rctx.symlink(rctx.path("darwin-runtime/" + path), path)
+    headers = "lib/clang/" + compiler.split(".")[0] + "/include/sanitizer"
+
+    # Clang resolves directory symlinks before checking umbrella membership.
+    # Keep the interface headers inside the resource directory's module map.
+    for header in rctx.path("darwin-runtime/include/sanitizer").readdir():
+        dest = headers + "/" + header.basename
+        if header.basename.endswith(".h") and not rctx.path(dest).exists:
+            rctx.file(dest, rctx.read(header), executable = False)
+    return dict(metadata, darwin_runtime = pin, runtime_requirements = policy["runtime_requirements"])
 
 def _standalone_runtime(rctx, entry):
     runtime_package(entry, rctx.attr.target)
@@ -242,6 +332,8 @@ target_runtime_repository = repository_rule(
     implementation = _runtime_impl,
     attrs = {
         "runtime_catalog": attr.label(allow_single_file = True),
+        "runtime_variant": attr.string(),
+        "catalogue_profile": attr.string(),
         "cache_libcxx_modules": attr.bool(),
         "runtime_template": attr.label(default = Label("//toolchain:BUILD.runtime.tpl")),
         "compiler": attr.label(mandatory = True),
@@ -249,5 +341,41 @@ target_runtime_repository = repository_rule(
         "netrc": attr.string(),
         "auth_patterns": attr.string_dict(),
         "build_template": attr.label(default = Label("//toolchain:BUILD.llvm_repo.tpl")),
+    },
+)
+
+def _runtime_archive_impl(rctx):
+    # Keep the compressed bytes out of normal build inputs. The repository
+    # cache can satisfy this download after the runtime was installed.
+    target = rctx.attr.target
+    if target == "darwin-aarch64":
+        pin = _darwin_pin(rctx, rctx.attr.runtime_catalog, target)
+    else:
+        pin = runtime_entries(rctx)[target]
+    runtime_package(pin, target)
+    urls = [pin["url"]]
+    rctx.download(urls, output = "runtime.tar.zst", sha256 = pin["sha256"], auth = get_auth(rctx, urls))
+    catalog = dict(schema_version = _schema(pin), target_runtimes = {target: pin})
+    rctx.file("BUILD.bazel", """
+load({rule}, "runtime_export")
+
+runtime_export(
+    name = "export_runtime",
+    archive = "runtime.tar.zst",
+    catalogue = {catalogue},
+    visibility = ["//visibility:public"],
+)
+""".format(rule = repr(str(rctx.attr._export_rule)), catalogue = repr(json.encode(catalog))))
+
+runtime_archive_repository = repository_rule(
+    implementation = _runtime_archive_impl,
+    attrs = {
+        "runtime_catalog": attr.label(mandatory = True, allow_single_file = True),
+        "runtime_variant": attr.string(),
+        "catalogue_profile": attr.string(),
+        "target": attr.string(mandatory = True),
+        "netrc": attr.string(),
+        "auth_patterns": attr.string_dict(),
+        "_export_rule": attr.label(default = Label("//toolchain:runtime_export.bzl")),
     },
 )

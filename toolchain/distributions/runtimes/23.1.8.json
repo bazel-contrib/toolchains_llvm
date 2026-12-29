@@ -1,0 +1,298 @@
+{
+  "schema_version": 3,
+  "variants": {
+    "darwin": {
+      "base": {
+        "darwin-aarch64": {
+          "compatible_compilers": ["23.1.5", "23.1.8"],
+          "profile": "base",
+          "revision": 1,
+          "sha256": "0b8d0b15ec9a2781ff353891ff91556b356bd48d32bd9a9305e82b478da72317",
+          "triple": "aarch64-apple-darwin",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.5-aarch64-apple-darwin-r1.tar.zst",
+          "version": "23.1.5"
+        }
+      }
+    },
+    "glibc-2.28": {
+      "asan": {
+        "linux-aarch64": {
+          "asan_ubsan": true,
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.28",
+          "libcxx_abi": 1,
+          "profile": "asan",
+          "revision": 2,
+          "sha256": "4d52299fb85fa18d282a88fb16cecf551d53db4ed29763e75a2f14dc060a7e2a",
+          "triple": "aarch64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-aarch64-linux-glibc-2.28-asan-r2.tar.zst",
+          "version": "23.1.8"
+        },
+        "linux-x86_64": {
+          "asan_ubsan": true,
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.28",
+          "libcxx_abi": 1,
+          "profile": "asan",
+          "revision": 2,
+          "sha256": "dc2d9a0f449bfb571d00e828218bec818a2b94bf6da875583e49fe1b6ff1a325",
+          "triple": "x86_64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-x86_64-linux-glibc-2.28-asan-r2.tar.zst",
+          "version": "23.1.8"
+        }
+      },
+      "base": {
+        "linux-aarch64": {
+          "compatible_compilers": ["23.1.8"],
+          "fat_lto": true,
+          "glibc_version": "2.28",
+          "libcxx_abi": 1,
+          "profile": "base",
+          "revision": 2,
+          "sha256": "bf19d5e07615fd4532165df4e21a5101e2faf903043c8afac0f734b761163efe",
+          "triple": "aarch64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-aarch64-linux-glibc-2.28-base-r2.tar.zst",
+          "version": "23.1.8"
+        },
+        "linux-x86_64": {
+          "compatible_compilers": ["23.1.8"],
+          "fat_lto": true,
+          "glibc_version": "2.28",
+          "libcxx_abi": 1,
+          "profile": "base",
+          "revision": 2,
+          "sha256": "fded368774e18c2aa2f839e196d4efca790e277399dd5c1faeb14cb31b28ce89",
+          "triple": "x86_64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-x86_64-linux-glibc-2.28-base-r2.tar.zst",
+          "version": "23.1.8"
+        }
+      },
+      "msan": {
+        "linux-aarch64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.28",
+          "libcxx_abi": 1,
+          "profile": "msan",
+          "revision": 2,
+          "sha256": "cf04cd3eb878d3304ae68c228d0286abfa97b8fe337202332d1d27c1f65dfee6",
+          "triple": "aarch64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-aarch64-linux-glibc-2.28-msan-r2.tar.zst",
+          "version": "23.1.8"
+        },
+        "linux-x86_64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.28",
+          "libcxx_abi": 1,
+          "profile": "msan",
+          "revision": 2,
+          "sha256": "6a4d7a891528958c3f05e7089d51dd17dd4bd68717840296453d22cd62582d6b",
+          "triple": "x86_64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-x86_64-linux-glibc-2.28-msan-r2.tar.zst",
+          "version": "23.1.8"
+        }
+      },
+      "tsan": {
+        "linux-aarch64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.28",
+          "libcxx_abi": 1,
+          "profile": "tsan",
+          "revision": 2,
+          "sha256": "da8a3520304daede6c393cf0a7816b034636c022ea4f223334cbb63db5df8a29",
+          "triple": "aarch64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-aarch64-linux-glibc-2.28-tsan-r2.tar.zst",
+          "version": "23.1.8"
+        },
+        "linux-x86_64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.28",
+          "libcxx_abi": 1,
+          "profile": "tsan",
+          "revision": 2,
+          "sha256": "881dbfaa05ff1b8871bd96dc1b4014f574b6f9ab665363166008545237697f8e",
+          "triple": "x86_64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-x86_64-linux-glibc-2.28-tsan-r2.tar.zst",
+          "version": "23.1.8"
+        }
+      },
+      "ubsan": {
+        "linux-aarch64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.28",
+          "libcxx_abi": 1,
+          "profile": "ubsan",
+          "revision": 2,
+          "sha256": "13debe5b6d263b1607d6d5e45117442556a61b72c13198e5b4febf8d36d2c597",
+          "triple": "aarch64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-aarch64-linux-glibc-2.28-ubsan-r2.tar.zst",
+          "version": "23.1.8"
+        },
+        "linux-x86_64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.28",
+          "libcxx_abi": 1,
+          "profile": "ubsan",
+          "revision": 2,
+          "sha256": "9187717b80ca8863ed51f62c58ac93e96d0c45d5ce6604bf005846529d079fdc",
+          "triple": "x86_64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-x86_64-linux-glibc-2.28-ubsan-r2.tar.zst",
+          "version": "23.1.8"
+        }
+      }
+    },
+    "glibc-2.39": {
+      "asan": {
+        "linux-aarch64": {
+          "asan_ubsan": true,
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.39",
+          "libcxx_abi": 1,
+          "profile": "asan",
+          "revision": 2,
+          "sha256": "9d8a76e6f94ed4d43dc7e60bd3b47546d9b6b61c8e67f8c974b298305d87ff24",
+          "triple": "aarch64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-aarch64-linux-glibc-2.39-asan-r2.tar.zst",
+          "version": "23.1.8"
+        },
+        "linux-x86_64": {
+          "asan_ubsan": true,
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.39",
+          "libcxx_abi": 1,
+          "profile": "asan",
+          "revision": 2,
+          "sha256": "b64d3545c23ceb89081701e7cfbc172c5452041655e0d3a11ccc9f1fdfcccb81",
+          "triple": "x86_64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-x86_64-linux-glibc-2.39-asan-r2.tar.zst",
+          "version": "23.1.8"
+        }
+      },
+      "base": {
+        "linux-aarch64": {
+          "compatible_compilers": ["23.1.8"],
+          "fat_lto": true,
+          "glibc_version": "2.39",
+          "libcxx_abi": 1,
+          "profile": "base",
+          "revision": 2,
+          "sha256": "2c4c64dcc49d5b88af78dae329ed889917f2c5bbfbbd5590c3b63c9a45fb18af",
+          "triple": "aarch64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-aarch64-linux-glibc-2.39-base-r2.tar.zst",
+          "version": "23.1.8"
+        },
+        "linux-x86_64": {
+          "compatible_compilers": ["23.1.8"],
+          "fat_lto": true,
+          "glibc_version": "2.39",
+          "libcxx_abi": 1,
+          "profile": "base",
+          "revision": 2,
+          "sha256": "d74e28f6f4cbaa8fbecbbfdda7cc4a80dbd730b8ee86bb93120e06eadde8d827",
+          "triple": "x86_64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-x86_64-linux-glibc-2.39-base-r2.tar.zst",
+          "version": "23.1.8"
+        }
+      },
+      "msan": {
+        "linux-aarch64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.39",
+          "libcxx_abi": 1,
+          "profile": "msan",
+          "revision": 2,
+          "sha256": "a50676e39c0de0da880a00c673c1231c64b05139238d79f2032c4a6857b1bf83",
+          "triple": "aarch64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-aarch64-linux-glibc-2.39-msan-r2.tar.zst",
+          "version": "23.1.8"
+        },
+        "linux-x86_64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.39",
+          "libcxx_abi": 1,
+          "profile": "msan",
+          "revision": 2,
+          "sha256": "aeb64fbfbba04c713b7f350d8de360cc68d78522060a31a2270321f8ed20ffd5",
+          "triple": "x86_64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-x86_64-linux-glibc-2.39-msan-r2.tar.zst",
+          "version": "23.1.8"
+        }
+      },
+      "tsan": {
+        "linux-aarch64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.39",
+          "libcxx_abi": 1,
+          "profile": "tsan",
+          "revision": 2,
+          "sha256": "23907e4e8cd4f16313ff970b3959a6f3a4c514c09ad580a41cb2e6660b130548",
+          "triple": "aarch64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-aarch64-linux-glibc-2.39-tsan-r2.tar.zst",
+          "version": "23.1.8"
+        },
+        "linux-x86_64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.39",
+          "libcxx_abi": 1,
+          "profile": "tsan",
+          "revision": 2,
+          "sha256": "0d4e6c4395c8174dbd55ccce749ebeb5db9b93e6a4841cb6f521d9b54268ff17",
+          "triple": "x86_64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-x86_64-linux-glibc-2.39-tsan-r2.tar.zst",
+          "version": "23.1.8"
+        }
+      },
+      "ubsan": {
+        "linux-aarch64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.39",
+          "libcxx_abi": 1,
+          "profile": "ubsan",
+          "revision": 2,
+          "sha256": "f38e9c556d7cb29f45a9e8b8340e6c0f9e4b65b4d53acf45d6561c90d4e01571",
+          "triple": "aarch64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-aarch64-linux-glibc-2.39-ubsan-r2.tar.zst",
+          "version": "23.1.8"
+        },
+        "linux-x86_64": {
+          "compatible_compilers": ["23.1.8"],
+          "glibc_version": "2.39",
+          "libcxx_abi": 1,
+          "profile": "ubsan",
+          "revision": 2,
+          "sha256": "0a91feb056eeabda31504046b223e11465b3547e5d47865582609d5a304ac559",
+          "triple": "x86_64-unknown-linux-gnu",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-x86_64-linux-glibc-2.39-ubsan-r2.tar.zst",
+          "version": "23.1.8"
+        }
+      }
+    },
+    "musl-1.2.6": {
+      "base": {
+        "linux-aarch64": {
+          "compatible_compilers": ["23.1.8"],
+          "fat_lto": true,
+          "libcxx_abi": 1,
+          "musl_version": "1.2.6",
+          "profile": "base",
+          "revision": 2,
+          "sha256": "92b0321efc7e01ec3cc9e780c32ab6cf6eb7a8dcf0c366a7b1685ea07ddd7bd1",
+          "triple": "aarch64-unknown-linux-musl",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-aarch64-linux-musl-1.2.6-base-r2.tar.zst",
+          "version": "23.1.8"
+        },
+        "linux-x86_64": {
+          "compatible_compilers": ["23.1.8"],
+          "fat_lto": true,
+          "libcxx_abi": 1,
+          "musl_version": "1.2.6",
+          "profile": "base",
+          "revision": 2,
+          "sha256": "20662542af35fae180c70361caa7026a5051f7b8e23795120cffd52389185ce9",
+          "triple": "x86_64-unknown-linux-musl",
+          "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/llvm-runtimes-23.1.8-20261229/llvm-runtime-23.1.8-x86_64-linux-musl-1.2.6-base-r2.tar.zst",
+          "version": "23.1.8"
+        }
+      }
+    }
+  }
+}

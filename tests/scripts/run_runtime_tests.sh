@@ -24,7 +24,7 @@ digest="$(jq -er '.sha256' <<<"${pin}")"
 echo "${digest}  ${archive}" | sha256sum --check
 jq --arg url "file://${archive}" '.target_runtimes[].url = $url' "${catalog}" >runtime.json
 # An inactive variant must not fetch its own archive, even on a cold cache.
-jq '.target_runtimes[] |= (.url = "file:///missing.tar.zst" | .sha256 = ("0" * 64) | .profile = "asan" | del(.asan_ubsan))' runtime.json >unused.json
+jq '.target_runtimes[] |= (.url = "file:///missing.tar.zst" | .sha256 = ("0" * 64) | .profile = "asan" | del(.asan_ubsan, .fat_lto))' runtime.json >unused.json
 
 if [[ ${profile} != base ]]; then
   # Register the real archive through a base catalogue. Neither the base
@@ -38,6 +38,10 @@ if [[ ${profile} != base ]]; then
     if $profile == "asan" then .sanitizer_catalogs.ubsan = "unused-ubsan.json" else . end
   ' unused.json >base.json
   sed -i '0,/runtime_catalog = "\/\/:runtime.json"/s//runtime_catalog = "\/\/:base.json"/' MODULE.bazel
+  if [[ ${glibc} == 2.39 ]]; then
+    # Exercise inline release profiles on one baseline and sibling files on the other.
+    sed -i '/runtime_catalog = "\/\/:base.json"/a\    runtime_variant = "glibc-2.39",' MODULE.bazel
+  fi
 fi
 
 if [[ ${triple} == *-musl ]]; then
@@ -193,8 +197,28 @@ for pass in warm offline; do
   elif [[ -n ${DISTDIR:-} ]]; then
     download=(--distdir="${DISTDIR}")
   fi
-  build_cmd=("${bazel}" --batch --output_user_root="${tmp}/user" --output_base="${tmp}/${pass}" build
-    "${args[@]}" "${download[@]}")
+  if [[ ${profile} != base && ${glibc} == 2.39 ]]; then
+    # Recreate the inline pin after the offline pass changes the active URL.
+    jq -s --arg profile "${profile}" '
+      (.[0].target_runtimes | map_values(.profile = "base")) as $base |
+      {base: $base, ($profile): .[1].target_runtimes} +
+        (if $profile == "asan" then {ubsan: .[2].target_runtimes} else {} end) |
+      {schema_version: 3, variants: {"glibc-2.39": .}}
+    ' unused.json runtime.json unused-ubsan.json >base.json
+  fi
+  startup=("${bazel}" --batch --output_user_root="${tmp}/user" --output_base="${tmp}/${pass}")
+  build_cmd=("${startup[@]}" build "${args[@]}" "${download[@]}")
+  if jq -e '.fat_lto == true' <<<"${pin}" >/dev/null; then
+    # Exercise the same package with native linking and full LTO on both ABIs.
+    link_flags=()
+    if [[ ${triple} == *-musl ]]; then
+      link_flags+=(--features=fully_static_link)
+    fi
+    for link in -fat_lto_link fat_lto_link; do
+      build --features=fat_lto_objects "--features=${link}" "${link_flags[@]}" //:runtime
+      bazel-bin/runtime
+    done
+  fi
   if [[ ${triple} == *-musl ]]; then
     check_musl dynamic
     check_musl static
@@ -239,6 +263,12 @@ for pass in warm offline; do
       grep -F '/libclang_rt.fuzzer.a' "${tmp}/build.log" | grep -F '_runtime_linux_' | sed -n '1p'
       bazel-bin/fuzzer -runs=1
     fi
+  fi
+  if [[ ${pass} == offline ]]; then
+    # No network or local archive URL. Reuse the original bytes by digest.
+    "${startup[@]}" run "${args[@]}" "${download[@]}" "${runtime_args[@]}" @tc//:export_runtime -- --output=dist
+    cmp "${archive}" dist/*.tar.zst
+    jq -se 'length == 2 and .[0] == .[1]' runtime.json dist/*.json
   fi
 done
 

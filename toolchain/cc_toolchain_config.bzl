@@ -1175,6 +1175,7 @@ def cc_toolchain_config(
     if target_os == "linux":
         extra_known_features = extra_known_features + link_features(
             name,
+            default_lld = not linker_path,
             test_mold = test_mold,
             release_mold = fat_lto_mold,
             llvmgold = fat_lto_llvmgold,

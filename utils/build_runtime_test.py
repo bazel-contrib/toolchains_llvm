@@ -34,7 +34,12 @@ class RuntimeTest(unittest.TestCase):
 
     def test_reject_invalid_selection_before_fetching(self):
         for args in (
+            ["--triple", runtime.DARWIN, "--profile", "asan"],
+            ["--triple", runtime.DARWIN, "--from-source", "--compiler-package", "23.1.8.1"],
+            ["--triple", runtime.DARWIN, "--compiler-rt-version", "23.1.6"],
             ["--profile", "msan"],
+            ["--fat-lto"],
+            ["--from-source", "--compiler-package", "23.1.8.1", "--fat-lto", "--profile", "asan"],
             ["--revision", "0"],
             ["--glibc-version", "2.36"],
             ["--glibc-version", "2.40", "--from-source", "--compiler-package", "23.1.8.1"],
@@ -50,6 +55,15 @@ class RuntimeTest(unittest.TestCase):
         ):
             with self.subTest(args=args), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 self.run_updater(*args)
+
+    def test_fat_lto_checks_each_member(self):
+        fat = "File: libc++.a(a.o)\n .text PROGBITS\n .llvm.lto PROGBITS\n"
+        for sections in (fat, fat + fat.replace(".llvm.lto", ".data"), fat + fat.replace(".text", ".data")):
+            with mock.patch.object(subprocess, "check_output", side_effect=["a.o\nb.o\n", sections]):
+                with self.assertRaisesRegex(ValueError, "FatLTO"):
+                    runtime.check_fat_lto(self.root, self.root / "libc++.a")
+        with mock.patch.object(subprocess, "check_output", side_effect=["a.o\nb.o\n", fat + fat]):
+            runtime.check_fat_lto(self.root, self.root / "libc++.a")
 
     def test_cached_input_is_verified(self):
         path = self.root / "input"
@@ -107,6 +121,31 @@ class RuntimeTest(unittest.TestCase):
             self.assertEqual(profile in ("asan", "ubsan"),
                              any(n.endswith("libclang_rt.ubsan_standalone_cxx.a") for n in files))
             self.assertEqual(profile == "ubsan", any(n.endswith("libclang_rt.ubsan_standalone.a") for n in files))
+
+    @unittest.skipUnless(shutil.which("zstd"), "needs zstd")
+    def test_darwin_uses_sdk_libcxx(self):
+        src = self.root / ("llvm-project-" + VERSION + ".src.tar.xz")
+        with tarfile.open(src, "w:xz") as tar:
+            tar.addfile(tarfile.TarInfo(f"llvm-project-{VERSION}.src/compiler-rt/include/sanitizer/asan_interface.h"))
+            for name in ("llvm", "compiler-rt"):
+                tar.addfile(tarfile.TarInfo(f"llvm-project-{VERSION}.src/{name}/LICENSE.TXT"))
+        prefix = f"LLVM-{VERSION}-macOS-ARM64"
+        binary = self.root / (prefix + ".tar.zst")
+        files = runtime.runtime_files(VERSION, runtime.DARWIN, "base")
+        for name in [*files, "bin/clang", "include/c++/v1/string", "lib/libc++.dylib"]:
+            path = self.root / "binary" / prefix / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(name)
+        runtime.pack(self.root / "binary", binary)
+        with mock.patch.object(runtime, "load_jsonc", return_value={binary.name: runtime.sha256(binary)}):
+            self.run_updater("--triple", runtime.DARWIN, "--source-sha256", runtime.sha256(src))
+        [catalog] = self.output.glob("*.json")
+        pin = json.loads(catalog.read_text())["target_runtimes"]["darwin-aarch64"]
+        self.assertNotIn("libcxx_abi", pin)
+        raw = subprocess.check_output(["zstd", "-dc", catalog.with_suffix(".tar.zst")])
+        with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+            self.assertCountEqual(tar.getnames(), [*files, "licenses/llvm.txt", "licenses/compiler-rt.txt",
+                                                  "include/sanitizer/asan_interface.h", "runtime.json"])
 
     @unittest.skipUnless(shutil.which("zstd"), "needs zstd")
     def test_repack_is_pinned_reproducible_and_minimal(self):

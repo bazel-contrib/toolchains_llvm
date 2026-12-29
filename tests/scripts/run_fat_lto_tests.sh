@@ -111,6 +111,25 @@ check_selective_links 'Linker: LLD'
 check_linker guarded 'mold 3.'
 check_linker plain 'Linker: LLD'
 
+# The separate layout feature belongs on LLD final links only.
+check_layout() {
+  local binary="$1" expected="$2"
+  local result=absent
+  test -s "${bin}/${binary}-0.params"
+  if grep -Fq -- 'keep-text-section-prefix' "${bin}/${binary}-0.params"; then
+    result=present
+  fi
+  [[ ${result} == "${expected}" ]] || {
+    echo >&2 "Unexpected text layout on ${binary}"
+    exit 1
+  }
+}
+check_layout guarded absent
+check_layout plain absent
+check_layout marker_only present
+check_layout release present
+check_layout libshared.so present
+
 # Bazel retains control of indexing, backend actions and the final link.
 "${bazel_test[@]}" "${features[@]}" --features=thin_lto //:guarded //:release
 check_linker guarded 'Linker: LLD'
@@ -132,3 +151,5 @@ check_selective_links 'mold 3.'
 run_targets "${features[@]}" //:native_actions
 check_selective_links 'mold 3.'
 check_linker guarded 'mold 3.'
+check_layout release absent
+check_layout libshared.so absent

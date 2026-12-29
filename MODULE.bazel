@@ -53,3 +53,12 @@ use_repo(
 
 # TODO: Remove when protobuf is released with a version of rules_python that supports 8.x
 bazel_dep(name = "rules_python", version = "1.0.0", dev_dependency = True)
+
+# Build release packages independently of the consumer catalogue. The first
+# release of a new version cannot depend on an already published runtime.
+runtime_producer = use_repo_rule("//toolchain:runtime_export.bzl", "runtime_producer")
+
+runtime_producer(
+    name = "llvm_toolchain",
+    dev_dependency = True,
+)

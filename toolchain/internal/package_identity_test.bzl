@@ -13,7 +13,7 @@
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load(":distributions_repo.bzl", "archive_version", "archive_versions", "compiler_version", "load_distribution_files")
-load(":llvm_distributions.bzl", "download_llvm", "required_llvm_version_rctx", "testing")
+load(":llvm_distributions.bzl", "download_llvm", "required_llvm_version_rctx", "select_hermetic_package", "testing")
 
 _ARCHIVE = "llvm-toolchain-minimal-23.1.6-linux-amd64-musl.tar.zst"
 _OLD = "https://example.test/releases/llvm-23.1.6-9/" + _ARCHIVE
@@ -107,6 +107,19 @@ def _parsing_test_impl(ctx):
 
 def _selection_test_impl(ctx):
     env = unittest.begin(ctx)
+    data = _data()
+    data[_NEW.replace("23.1.6", "23.1.8")] = "4" * 64
+    data[_NEW.replace("23.1.6", "23.1.0")] = "3" * 64
+    for selector, compatible, expected in [
+        ("first:major==23", ["23.1.6", "23.1.8"], "23.1.6.10"),
+        ("latest:major==23", ["23.1.0", "23.1.6"], "23.1.6.10"),
+        ("23.1.6.9", ["23.1.6"], "23.1.6.9"),
+        ("latest:major==22", ["23.1.6"], None),
+        ("23.1.6", ["23.1.8"], None),
+        ("latest", [], None),
+    ]:
+        package = select_hermetic_package(_rctx(data), "catalogue", _HOST, selector, compatible, "9.3.2")
+        asserts.equals(env, expected, package.package_version if package else None)
     for reverse in [False, True]:
         data = _data(reverse)
         conventional_data = {"LLVM-23.1.6.9-Linux-X64.tar.xz": "1" * 64, "LLVM-23.1.6.10-Linux-X64.tar.xz": "2" * 64}

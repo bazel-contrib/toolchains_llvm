@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from runtime_catalogues import ARCHES, DOWNLOAD, SANITIZERS, collect, release_notes, sha256, write_json
+from runtime_catalogues import ARCHES, DOWNLOAD, SANITIZERS, collect, release_notes, sha256, write_index, write_json
 
 TAG = "llvm-runtimes-23.1.8-20261228"
 
@@ -37,21 +37,28 @@ class RuntimeCataloguesTest(unittest.TestCase):
                              compatible_compilers=[self.version], libcxx_abi=1)
                 if profile == "asan":
                     entry["asan_ubsan"] = True
+                if profile == "base":
+                    entry["fat_lto"] = True
                 family, baseline = libc.split("-")
                 entry[family + "_version"] = baseline
                 write_json(pin, dict(schema_version=2, target_runtimes={target: entry}))
                 for file in (pin, archive):
                     self.assets[file.name] = "sha256:" + sha256(file)
 
-    def test_separate_abis_and_sanitizers(self):
-        catalogs = collect(self.root, self.version, self.assets, TAG)
-        self.assertEqual(len(catalogs), 11)
-        self.assertNotIn("sanitizer_catalogs", catalogs["linux-musl-1.2.6-23.1.8.json"])
-        for name in ("linux-glibc-2.28", "linux-glibc-2.39"):
-            base = catalogs[f"{name}-23.1.8.json"]
-            self.assertEqual(set(base["sanitizer_catalogs"]), set(SANITIZERS))
-            for feature, filename in base["sanitizer_catalogs"].items():
-                pins = catalogs[filename]["target_runtimes"]
+    def test_index_retains_older_releases_and_excludes_standalone_files(self):
+        for name in ["22.1.8", "23.1.8", "23.1.8-linux-glibc-2.28-asan", "index"]:
+            write_json(self.root / (name + ".json"), {})
+        self.assertEqual(json.loads(write_index(self.root).read_text()), ["22.1.8.json", "23.1.8.json"])
+
+    def test_release_groups_abis_and_profiles(self):
+        catalog = collect(self.root, self.version, self.assets, TAG)
+        self.assertEqual(catalog["schema_version"], 3)
+        groups = catalog["variants"]
+        self.assertEqual(set(groups), {"glibc-2.28", "glibc-2.39", "musl-1.2.6"})
+        self.assertEqual(set(groups["musl-1.2.6"]), {"base"})
+        for name in ("glibc-2.28", "glibc-2.39"):
+            self.assertEqual(set(groups[name]), {"base", *SANITIZERS})
+            for feature, pins in groups[name].items():
                 self.assertEqual({p["glibc_version"] for p in pins.values()}, {name.split("-")[-1]})
                 self.assertEqual(set(pins), {"linux-x86_64", "linux-aarch64"})
                 self.assertEqual({p["profile"] for p in pins.values()}, {feature})
@@ -61,10 +68,35 @@ class RuntimeCataloguesTest(unittest.TestCase):
         title, body = release_notes(catalogs, self.version, "2026-12-28T10:20:11Z", 1234)
         self.assertEqual(title, "LLVM 23.1.8 Linux runtimes (2026-12-28)")
         self.assertIn("actions/runs/1234", body)
-        self.assertIn("runtimes:linux-glibc-2.28-23.1.8.json", body)
+        self.assertIn("runtimes:23.1.8.json", body)
+        self.assertIn('llvm_version = "23.1.8"', body)
+        self.assertIn('remove `llvm_source = "prefer-hermetic"`', body)
         self.assertIn("--features=asan --features=ubsan", body)
         for name in self.assets:
             self.assertEqual(body.count("/" + name + ")"), 1)
+
+    def test_combined_release(self):
+        folder = self.root / "llvm-runtime-aarch64-darwin-base"
+        folder.mkdir()
+        pin = folder / "llvm-runtime-23.1.5-aarch64-apple-darwin-r1.json"
+        archive = pin.with_suffix(".tar.zst")
+        archive.write_bytes(b"darwin")
+        entry = dict(version="23.1.5", triple="aarch64-apple-darwin", revision=1, profile="base",
+                     compatible_compilers=["23.1.5", self.version], sha256=sha256(archive),
+                     url=f"{DOWNLOAD}/{TAG}/{archive.name}")
+        write_json(pin, dict(schema_version=1, target_runtimes={"darwin-aarch64": entry}))
+        for file in (pin, archive):
+            self.assets[file.name] = "sha256:" + sha256(file)
+        catalogs = collect(self.root, self.version, self.assets, TAG)
+        self.assertEqual(catalogs["variants"]["darwin"]["base"]["darwin-aarch64"], entry)
+        title, body = release_notes(catalogs, self.version, "2026-12-29T10:20:11Z", 1234)
+        self.assertIn("Linux and macOS", title)
+        self.assertIn("FatLTO", body)
+        for name in self.assets:
+            self.assertEqual(body.count("/" + name + ")"), 1)
+        pin.unlink()
+        with self.assertRaisesRegex(ValueError, "one runtime catalogue"):
+            collect(self.root, self.version, self.assets, TAG)
 
     def test_missing_public_asset(self):
         self.assets.pop(next(iter(self.assets)))
