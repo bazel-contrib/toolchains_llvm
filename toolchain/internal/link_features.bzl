@@ -153,7 +153,42 @@ def _fat_lto(name, lld, mold, llvmgold, without_thin_lto):
     )
     return _requested("fat_lto_objects", [":" + name + "_fat_objects", ":" + name + "_fat_link"])
 
-def link_features(name, *, test_mold, release_mold, llvmgold, lld, llvm_major):
+def _preserve_text_sections(name, default_lld, release_lld, has_fat_lto):
+    # Only non-test executables and final shared libraries use this layout.
+    # A FatLTO release link may switch away from the configured default.
+    if not default_lld and not (has_fat_lto and release_lld):
+        return []
+    requires = []
+    if has_fat_lto and default_lld != release_lld:
+        fat = ":" + name + "_fat_link"
+        if release_lld:
+            cc_feature_constraint(
+                name = name + "_release_lld",
+                all_of = [fat, ":" + name + "_allow_fat_lto"],
+            )
+            requires = [":" + name + "_release_lld"]
+        else:
+            cc_feature_constraint(
+                name = name + "_default_lld",
+                none_of = [fat],
+            )
+            requires = _requested("fat_lto_objects", [":" + name + "_default_lld"])
+    cc_args(
+        name = name + "_preserve_text_args",
+        actions = _FINAL_LINKS,
+        args = ["-Wl,-z,keep-text-section-prefix"],
+        requires_any_of = requires,
+        requires_false = "@rules_cc//cc/toolchains/variables:is_cc_test",
+    )
+    label = name + "_preserve_text_sections"
+    cc_feature(
+        name = label,
+        feature_name = "preserve_text_sections",
+        args = [":" + name + "_preserve_text_args"],
+    )
+    return [":" + label] if default_lld else _requested("fat_lto_objects", [":" + label])
+
+def link_features(name, *, test_mold, release_mold, llvmgold, lld, llvm_major, default_lld):
     """Declare independent Linux link options and their sandbox inputs."""
 
     # Preserve Bazel's existing indexing, backend and final link protocol.
@@ -175,6 +210,7 @@ def link_features(name, *, test_mold, release_mold, llvmgold, lld, llvm_major):
             linkers = linkers + _requested("fat_lto_objects", [release_mold])
             plugins = _requested("fat_lto_objects", [llvmgold])
 
+    features = features + _preserve_text_sections(name, default_lld, not llvmgold, llvm_major >= 18)
     _optional_linker_files(name = name + "_optional_linker_files", linkers = linkers, plugins = plugins)
     native.config_setting(
         name = name + "_supports_start_end_lib",

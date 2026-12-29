@@ -277,7 +277,24 @@ settings produce an `INCOMPATIBLE LLVM DISTRIBUTION` error. See
 [distribution catalogue profiles](docs/distribution-catalogues.md) for the schema
 and MSan-specific configuration.
 
-Use the opt-in catalogue to select checksum-pinned
+With Bzlmod, select the compiler and its prebuilt target runtime together.
+
+```starlark
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_source = "prefer-hermetic",
+    llvm_version = "latest:major==23",
+    glibc_version = "2.28",
+)
+```
+
+`prefer-hermetic` considers only compatible hermetic compiler and runtime pairs
+when at least one matches. Otherwise it selects an official LLVM release.
+Use `hermetic` to require a pair. Omitting the source keeps the existing
+catalogue behavior. See [automatic runtime selection](docs/distribution-catalogues.md#automatic-runtime-selection)
+for per-platform overrides, musl and Darwin.
+
+For manual configuration, use the opt-in catalogue to select checksum-pinned
 [hermetic-LLVM compiler packages](https://github.com/hermeticbuild/hermetic-llvm/releases/tag/llvm-23.1.8-1).
 
 ```starlark
@@ -305,11 +322,11 @@ For prebuilt **libc++** with hermetic-LLVM 23.1.8.1 on Linux glibc, replace
 the `stdlib` setting with the following attribute on `llvm.toolchain`.
 
 ```starlark
-runtime_catalog = "@toolchains_llvm//toolchain/distributions/runtimes:linux-glibc-2.28-23.1.8.json",
+runtime_catalog = "@toolchains_llvm//toolchain/distributions/runtimes:23.1.8-linux-glibc-2.28.json",
 ```
 
 This selects the glibc 2.28 deployment sysroot on native Linux builds.
-Use `linux-glibc-2.39-23.1.8.json` to target glibc 2.39.
+Use `23.1.8-linux-glibc-2.39.json` to target glibc 2.39.
 Bazel selects the base runtime or the matching `--features=asan`,
 `--features=tsan`, `--features=msan` or `--features=ubsan` archive for x86-64
 or AArch64. Combined `--features=asan --features=ubsan` uses the ASan archive.
@@ -1532,6 +1549,21 @@ The toolchain supports Bazel's `layering_check` feature, which relies on
 deps (also known as "depend on what you use") for `cc_*` rules. This feature
 can be enabled by enabling the `layering_check` feature on a per-target,
 per-package or global basis.
+
+### Preserve hot and cold code sections (Linux)
+
+Set `features = ["preserve_text_sections"]` on a `cc_binary` or
+`cc_shared_library` to pass `-z keep-text-section-prefix` to bundled LLD.
+This preserves distinct output sections such as `.text.hot`,
+`.text.unlikely` and `.text.split` when the compiler emits them.
+The feature leaves test links and alternative linkers unchanged.
+
+For profile-guided optimization, enable the feature on both the training
+and profile-use builds. A training binary can have cold paths before a
+profile exists. The measured profile can identify additional hot functions
+and cold blocks. This option does not enable profiling or machine-function
+splitting. To combine it with selective full LTO, set
+`features = ["fat_lto_link", "preserve_text_sections"]` on release targets.
 
 ### Selective FatLTO (Linux)
 

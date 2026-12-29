@@ -103,6 +103,7 @@ common_attrs = {
 
 llvm_repo_attrs = dict(common_attrs)
 llvm_repo_attrs.update({
+    "darwin_runtime_catalog": attr.label(allow_single_file = True, doc = "Internal Darwin compiler-rt and libLTO catalogue."),
     "llvm_version": attr.string(
         doc = ("One of the supported versions of LLVM, e.g. 12.0.0; used with the " +
                "`auto` value for the `distribution` attribute, and as a default value " +
@@ -178,6 +179,7 @@ _compiler_configuration_attrs = {
         allow_single_file = [".json", ".jsonc"],
         doc = "Optional standalone target_runtimes catalogue. On an llvm.toolchain tag, its sanitizer_catalogs map also registers feature-selected runtime variants. Explicit target toolchain roots take precedence.",
     ),
+    "catalogue_musl_sysroot": attr.label(doc = "Internal native musl C sysroot for an automatic runtime."),
     "catalogue_glibc_roots": attr.label_keyed_string_dict(
         doc = "Internal: lazy GNU/Linux sysroots for versioned runtime catalogues.",
     ),

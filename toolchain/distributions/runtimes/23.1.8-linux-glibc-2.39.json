@@ -1,9 +1,9 @@
 {
   "sanitizer_catalogs": {
-    "asan": "linux-glibc-2.39-asan-23.1.8.json",
-    "msan": "linux-glibc-2.39-msan-23.1.8.json",
-    "tsan": "linux-glibc-2.39-tsan-23.1.8.json",
-    "ubsan": "linux-glibc-2.39-ubsan-23.1.8.json"
+    "asan": "23.1.8-linux-glibc-2.39-asan.json",
+    "msan": "23.1.8-linux-glibc-2.39-msan.json",
+    "tsan": "23.1.8-linux-glibc-2.39-tsan.json",
+    "ubsan": "23.1.8-linux-glibc-2.39-ubsan.json"
   },
   "schema_version": 2,
   "target_runtimes": {

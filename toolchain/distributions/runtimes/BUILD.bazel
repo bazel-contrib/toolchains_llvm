@@ -1,2 +1,2 @@
-# Each file pins one profile for the supported Linux targets.
+# index.json lists the base catalogues. Sanitizers are loaded through their base.
 exports_files(glob(["*.json"]))

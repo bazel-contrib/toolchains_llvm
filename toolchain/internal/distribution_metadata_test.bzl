@@ -19,6 +19,7 @@ load(":distribution_metadata.bzl", "catalogue_metadata", "catalogue_target_roots
 load(":distributions_repo.bzl", "archive_version", "load_distribution_files")
 load(":llvm_distributions.bzl", "testing")
 load(":runtime_distributions.bzl", "runtime_entries", "runtime_package", "sanitizer_catalogs", "verify_manifest")
+load(":runtime_selection.bzl", "compatible_runtimes")
 
 _ARCHIVE = "llvm-toolchain-minimal-23.1.2-linux-amd64-musl.tar.zst"
 _META = {
@@ -84,6 +85,28 @@ _invalid_catalogs = rule(implementation = _invalid_catalogs_impl, attrs = {"chan
 
 def _runtime_test_impl(ctx):
     env = unittest.begin(ctx)
+    darwin = dict(_PIN, version = "23.1.2", triple = "aarch64-apple-darwin")
+    darwin.pop("libcxx_abi")
+    data = {
+        "darwin": {"darwin-aarch64": darwin},
+        "glibc": {"linux-x86_64": dict(_PIN, glibc_version = "2.28")},
+        "musl": {"linux-x86_64": dict(_PIN, triple = "x86_64-unknown-linux-musl", musl_version = "1.2.6")},
+    }
+    repo = struct(path = str, read = lambda name: json.encode(dict(schema_version = 1 if name == "darwin" else 2, target_runtimes = data[name])))
+    for target, glibc, musl, selected in [
+        ("linux-x86_64", "2.28", "", "glibc"),
+        ("linux-x86_64", "", "1.2.6", "musl"),
+        ("linux-x86_64", "2.39", "", None),
+        ("linux-aarch64", "2.28", "", None),
+        ("darwin-aarch64", "2.28", "", "darwin"),
+        ("darwin-x86_64", "", "", None),
+    ]:
+        pins = compatible_runtimes(repo, data.keys(), target, glibc, musl)
+        asserts.equals(env, {"23.1.2": selected, "23.1.3": selected} if selected else {}, pins)
+    data["local"] = data["glibc"]
+    pins = compatible_runtimes(repo, ["glibc"], "linux-x86_64", "2.28", "", ["local"])
+    asserts.equals(env, {"23.1.2": "local", "23.1.3": "local"}, pins)
+    _check_pin(dict(_PIN, fat_lto = True), {"method": "source"})
     catalogs = _test_catalogs()
     asserts.equals(env, 1, len(catalogs))
     asserts.equals(env, ["asan"], catalogs[0].features)
@@ -400,6 +423,9 @@ def distribution_metadata_test_suite(name):
         ("checksum", {"sha256": "g" * 64}, {}, "pinned SHA-256"),
         ("url", {"url": "http://example.test"}, {}, "HTTPS or local"),
         ("profile", {"profile": "unknown"}, {}, "unsupported runtime profile"),
+        ("fat_profile", {"profile": "asan", "fat_lto": True}, {}, "Linux base runtime"),
+        ("fat_manifest", {"fat_lto": True}, {"fat_lto": None}, "manifest mismatch for fat_lto"),
+        ("fat_repack", {"fat_lto": True}, {}, "FatLTO requires a source build"),
         ("legacy_schema", {"glibc_version": "2.28", "catalog_schema": 1}, {}, "requires schema_version 2"),
         ("missing_libc", {"catalog_schema": 2}, {}, "requires schema_version 2"),
         ("legacy_manifest", {"glibc_version": "2.28"}, {"schema_version": 1}, "manifest schema_version mismatch"),

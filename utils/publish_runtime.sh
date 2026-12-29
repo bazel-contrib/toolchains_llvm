@@ -49,11 +49,15 @@ for dir in "$@"; do
   archive="${pin%.json}.tar.zst"
   digest="$(jq -er --arg url "${base}/${archive##*/}" \
     '.schema_version as $schema | .target_runtimes | to_entries | select(length == 1) | .[] |
-     select(.key == "linux-x86_64" or .key == "linux-aarch64") |
-     (.key | ltrimstr("linux-")) as $arch | .value |
-     select($schema == (if has("glibc_version") or has("musl_version") then 2 else 1 end)) |
-     select(.url == $url and (.triple == ($arch + "-unknown-linux-gnu") or
-                              .triple == ($arch + "-unknown-linux-musl"))) |
+     .key as $target | (.key | ltrimstr("linux-")) as $arch | .value |
+     select(.url == $url) |
+     select(if $target == "darwin-aarch64" then
+       $schema == 1 and .triple == "aarch64-apple-darwin" and .profile == "base"
+     else
+       ($target == "linux-x86_64" or $target == "linux-aarch64") and
+       $schema == (if has("glibc_version") or has("musl_version") then 2 else 1 end) and
+       (.triple == ($arch + "-unknown-linux-gnu") or .triple == ($arch + "-unknown-linux-musl"))
+     end) |
      .sha256 | select(test("^[0-9a-f]{64}$"))' "${pin}")"
   echo "${digest}  ${archive}" | shasum -a 256 --check
   archives+=("${archive}")

@@ -207,6 +207,8 @@ def llvm_config_impl(rctx):
         standalone,
     )
     sysroots = dict(rctx.attr.sysroot)
+    if rctx.attr.catalogue_musl_sysroot:
+        sysroots[_os_arch_pair(os, arch)] = str(rctx.attr.catalogue_musl_sysroot)
     target_distribution_metadata = {}
     for target, root in target_toolchain_roots.items():
         if target in standalone and root == runtime_repositories.get(target):

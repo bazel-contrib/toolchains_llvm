@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Produce an independently pinned Linux libc++ runtime and Bazel catalogue."""
+"""Produce an independently pinned Linux or Darwin runtime and Bazel catalogue."""
 
 import argparse
 import hashlib
@@ -93,7 +93,15 @@ def source_digest(version, filename):
     raise ValueError(f"no release digest for {filename}, supply a verified source SHA-256")
 
 
+DARWIN = "aarch64-apple-darwin"
+
+
 def runtime_files(version, triple, profile):
+    if triple == DARWIN:
+        directory = f"lib/clang/{version.split('.')[0]}/lib/darwin/"
+        return ["lib/libLTO.dylib", directory + "libclang_rt.osx.a", directory + "libclang_rt.profile_osx.a",
+                *[directory + f"libclang_rt.{san}_osx_dynamic.dylib" for san in ("asan", "lsan", "tsan", "ubsan")],
+                *[directory + f"libclang_rt.{name}_osx.a" for name in ("fuzzer", "fuzzer_no_main")]]
     lib = f"lib/{triple}/"
     resources = f"lib/clang/{version.split('.')[0]}/lib/{triple}/"
     files = [lib + name for name in CXX]
@@ -105,7 +113,7 @@ def runtime_files(version, triple, profile):
     ]
 
 
-def repack(archive, prefix, dest, files):
+def repack(archive, prefix, dest, files, *, include_cxx=True):
     # LLVM zstd releases can require a 1 GiB window. Stream a small subset
     # directly to staging, without unpacking a multi-gigabyte compiler.
     decompress = ["xz", "-dc"] if archive.suffix == ".xz" else ["zstd", "-dc", "--long=30"]
@@ -116,8 +124,8 @@ def repack(archive, prefix, dest, files):
             for member in tar:
                 name = member.name.removeprefix(prefix + "/")
                 if name == member.name or not (
-                    name.startswith("include/c++/v1/") or name in files or
-                    (name.startswith(MODULES + "/") and name.endswith(".inc")) or
+                    (include_cxx and name.startswith("include/c++/v1/")) or name in files or
+                    (include_cxx and name.startswith(MODULES + "/") and name.endswith(".inc")) or
                     (name.endswith(".a.syms") and name.removesuffix(".syms") in files)
                 ):
                     continue
@@ -171,7 +179,18 @@ def musl_sysroot(arch, dest, fetch):
     return dest
 
 
-def build_source(src, compiler, work, triple, profile, jobs, dest, files, sysroot=None):
+def check_fat_lto(tools, archive):
+    """Check every member before advertising both native code and LLVM IR."""
+    members = subprocess.check_output([tools / "llvm-ar", "t", archive], text=True).splitlines()
+    sections = subprocess.check_output([tools / "llvm-readelf", "-SW", archive], text=True)
+    objects = re.split(r"^File: ", sections, flags=re.MULTILINE)[1:]
+    if not members or len(objects) != len(members) or any(
+        ".llvm.lto " not in obj or ".text" not in obj for obj in objects
+    ):
+        raise ValueError(f"expected native code and FatLTO bitcode in every member of {archive}")
+
+
+def build_source(src, compiler, work, triple, profile, jobs, dest, files, sysroot=None, *, fat_lto=False):
     """Build all target libraries together using the pinned execution compiler."""
     if platform.system() != "Linux" or platform.machine() != triple.split("-")[0]:
         raise ValueError("source builds require a native Linux host matching " + triple)
@@ -201,6 +220,10 @@ def build_source(src, compiler, work, triple, profile, jobs, dest, files, sysroo
         "COMPILER_RT_BUILD_XRAY": "OFF", "COMPILER_RT_BUILD_LIBFUZZER": "ON" if profile == "asan" else "OFF",
         "COMPILER_RT_BUILD_MEMPROF": "OFF", "COMPILER_RT_BUILD_ORC": "OFF",
     }
+    if fat_lto:
+        # Keep libunwind, startup objects and compiler-rt native.
+        for library in ("LIBCXX", "LIBCXXABI"):
+            opts[library + "_ADDITIONAL_COMPILE_FLAGS"] = "-flto=full;-ffat-lto-objects"
     if sysroot:
         opts["CMAKE_SYSROOT"] = sysroot
     if triple.endswith("-musl"):
@@ -217,6 +240,9 @@ def build_source(src, compiler, work, triple, profile, jobs, dest, files, sysroo
                        env=env, check=True)
 
     build("build")
+    if fat_lto:
+        for library in ("libc++.a", "libc++abi.a"):
+            check_fat_lto(tools, stage / "lib" / triple / library)
     cxx = stage
     if profile == "msan":
         # Do not instrument compiler-rt itself. Produce a second C++ stack.
@@ -278,10 +304,12 @@ def stage_release(args, work, version, source_sha256, fetch):
                     source_sha256 or source_digest(version, src_name))
     src = work / "src"
     src.mkdir()
+    darwin = triple == DARWIN
+    licenses = ("llvm", "compiler-rt") if darwin else LICENSES
     components = list(SOURCE_DIRS) if args.from_source else []
-    if profile != "base" and not args.from_source:
+    if darwin or (profile != "base" and not args.from_source):
         components.append("compiler-rt/include/sanitizer")
-    components.extend(name + "/LICENSE.TXT" for name in LICENSES if name not in components)
+    components.extend(name + "/LICENSE.TXT" for name in licenses if name not in components)
     subprocess.run(["tar", "-xf", src_tar, "-C", src, "--strip-components=1",
                     *[src_name.removesuffix(".tar.xz") + "/" + name for name in components]], check=True)
 
@@ -304,20 +332,25 @@ def stage_release(args, work, version, source_sha256, fetch):
             sysroot = musl_sysroot(arch, work / "sysroot", fetch)
         elif args.glibc_version:
             sysroot = glibc_sysroot(arch, args.glibc_version, work / "sysroot", fetch)
-        build_source(src, compiler, work, triple, profile, args.jobs, root, files, sysroot)
+        build_source(src, compiler, work, triple, profile, args.jobs, root, files, sysroot, fat_lto=args.fat_lto)
     else:
-        prefix = f"LLVM-{version}-Linux-{ARCHES[arch][0]}"
+        prefix = f"LLVM-{version}-macOS-ARM64" if darwin else f"LLVM-{version}-Linux-{ARCHES[arch][0]}"
         catalog = load_jsonc(ROOT / "toolchain/distributions/github.jsonc")
         asset = prefix + (".tar.zst" if prefix + ".tar.zst" in catalog else ".tar.xz")
         if asset not in catalog:
-            raise ValueError(f"no pinned official {prefix} release, try --from-source")
+            raise ValueError(f"no pinned official {prefix} release" + ("" if darwin else ", try --from-source"))
         url = f"https://github.com/llvm/llvm-project/releases/download/llvmorg-{version}/{asset}"
-        repack(fetch(url, catalog[asset]), prefix, root, files)
-    if profile != "base":
+        repack(fetch(url, catalog[asset]), prefix, root, files, include_cxx=not darwin)
+    if darwin or profile != "base":
         shutil.copytree(src / "compiler-rt/include/sanitizer", root / "include/sanitizer")
     for name in files:
         if not (root / name).is_file() or not (root / name).stat().st_size:
             raise ValueError("missing runtime file " + name)
+    (root / "licenses").mkdir()
+    for name in licenses:
+        shutil.copyfile(src / name / "LICENSE.TXT", root / "licenses" / (name + ".txt"))
+    if darwin:
+        return root
     for module in ("std", "std.compat"):
         if not any((root / MODULES / module).glob("*.inc")):
             raise ValueError("missing libc++ module fragments for " + module)
@@ -328,9 +361,6 @@ def stage_release(args, work, version, source_sha256, fetch):
     expected = f"define _LIBCPP_VERSION {major * 10000 + minor * 100 + patch}"
     if not any(line.lstrip("# ").strip() == expected for line in (root / "include/c++/v1/__config").read_text().splitlines()):
         raise ValueError("libc++ headers do not match runtime version " + version)
-    (root / "licenses").mkdir()
-    for name in LICENSES:
-        shutil.copyfile(src / name / "LICENSE.TXT", root / "licenses" / (name + ".txt"))
     return root
 
 
@@ -374,8 +404,12 @@ def produce(args, work):
             (other / path).rename(root / path)
     identity = dict(version=version, revision=args.revision, triple=triple, libcxx_abi=1, profile=profile,
                     compatible_compilers=sorted(set([rt, *args.compatible_compiler])))
+    if triple == DARWIN:
+        del identity["libcxx_abi"]
     if profile == "asan":
         identity["asan_ubsan"] = True
+    if args.fat_lto:
+        identity["fat_lto"] = True
     if args.glibc_version:
         identity["glibc_version"] = args.glibc_version
     elif triple.endswith("-musl"):
@@ -394,7 +428,7 @@ def produce(args, work):
         url = args.base_url.rstrip("/") + "/" + filename if args.base_url else (output / filename).as_uri()
         entry = dict(identity, sha256=digest, url=url)
         catalog = Path(pending) / (basename + ".json")
-        write_json(catalog, dict(schema_version=schema, target_runtimes={"linux-" + arch: entry}))
+        write_json(catalog, dict(schema_version=schema, target_runtimes={("darwin-" if triple == DARWIN else "linux-") + arch: entry}))
         for artifact in [archive, catalog]:
             final = output / artifact.name
             if not final.exists():
@@ -411,12 +445,13 @@ def main():
     parser.add_argument("--compiler-rt-version", help="Use this release of compiler-rt with the selected libc++")
     parser.add_argument("--compiler-rt-source-sha256", help="Pin the separate compiler-rt source and license input")
     parser.add_argument("--revision", type=int, default=1)
-    parser.add_argument("--triple", choices=[f"{a}-unknown-linux-{abi}" for a in ARCHES for abi in ("gnu", "musl")],
+    parser.add_argument("--triple", choices=[f"{a}-unknown-linux-{abi}" for a in ARCHES for abi in ("gnu", "musl")] + [DARWIN],
                         default="x86_64-unknown-linux-gnu")
     parser.add_argument("--glibc-version", choices=["2.28", "2.36", "2.39"],
                         help="Build for a pinned GNU/Linux deployment sysroot")
     parser.add_argument("--profile", choices=list(SANITIZERS), default="base")
     parser.add_argument("--from-source", action="store_true")
+    parser.add_argument("--fat-lto", action="store_true", help="Embed full LTO bitcode in native libc++ and libc++abi objects")
     parser.add_argument("--compiler-package", help="Pinned hermetic-LLVM package for source builds, e.g. 23.1.8.1")
     parser.add_argument("--compatible-compiler", action="append", default=[],
                         help="Additional exact compiler version verified with this runtime (repeatable)")
@@ -437,12 +472,16 @@ def main():
         parser.error("use an HTTPS or absolute file URL")
     if args.jobs < 1 or args.revision < 1:
         parser.error("jobs and revision must be positive")
+    if args.triple == DARWIN and (args.from_source or args.profile != "base" or rt != args.version):
+        parser.error("Darwin repacks compiler-rt and libLTO together from one official release")
     if args.glibc_version and (not args.from_source or not args.triple.endswith("-gnu")):
         parser.error("--glibc-version requires a GNU/Linux source build")
     if args.triple.endswith("-musl") and (not args.from_source or args.profile != "base"):
         parser.error("musl requires --from-source and the base profile")
     if args.profile == "msan" and not args.from_source:
         parser.error("MSan requires --from-source to instrument libc++")
+    if args.fat_lto and (not args.from_source or args.profile != "base"):
+        parser.error("--fat-lto requires --from-source and the base profile")
     if args.from_source != bool(args.compiler_package) or (
         args.compiler_package and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", args.compiler_package)
     ):

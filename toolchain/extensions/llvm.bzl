@@ -12,6 +12,7 @@ load(
     _is_absolute_path = "is_absolute_path",
 )
 load("//toolchain/internal:runtime_distributions.bzl", "sanitizer_catalogs")
+load("//toolchain/internal:runtime_selection.bzl", "resolve_source")
 
 def _root_dict(roots, cls, name, strip_target):
     res = {}
@@ -79,11 +80,18 @@ def _llvm_impl_(module_ctx):
                 name,
             )
 
-            attrs["feature_overrides"] = [
-                _feature_override(tag)
-                for tag in mod.tags.feature_override
-                if tag.name == name
-            ]
+            variants = []
+            musl = []
+            for tag in mod.tags.feature_override:
+                if tag.name == name:
+                    variant = _feature_override(tag)
+                    variants.append(variant)
+                    if tag.musl_version:
+                        if tag.sysroot or tag.runtime_catalog or tag.target_system_name or tag.llvm_version or tag.llvm_versions:
+                            fail("musl_version inherits the compiler and selects its own runtime, sysroot and triple")
+                        musl.append((variant, tag.musl_version))
+            resolve_source(module_ctx, attrs, musl)
+            attrs["feature_overrides"] = variants
 
             # Resolve labels during registration. Each runtime archive stays
             # lazy until its target and sanitizer are selected by Bazel.
@@ -134,6 +142,14 @@ _attrs = {
 _attrs.update(_llvm_config_attrs)
 _attrs.update(_llvm_repo_attrs)
 
+_attrs.pop("darwin_runtime_catalog")
+_attrs.update({
+    "llvm_source": attr.string(default = "llvm", values = ["llvm", "prefer-hermetic", "hermetic"], doc = "Select an LLVM distribution family before resolving compiler versions."),
+    "llvm_sources": attr.string_dict(doc = "Execution-platform overrides for llvm_source, with an optional empty-key fallback."),
+    "glibc_version": attr.string(doc = "Linux glibc deployment baseline for automatic runtime selection. Defaults to 2.28."),
+    "musl_version": attr.string(doc = "Select the matching Linux musl runtime, triple and C sysroot."),
+    "extra_runtime_catalogs": attr.label_list(doc = "Additional verified base runtime catalogues for automatic selection."),
+})
 _attrs.pop("toolchain_roots", None)
 _attrs.pop("target_toolchain_roots", None)
 _attrs.pop("libc_overlay", None)
@@ -145,6 +161,7 @@ _attrs.pop("feature_variants", None)
 _attrs.pop("feature_base_llvm", None)
 _attrs.pop("catalogue_runtime_roots", None)
 _attrs.pop("catalogue_glibc_roots", None)
+_attrs.pop("catalogue_musl_sysroot", None)
 
 # Tags cannot distinguish an omitted value from an explicitly supplied schema
 # default. `reset` clears inherited values in that case; nondefault settings
@@ -158,15 +175,17 @@ _NONEMPTY_DEFAULTS = {
 def _feature_override(tag):
     settings = {}
     for key in _override_attrs:
-        if key in ["name", "features", "targets", "reset"] or key.startswith("_"):
+        if key in ["name", "features", "targets", "reset", "musl_version"] or key.startswith("_"):
             continue
         value = getattr(tag, key)
         if (key in _NONEMPTY_DEFAULTS and value != _NONEMPTY_DEFAULTS[key]) or (key not in _NONEMPTY_DEFAULTS and value):
             settings[key] = value
     return llvm_feature_override(features = tag.features, targets = tag.targets, reset = tag.reset, **settings)
 
-_override_attrs = {key: value for key, value in _llvm_config_attrs.items() if not key.startswith("_") and key not in ["feature_condition", "feature_variants", "feature_base_llvm", "catalogue_runtime_roots", "catalogue_glibc_roots"]}
+_override_attrs = {key: value for key, value in _llvm_config_attrs.items() if not key.startswith("_") and key not in ["feature_condition", "feature_variants", "feature_base_llvm", "catalogue_runtime_roots", "catalogue_glibc_roots", "catalogue_musl_sysroot"]}
 _override_attrs.update(_llvm_repo_attrs)
+_override_attrs.pop("darwin_runtime_catalog")
+_override_attrs["musl_version"] = _attrs["musl_version"]
 _override_attrs.update({
     "name": _attrs["name"],
     "features": attr.string_list(doc = "Required build features; '-name' requires a feature to be absent or disabled. All conditions must match."),
@@ -175,6 +194,8 @@ _override_attrs.update({
 })
 
 llvm = module_extension(
+    arch_dependent = True,
+    os_dependent = True,
     implementation = _llvm_impl_,
     tag_classes = {
         "feature_override": tag_class(

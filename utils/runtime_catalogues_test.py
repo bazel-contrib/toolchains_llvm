@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from runtime_catalogues import ARCHES, DOWNLOAD, SANITIZERS, collect, release_notes, sha256, write_json
+from runtime_catalogues import ARCHES, DOWNLOAD, SANITIZERS, collect, release_notes, sha256, write_index, write_json
 
 TAG = "llvm-runtimes-23.1.8-20261228"
 
@@ -37,18 +37,27 @@ class RuntimeCataloguesTest(unittest.TestCase):
                              compatible_compilers=[self.version], libcxx_abi=1)
                 if profile == "asan":
                     entry["asan_ubsan"] = True
+                if profile == "base":
+                    entry["fat_lto"] = True
                 family, baseline = libc.split("-")
                 entry[family + "_version"] = baseline
                 write_json(pin, dict(schema_version=2, target_runtimes={target: entry}))
                 for file in (pin, archive):
                     self.assets[file.name] = "sha256:" + sha256(file)
 
+    def test_index_retains_older_releases_and_excludes_sanitizers(self):
+        for name, profile in [("23.1.5-darwin", "base"), ("23.1.8-linux-glibc-2.28", "base"),
+                              ("23.1.8-linux-glibc-2.28-asan", "asan")]:
+            write_json(self.root / (name + ".json"), {"target_runtimes": {"platform": {"profile": profile}}})
+        self.assertEqual(json.loads(write_index(self.root).read_text()),
+                         ["23.1.5-darwin.json", "23.1.8-linux-glibc-2.28.json"])
+
     def test_separate_abis_and_sanitizers(self):
         catalogs = collect(self.root, self.version, self.assets, TAG)
         self.assertEqual(len(catalogs), 11)
-        self.assertNotIn("sanitizer_catalogs", catalogs["linux-musl-1.2.6-23.1.8.json"])
+        self.assertNotIn("sanitizer_catalogs", catalogs["23.1.8-linux-musl-1.2.6.json"])
         for name in ("linux-glibc-2.28", "linux-glibc-2.39"):
-            base = catalogs[f"{name}-23.1.8.json"]
+            base = catalogs[f"23.1.8-{name}.json"]
             self.assertEqual(set(base["sanitizer_catalogs"]), set(SANITIZERS))
             for feature, filename in base["sanitizer_catalogs"].items():
                 pins = catalogs[filename]["target_runtimes"]
@@ -61,10 +70,33 @@ class RuntimeCataloguesTest(unittest.TestCase):
         title, body = release_notes(catalogs, self.version, "2026-12-28T10:20:11Z", 1234)
         self.assertEqual(title, "LLVM 23.1.8 Linux runtimes (2026-12-28)")
         self.assertIn("actions/runs/1234", body)
-        self.assertIn("runtimes:linux-glibc-2.28-23.1.8.json", body)
+        self.assertIn("runtimes:23.1.8-linux-glibc-2.28.json", body)
         self.assertIn("--features=asan --features=ubsan", body)
         for name in self.assets:
             self.assertEqual(body.count("/" + name + ")"), 1)
+
+    def test_combined_release(self):
+        folder = self.root / "llvm-runtime-aarch64-darwin-base"
+        folder.mkdir()
+        pin = folder / "llvm-runtime-23.1.5-aarch64-apple-darwin-r1.json"
+        archive = pin.with_suffix(".tar.zst")
+        archive.write_bytes(b"darwin")
+        entry = dict(version="23.1.5", triple="aarch64-apple-darwin", revision=1, profile="base",
+                     compatible_compilers=["23.1.5", self.version], sha256=sha256(archive),
+                     url=f"{DOWNLOAD}/{TAG}/{archive.name}")
+        write_json(pin, dict(schema_version=1, target_runtimes={"darwin-aarch64": entry}))
+        for file in (pin, archive):
+            self.assets[file.name] = "sha256:" + sha256(file)
+        catalogs = collect(self.root, self.version, self.assets, TAG)
+        self.assertEqual(catalogs["23.1.5-darwin.json"]["target_runtimes"]["darwin-aarch64"], entry)
+        title, body = release_notes(catalogs, self.version, "2026-12-29T10:20:11Z", 1234)
+        self.assertIn("Linux and macOS", title)
+        self.assertIn("FatLTO", body)
+        for name in self.assets:
+            self.assertEqual(body.count("/" + name + ")"), 1)
+        pin.unlink()
+        with self.assertRaisesRegex(ValueError, "one runtime catalogue"):
+            collect(self.root, self.version, self.assets, TAG)
 
     def test_missing_public_asset(self):
         self.assets.pop(next(iter(self.assets)))

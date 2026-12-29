@@ -1,4 +1,4 @@
-"""Curate Linux runtime catalogues from a verified production run."""
+"""Curate runtime catalogues from a verified production run."""
 
 import argparse
 from datetime import date
@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from build_runtime import ARCHES, ROOT, sha256, write_json
+from build_runtime import ARCHES, DARWIN, ROOT, sha256, write_json
 from update_distributions import fetch_json, format_files, github_token
 
 REPO = "bazel-contrib/toolchains_llvm"
@@ -26,7 +26,19 @@ def variants():
 
 def filename(libc, profile, version):
     suffix = "" if profile == "base" else "-" + profile
-    return f"linux-{libc}{suffix}-{version}.json"
+    return f"{version}-linux-{libc}{suffix}.json"
+
+
+def checked_pair(folder, published):
+    pins = list(folder.glob("*.json"))
+    if len(pins) != 1:
+        raise ValueError(f"expected one runtime catalogue in {folder}")
+    pin = pins[0]
+    archive = pin.with_suffix(".tar.zst")
+    for file in (pin, archive):
+        if published.get(file.name) != "sha256:" + sha256(file):
+            raise ValueError(f"missing or different public asset: {file.name}")
+    return pin, archive, json.loads(pin.read_text())
 
 
 def collect(directory, version, published, tag):
@@ -41,15 +53,7 @@ def collect(directory, version, published, tag):
         env = "musl" if libc == MUSL else "gnu"
         for arch in ARCHES:
             folder = directory / f"llvm-runtime-{arch}-{libc}-{profile}"
-            pins = list(folder.glob("*.json"))
-            if len(pins) != 1:
-                raise ValueError(f"expected one runtime catalogue in {folder}")
-            pin = pins[0]
-            archive = pin.with_suffix(".tar.zst")
-            for file in (pin, archive):
-                if published.get(file.name) != "sha256:" + sha256(file):
-                    raise ValueError(f"missing or different public asset: {file.name}")
-            data = json.loads(pin.read_text())
+            pin, archive, data = checked_pair(folder, published)
             key = "linux-" + arch
             if data.get("schema_version") != 2 or list(data.get("target_runtimes", {})) != [key]:
                 raise ValueError(f"unexpected targets in {pin}")
@@ -63,6 +67,7 @@ def collect(directory, version, published, tag):
                     type(revision) is not int or revision < 1 or entry.get(family + "_version") != baseline or
                     ("glibc_version" in entry and "musl_version" in entry) or entry.get("libcxx_abi") != 1 or
                     (profile != "asan" and "asan_ubsan" in entry) or
+                    ("fat_lto" in entry and (profile != "base" or entry["fat_lto"] is not True)) or
                     not isinstance(compatible, list) or version not in compatible or
                     entry.get("compiler_rt_version", version) != version or
                     entry["url"] != f"{DOWNLOAD}/{tag}/{expected}" or archive.name != expected or
@@ -74,6 +79,22 @@ def collect(directory, version, published, tag):
             catalogs[name]["sanitizer_catalogs"] = {
                 feature: filename(libc, feature, version) for feature in SANITIZERS
             }
+    darwin = directory / "llvm-runtime-aarch64-darwin-base"
+    if darwin.exists() or any("-aarch64-apple-darwin-" in asset for asset in published):
+        pin, archive, data = checked_pair(darwin, published)
+        if data.get("schema_version") != 1 or list(data.get("target_runtimes", {})) != ["darwin-aarch64"]:
+            raise ValueError(f"unexpected Darwin catalogue in {pin}")
+        entry = data["target_runtimes"]["darwin-aarch64"]
+        runtime = entry["version"]
+        revision = entry["revision"]
+        expected = f"llvm-runtime-{runtime}-{DARWIN}-r{revision}.tar.zst"
+        if (not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", runtime) or type(revision) is not int or revision < 1 or
+                entry["triple"] != DARWIN or entry["profile"] != "base" or "libcxx_abi" in entry or
+                version not in entry["compatible_compilers"] or version.split(".")[0] != runtime.split(".")[0] or
+                entry["url"] != f"{DOWNLOAD}/{tag}/{expected}" or archive.name != expected or
+                "sha256:" + entry["sha256"] != published[archive.name]):
+            raise ValueError(f"unexpected Darwin runtime identity or checksum in {pin}")
+        catalogs[f"{runtime}-darwin.json"] = data
     return catalogs
 
 
@@ -81,6 +102,17 @@ def release_notes(catalogs, version, published_at, run_id):
     """Return the release title and the downloads for the verified batch."""
     day = date.fromisoformat(published_at[:10])
     title = f"LLVM {version} Linux runtimes ({day})"
+    darwin = ""
+    for catalog in catalogs.values():
+        entry = catalog["target_runtimes"].get("darwin-aarch64")
+        if entry:
+            title = f"LLVM {version} runtimes for Linux and macOS ({day})"
+            url = entry["url"]
+            darwin = (
+                f"\n### macOS arm64\n\n[LLVM {entry['version']} compiler-rt and libLTO]({url}) · "
+                f"[JSON]({url.removesuffix('.tar.zst')}.json). Tested with hermetic LLVM {version}. "
+                "Uses libc++ and libSystem from the Apple SDK. MemorySanitizer requires Linux.\n"
+            )
     rows = []
     purposes = {
         "base": "Ordinary builds, ThinLTO and profile-guided optimization.",
@@ -92,6 +124,8 @@ def release_notes(catalogs, version, published_at, run_id):
     for libc, profile in variants():
         entries = catalogs[filename(libc, profile, version)]["target_runtimes"]
         purpose = purposes[profile] if libc != MUSL else "Static or dynamic binaries with a separate musl C sysroot."
+        if all(pin.get("fat_lto") for pin in entries.values()):
+            purpose += " Includes FatLTO libc++ and libc++abi."
         cells = [libc.replace("-", " "), profile, purpose]
         for arch in ARCHES:
             entry = entries["linux-" + arch]
@@ -99,7 +133,18 @@ def release_notes(catalogs, version, published_at, run_id):
             cells.append(f"[`r{entry['revision']}` archive]({url}) · [JSON]({url.removesuffix('.tar.zst')}.json)")
         rows.append("| " + " | ".join(cells) + " |")
     template = Path(__file__).with_name("runtime_release_notes.txt").read_text()
-    return title, template.format(version=version, repo=REPO, run_id=run_id, rows="\n".join(rows))
+    return title, template.format(version=version, repo=REPO, run_id=run_id, rows="\n".join(rows), darwin=darwin)
+
+
+def write_index(output):
+    """List base catalogues across all curated runtime releases."""
+    files = sorted(
+        path.name for path in output.glob("[0-9]*.json")
+        if all(pin["profile"] == "base" for pin in json.loads(path.read_text())["target_runtimes"].values())
+    )
+    index = output / "index.json"
+    write_json(index, files)
+    return index
 
 
 def main():
@@ -127,7 +172,7 @@ def main():
         print(title)
     for name, data in catalogs.items():
         write_json(output / name, data)
-    format_files(ROOT, [output / name for name in catalogs])
+    format_files(ROOT, [output / name for name in catalogs] + [write_index(output)])
 
 
 if __name__ == "__main__":

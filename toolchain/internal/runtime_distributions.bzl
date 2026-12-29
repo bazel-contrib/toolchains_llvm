@@ -97,9 +97,13 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
         fail("runtime version must be an exact X.Y.Z release")
     if type(entry.get("revision")) != "int" or entry["revision"] < 1:
         fail("runtime revision must be a positive integer")
+    darwin = target == "darwin-aarch64"
     prefix = target.removeprefix("linux-") + "-unknown-linux-"
     expected = entry.get("triple")
-    if expected not in [prefix + "gnu", prefix + "musl"] or triple not in [None, expected] or entry.get("libcxx_abi") != 1:
+    if darwin:
+        if expected != "aarch64-apple-darwin" or "libcxx_abi" in entry or triple not in [None, expected]:
+            fail("Darwin runtime requires aarch64-apple-darwin and SDK libc++")
+    elif expected not in [prefix + "gnu", prefix + "musl"] or triple not in [None, expected] or entry.get("libcxx_abi") != 1:
         fail("runtime triple or libc++ ABI mismatch for {} (configured {}, package {}, ABI 1 required)".format(target, triple, expected))
     environment = expected.removeprefix(prefix)
     if "glibc_version" in entry and (environment != "gnu" or entry["glibc_version"] not in GLIBC_VERSIONS):
@@ -122,6 +126,12 @@ def runtime_package(entry, target, compiler_version = None, triple = None):
     profile = entry.get("profile")
     if profile not in _PROFILES:
         fail("unsupported runtime profile: {}".format(profile))
+    if "fat_lto" in entry and (darwin or profile != "base" or entry["fat_lto"] != True):
+        fail("fat_lto must be true on a Linux base runtime or omitted")
+    if darwin:
+        if profile != "base" or rt != entry["version"] or "asan_ubsan" in entry:
+            fail("Darwin requires a combined base runtime")
+        return {"runtime_requirements": {"features": ["-msan", "-hwasan"]}}
     if environment == "musl" and profile != "base":
         fail("musl requires the base runtime profile")
 
@@ -149,16 +159,43 @@ def verify_manifest(entry, manifest):
         fail("runtime manifest schema_version mismatch")
     if type(inputs) != "dict" or not inputs or not all([_sha256(d) for d in inputs.values()]) or manifest.get("method") not in ["source", "repack"]:
         fail("invalid runtime manifest or missing provenance")
-    for field in ["version", "revision", "triple", "libcxx_abi", "compatible_compilers", "profile"]:
+    for field in ["version", "revision", "triple", "compatible_compilers", "profile"]:
         if entry[field] != manifest.get(field):
             fail("runtime manifest mismatch for " + field)
-    for field in ["compiler_rt_version", "glibc_version", "musl_version", "asan_ubsan"]:
+    for field in ["libcxx_abi", "compiler_rt_version", "glibc_version", "musl_version", "asan_ubsan", "fat_lto"]:
         if entry.get(field) != manifest.get(field):
             fail("runtime manifest mismatch for " + field)
     if entry["profile"] == "msan" and manifest["method"] != "source":
         fail("MSan requires an instrumented source build")
+    if entry.get("fat_lto") and manifest["method"] != "source":
+        fail("FatLTO requires a source build")
     if entry["triple"].endswith("-musl") and manifest["method"] != "source":
         fail("musl requires a source build")
+
+def install_darwin_runtime(rctx, metadata, host):
+    """Install compiler-rt at Clang's resource path and libLTO beside it."""
+    target = host.os + "-" + host.arch
+    data = load_jsonc(rctx, rctx.attr.darwin_runtime_catalog)
+    if target != "darwin-aarch64" or data.get("schema_version") != 1:
+        fail("expected a Darwin AArch64 runtime catalogue")
+    pin = data["target_runtimes"][target]
+    compiler = ".".join(metadata["package_version"].split(".")[:3])
+    policy = runtime_package(pin, target, compiler)
+    _download(rctx, pin, "darwin-runtime")
+    verify_manifest(pin, json.decode(rctx.read("darwin-runtime/runtime.json")))
+    directory = "lib/clang/" + compiler.split(".")[0] + "/lib/darwin"
+    for path in ["lib/libLTO.dylib", "include/sanitizer/asan_interface.h", directory + "/libclang_rt.osx.a", directory + "/libclang_rt.profile_osx.a"] + [
+        directory + "/libclang_rt." + san + "_osx_dynamic.dylib"
+        for san in ["asan", "lsan", "tsan", "ubsan"]
+    ]:
+        if not rctx.path("darwin-runtime/" + path).exists:
+            fail("Darwin runtime missing " + path)
+    for path in ["lib/libLTO.dylib", directory]:
+        rctx.symlink(rctx.path("darwin-runtime/" + path), path)
+    headers = "lib/clang/" + compiler.split(".")[0] + "/include/sanitizer"
+    if not rctx.path(headers).exists:
+        rctx.symlink(rctx.path("darwin-runtime/include/sanitizer"), headers)
+    return dict(metadata, darwin_runtime = pin, runtime_requirements = policy["runtime_requirements"])
 
 def _standalone_runtime(rctx, entry):
     runtime_package(entry, rctx.attr.target)

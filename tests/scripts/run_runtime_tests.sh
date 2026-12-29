@@ -24,7 +24,7 @@ digest="$(jq -er '.sha256' <<<"${pin}")"
 echo "${digest}  ${archive}" | sha256sum --check
 jq --arg url "file://${archive}" '.target_runtimes[].url = $url' "${catalog}" >runtime.json
 # An inactive variant must not fetch its own archive, even on a cold cache.
-jq '.target_runtimes[] |= (.url = "file:///missing.tar.zst" | .sha256 = ("0" * 64) | .profile = "asan" | del(.asan_ubsan))' runtime.json >unused.json
+jq '.target_runtimes[] |= (.url = "file:///missing.tar.zst" | .sha256 = ("0" * 64) | .profile = "asan" | del(.asan_ubsan, .fat_lto))' runtime.json >unused.json
 
 if [[ ${profile} != base ]]; then
   # Register the real archive through a base catalogue. Neither the base
@@ -195,6 +195,17 @@ for pass in warm offline; do
   fi
   build_cmd=("${bazel}" --batch --output_user_root="${tmp}/user" --output_base="${tmp}/${pass}" build
     "${args[@]}" "${download[@]}")
+  if jq -e '.fat_lto == true' <<<"${pin}" >/dev/null; then
+    # Exercise the same package with native linking and full LTO on both ABIs.
+    link_flags=()
+    if [[ ${triple} == *-musl ]]; then
+      link_flags+=(--features=fully_static_link)
+    fi
+    for link in -fat_lto_link fat_lto_link; do
+      build --features=fat_lto_objects "--features=${link}" "${link_flags[@]}" //:runtime
+      bazel-bin/runtime
+    done
+  fi
   if [[ ${triple} == *-musl ]]; then
     check_musl dynamic
     check_musl static

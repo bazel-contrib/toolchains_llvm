@@ -157,6 +157,8 @@ def check_distribution_requirements(distribution, requirements, target, stdlib, 
         excluded = feature.startswith("-")
         name = feature[1:] if excluded else feature
         if (name in active) == excluded:
+            if name == "msan" and excluded and target.startswith("darwin-"):
+                fail("FATAL ERROR: MEMORYSANITIZER (MSAN) IS NOT SUPPORTED FOR DARWIN TARGETS. Run the MSan configuration on Linux.")
             fail("INCOMPATIBLE LLVM DISTRIBUTION '{}': feature '{}' must be {}. Configure a feature override to select a compatible distribution.".format(distribution, name, "disabled" if excluded else "enabled"))
     stdlibs = requirements.get("stdlib", {})
     allowed = stdlibs.get(target, stdlibs.get("", []))
