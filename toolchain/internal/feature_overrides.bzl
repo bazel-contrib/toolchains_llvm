@@ -125,14 +125,22 @@ def _check_runtime_override(base, settings, result):
         dest = target_libc_from_triple(after) if after else "glibc"
         if source == dest:
             continue
-        roots = settings.get("sysroot", {})
 
-        # A per-target root replaces the catalogue for this ABI. A catch-all
-        # root also affects unrelated targets and cannot declare this switch.
-        runtime = settings.get("target_toolchain_roots", {}).get(target) or settings.get("runtime_catalog") or settings.get("runtime_variant")
-        if not settings.get("target_system_name", {}).get(target) or not runtime or not roots.get(target, roots.get("")):
+        # Check which keys actually win after dictionary inheritance and
+        # resets. An inherited per-target root masks an override's default.
+        sysroot_key = target if target in result.get("sysroot", {}) else ""
+        sysroot = settings.get("sysroot", {}).get(sysroot_key)
+        roots = result.get("target_toolchain_roots", {})
+        if roots.get(target, roots.get("")):
+            # An explicit root wins over a catalogue. Require the override
+            # to declare it for this target, even when a default is set.
+            runtime = settings.get("target_toolchain_roots", {}).get(target)
+        else:
+            runtime = result.get("runtime_catalog") and (settings.get("runtime_catalog") or settings.get("runtime_variant"))
+        if not settings.get("target_system_name", {}).get(target) or not runtime or not sysroot:
             fail(("Switching {} from {} to {} requires an explicit target_system_name, sysroot, and runtime " +
-                  "(runtime_catalog, runtime_variant or a target-specific target_toolchain_roots entry) in the same feature override").format(target, source, dest))
+                  "(runtime_catalog, runtime_variant or a target-specific target_toolchain_roots entry) in the same feature override. " +
+                  "Replace inherited per-target roots or reset their mappings before supplying defaults.").format(target, source, dest))
 
 def merge_override(base, settings, reset = []):
     """Inherit settings, replacing dictionary entries and all other values."""

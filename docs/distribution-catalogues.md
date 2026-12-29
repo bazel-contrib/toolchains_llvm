@@ -342,9 +342,13 @@ switch on a catalogue-backed toolchain must set `target_system_name` and
 `sysroot` for that target in the same override as the runtime. Select the
 runtime with `runtime_catalog`, `runtime_variant` within a release, or a
 `target_toolchain_roots` entry keyed by that exact target. A default root
-with an empty key cannot declare a libc switch. Resetting an inherited
-path alone does not supply a sysroot. A linker-only override keeps the
-existing ABI.
+with an empty key cannot declare a libc switch. If the base has a
+target-specific sysroot, replace that entry explicitly or use
+`reset = ["sysroot"]` together with a new default. Resetting the mapping
+without supplying a replacement is insufficient. An explicit runtime
+root also takes precedence over the catalogue. Clear inherited roots with
+`reset = ["target_toolchain_roots"]` when switching back to a catalogue.
+A linker-only override keeps the existing ABI.
 
 ### Darwin AArch64 runtimes
 
