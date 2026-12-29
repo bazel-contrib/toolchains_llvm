@@ -768,6 +768,13 @@ def _cc_toolchain_str(
     if linker == None:
         return ""
 
+    link_flags = _dict_value(toolchain_info.link_flags_dict, target_pair)
+    if target_os == "darwin" and linker_selection == "auto" and toolchain_info.distribution_metadata.get("darwin_runtime"):
+        # Hermetic Clang has no configured ld64 version. Advertise the minimum
+        # that makes Clang pass both the deployment target and the SDK from
+        # -isysroot to Apple ld via -platform_version. User flags take precedence.
+        link_flags = ["-mlinker-version=520"] + (link_flags or [])
+
     extra_files_str = repr(":internal-use-tools" if bazel_features.rules.merkle_cache_v2 else ":internal-use-tools-legacy")
 
     # C++ built-in include directories.
@@ -1218,7 +1225,7 @@ config_setting(
         compile_flags = _list_to_string(_dict_value(toolchain_info.compile_flags_dict, target_pair)),
         conly_flags = _list_to_string(_dict_value(toolchain_info.conly_flags_dict, target_pair, [])),
         cxx_flags = _list_to_string(_dict_value(toolchain_info.cxx_flags_dict, target_pair)),
-        link_flags = _list_to_string(_dict_value(toolchain_info.link_flags_dict, target_pair)),
+        link_flags = _list_to_string(link_flags),
         archive_flags = _list_to_string(_dict_value(toolchain_info.archive_flags_dict, target_pair)),
         link_libs = _list_to_string(_dict_value(toolchain_info.link_libs_dict, target_pair)),
         fastbuild_compile_flags = _list_to_string(_dict_value(toolchain_info.fastbuild_compile_flags_dict, target_pair)),

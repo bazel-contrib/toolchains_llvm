@@ -32,6 +32,7 @@ flags=(--override_module="toolchains_llvm=${root}" --repo_env="LLVM_VERSION=${co
   --macos_minimum_os=11.0 --features=layering_check --copt="-DEXPECTED_LLVM_PATCHLEVEL=$(cut -d. -f3 <<<"${compiler}")" -c opt)
 for feature in thin_lto asan ubsan tsan; do
   bazel test "${flags[@]}" --features="${feature}" //:stdlib_test
+  "${root}/tests/darwin_sdk_version_test.sh" bazel-bin/stdlib_test
   if [[ ${feature} != thin_lto ]]; then
     otool -L bazel-bin/stdlib_test | grep -F "libclang_rt.${feature}_osx_dynamic.dylib"
   fi
