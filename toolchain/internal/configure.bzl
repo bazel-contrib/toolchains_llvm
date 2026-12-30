@@ -29,6 +29,7 @@ load(
     _is_absolute_path = "is_absolute_path",
     _is_standalone_arch = "is_standalone_arch",
     _list_to_string = "list_to_string",
+    _optional_toolchain_tools = "optional_toolchain_tools",
     _os = "os",
     _os_arch_pair = "os_arch_pair",
     _os_bzl = "os_bzl",
@@ -196,7 +197,12 @@ def llvm_config_impl(rctx):
     if system_llvm:
         use_absolute_paths_llvm = True
 
-    distribution_metadata = _read_distribution_metadata(rctx, toolchain_root)
+    # Fetching a downloaded LLVM here would download it for every build that
+    # registers this toolchain, including those that never select it.
+    if rctx.attr.distribution_metadata:
+        distribution_metadata = json.decode(rctx.read(rctx.attr.distribution_metadata))
+    else:
+        distribution_metadata = _read_distribution_metadata(rctx, toolchain_root)
     runtime_repositories = {target: str(label).rsplit(":", 1)[0] for label, target in rctx.attr.catalogue_runtime_roots.items()}
     target_toolchain_roots = catalogue_target_roots(
         distribution_metadata,
@@ -206,10 +212,13 @@ def llvm_config_impl(rctx):
         _os_arch_pair(os, arch),
         rctx.attr.sysroot,
     )
-    target_distribution_metadata = {
-        target: distribution_metadata if root == toolchain_root else _read_distribution_metadata(rctx, root)
-        for target, root in target_toolchain_roots.items()
-    }
+    catalogue_runtimes = distribution_metadata.get("target_runtimes", {})
+    target_distribution_metadata = {}
+    for target, root in target_toolchain_roots.items():
+        if target in catalogue_runtimes and root == runtime_repositories.get(target):
+            target_distribution_metadata[target] = dict(catalogue_runtimes[target], target = target)
+        else:
+            target_distribution_metadata[target] = distribution_metadata if root == toolchain_root else _read_distribution_metadata(rctx, root)
 
     # Make sure the toolchain root and target toolchain roots either are both absolute or both not.
     for target_toolchain_root in target_toolchain_roots.values():
@@ -287,7 +296,16 @@ def llvm_config_impl(rctx):
         # lookup. The wrapper executes them from the original LLVM installation.
         wrapper_bin_prefix = "bin/"
         tools_path_prefix = "bin/"
-        llvm_bin = rctx.path(Label(toolchain_root + ":BUILD.bazel")).dirname.get_child("bin")
+
+        # A downloaded LLVM reports which optional tools it has in its own
+        # package, so that they need not be looked up, which would download it.
+        if rctx.attr.toolchain_roots:
+            llvm_bin = rctx.path(Label(toolchain_root + ":BUILD.bazel")).dirname.get_child("bin")
+            optional_tools = []
+        else:
+            llvm_bin = None
+            optional_tools = _optional_toolchain_tools
+
         tools = _toolchain_tools(os, llvm_bin)
         for tool_name, wrapper_name in tools.items():
             rctx.template(
@@ -298,7 +316,10 @@ def llvm_config_impl(rctx):
                     "%{tool_name}": tool_name,
                 },
             )
-            tool_inputs.append(llvm_dist_label_prefix + "bin/" + tool_name)
+            if tool_name not in optional_tools:
+                tool_inputs.append(llvm_dist_label_prefix + "bin/" + tool_name)
+        if optional_tools:
+            tool_inputs.append(llvm_dist_label_prefix + "optional_tools")
         if not rctx.attr.toolchain_roots:
             tool_libraries.append(llvm_dist_label_prefix + "runtime_shared_libraries")
         symlinked_tools_str = "".join([

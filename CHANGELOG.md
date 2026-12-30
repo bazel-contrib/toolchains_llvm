@@ -7,6 +7,12 @@ exhaustive list of fixes, dependency updates, or newly catalogued LLVM archives.
 See the [GitHub releases](https://github.com/bazel-contrib/toolchains_llvm/releases)
 for release artifacts and the [README](README.md) for configuration and requirements.
 
+## 1.15.1
+
+- Fix a 1.15.0 regression where registering a toolchain downloaded its LLVM
+  distribution even if the build never used that toolchain.
+  See [#1026](https://github.com/bazel-contrib/toolchains_llvm/pull/1026).
+
 ## 1.15.0
 
 ### Distribution profiles

@@ -27,6 +27,7 @@ load(
     "//toolchain/internal:repo.bzl",
     _common_attrs = "common_attrs",
     _llvm_config_attrs = "llvm_config_attrs",
+    _llvm_metadata_repo_impl = "llvm_metadata_repo_impl",
     _llvm_repo_attrs = "llvm_repo_attrs",
     _llvm_repo_impl = "llvm_repo_impl",
 )
@@ -36,6 +37,12 @@ llvm = repository_rule(
     attrs = _llvm_repo_attrs,
     local = False,
     implementation = _llvm_repo_impl,
+)
+
+llvm_metadata = repository_rule(
+    attrs = _llvm_repo_attrs,
+    local = False,
+    implementation = _llvm_metadata_repo_impl,
 )
 
 toolchain = repository_rule(
@@ -82,12 +89,16 @@ def llvm_toolchain(name, feature_overrides = [], **kwargs):
             # This still permits overrides of every distribution attribute.
             if can_share_llvm_archive(kwargs, override["settings"], override["reset"]):
                 variant["feature_base_llvm"] = "@{}//:BUILD.bazel".format(name + "_llvm")
+                variant["distribution_metadata"] = _distribution_metadata(name)
             variant["feature_condition"] = "@{}//:variant_{}".format(conditions_name, index)
             _llvm_toolchain(name = variant_name, **variant)
             manifests.append("@{}//:toolchain_manifest.json".format(variant_name))
         kwargs["feature_condition"] = "@{}//:variant_default".format(conditions_name)
         kwargs["feature_variants"] = manifests
     _llvm_toolchain(name = name, **kwargs)
+
+def _distribution_metadata(name):
+    return "@{}//:distribution_metadata.json".format(name + "_llvm_metadata")
 
 def _llvm_toolchain(name, **kwargs):
     if kwargs.get("llvm_version") and kwargs.get("llvm_versions"):
@@ -135,6 +146,8 @@ def _llvm_toolchain(name, **kwargs):
             if (k not in _llvm_config_attrs.keys()) or (k in _common_attrs.keys())
         }
         llvm(name = name + "_llvm", **llvm_args)
+        llvm_metadata(name = name + "_llvm_metadata", **llvm_args)
+        kwargs["distribution_metadata"] = _distribution_metadata(name)
 
     if not kwargs.get("toolchain_roots"):
         runtime_roots = {}

@@ -270,6 +270,9 @@ def attr_dict(attr):
 
     return dict(tuples)
 
+# The `optional_tools` target of BUILD.llvm_repo.tpl lists the same tools.
+optional_toolchain_tools = ["clang-format", "clang-tidy", "clangd", "llvm-cov", "llvm-dwp", "llvm-profdata"]
+
 def toolchain_tools(os, llvm_bin = None):
     tools = dict(_toolchain_tools)
     if os == "darwin":
@@ -277,10 +280,9 @@ def toolchain_tools(os, llvm_bin = None):
     if llvm_bin != None:
         # Missing auxiliary tools must not prevent ordinary C/C++ builds.
         # Required tools remain declared so incomplete compilers still fail.
-        optional_tools = ["clang-format", "clang-tidy", "clangd", "llvm-cov", "llvm-dwp", "llvm-profdata"]
         tools = {
             tool: wrapper
             for tool, wrapper in tools.items()
-            if tool not in optional_tools or llvm_bin.get_child(tool).exists
+            if tool not in optional_toolchain_tools or llvm_bin.get_child(tool).exists
         }
     return tools

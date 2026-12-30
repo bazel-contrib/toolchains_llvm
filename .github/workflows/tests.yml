@@ -198,6 +198,12 @@ jobs:
       - uses: actions/checkout@v7
       - if: startsWith(matrix.os, 'ubuntu')
         run: tests/scripts/ubuntu_install_libtinfo.sh
+      - name: Check that unused toolchains do not download LLVM
+        if: matrix.bzlmod
+        env:
+          USE_BAZEL_VERSION: ${{ matrix.bazel_version }}
+          USE_BZLMOD: ${{ matrix.bzlmod }}
+        run: tests/scripts/run_lazy_download_test.sh
       - name: Test feature-selected toolchains and fallback
         env:
           USE_BAZEL_VERSION: ${{ matrix.bazel_version }}
