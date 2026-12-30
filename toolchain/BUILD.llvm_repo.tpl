@@ -281,6 +281,23 @@ filegroup(
     srcs = glob(["bin/llvm-dwp"], allow_empty = True),
 )
 
+# Auxiliary tools that a slim distribution may lack (optional_toolchain_tools in
+# internal/common.bzl).
+filegroup(
+    name = "optional_tools",
+    srcs = glob(
+        [
+            "bin/clang-format",
+            "bin/clang-tidy",
+            "bin/clangd",
+            "bin/llvm-cov",
+            "bin/llvm-dwp",
+            "bin/llvm-profdata",
+        ],
+        allow_empty = True,
+    ),
+)
+
 filegroup(
     name = "install-name-tool",
     srcs = ["bin/llvm-install-name-tool"],

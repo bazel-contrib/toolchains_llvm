@@ -21,6 +21,7 @@ load(
     "//toolchain/internal:llvm_distributions.bzl",
     _download_llvm = "download_llvm",
     _required_llvm_version_rctx = "required_llvm_version_rctx",
+    _select_llvm = "select_llvm",
 )
 
 _target_pairs = ", ".join(_supported_os_arch_keys())
@@ -534,6 +535,7 @@ llvm_config_attrs.update({
     "feature_condition": attr.label(doc = "Internal configuration predicate for a feature-conditioned toolchain variant."),
     "feature_variants": attr.label_list(doc = "Internal registration manifests for feature-conditioned toolchain variants."),
     "feature_base_llvm": attr.label(doc = "Internal shared LLVM archive for a feature variant."),
+    "distribution_metadata": attr.label(doc = "Internal metadata of the downloaded LLVM archive, available without downloading it."),
     "test_mold_version": attr.string(
         doc = "Catalogue version or selector for test_link_mold. Defaults to mold 3.1.0.",
     ),
@@ -674,3 +676,13 @@ def llvm_repo_impl(rctx):
             return rctx.repo_metadata(attrs_for_reproducibility = updated_attrs)
     else:
         return updated_attrs
+
+def llvm_metadata_repo_impl(rctx):
+    """Describe the archive that `llvm_repo_impl` downloads, without downloading it.
+
+    The toolchain repository is fetched whenever its toolchains are registered,
+    even if a build never selects them, so it must not depend on the archive.
+    """
+    metadata = _select_llvm(rctx).metadata if _platform_is_supported(rctx) else {}
+    rctx.file("BUILD.bazel", "exports_files([\"distribution_metadata.json\"])\n", executable = False)
+    rctx.file("distribution_metadata.json", json.encode(metadata), executable = False)

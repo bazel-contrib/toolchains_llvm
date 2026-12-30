@@ -54,7 +54,8 @@ def scenarios(host, group):
         return [*versions("core", "run_tests.sh", selections, "-O", "-W"),
                 *versions("wasm", "run_wasm_tests.sh", selections)]
     if group == "features":
-        return versions("feature-overrides", "run_feature_override_tests.sh")
+        return [*versions("lazy-download", "run_lazy_download_test.sh"),
+                *versions("feature-overrides", "run_feature_override_tests.sh")]
     if group == "linkers":
         result = versions("local-linker", "run_local_linker_tests.sh", ("9.*", "latest"))
         if host == "macos":

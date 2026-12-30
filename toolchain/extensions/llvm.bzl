@@ -161,6 +161,7 @@ _attrs.pop("extra_linker_files_dict", None)
 _attrs.pop("feature_condition", None)
 _attrs.pop("feature_variants", None)
 _attrs.pop("feature_base_llvm", None)
+_attrs.pop("distribution_metadata", None)
 _attrs.pop("catalogue_runtime_roots", None)
 _attrs.pop("catalogue_runtime_exports", None)
 _attrs.pop("catalogue_glibc_roots", None)
@@ -185,7 +186,7 @@ def _feature_override(tag):
             settings[key] = value
     return llvm_feature_override(features = tag.features, targets = tag.targets, reset = tag.reset, **settings)
 
-_override_attrs = {key: value for key, value in _llvm_config_attrs.items() if not key.startswith("_") and key not in ["feature_condition", "feature_variants", "feature_base_llvm", "catalogue_runtime_roots", "catalogue_runtime_exports", "catalogue_glibc_roots", "catalogue_musl_sysroot"]}
+_override_attrs = {key: value for key, value in _llvm_config_attrs.items() if not key.startswith("_") and key not in ["feature_condition", "feature_variants", "feature_base_llvm", "distribution_metadata", "catalogue_runtime_roots", "catalogue_runtime_exports", "catalogue_glibc_roots", "catalogue_musl_sysroot"]}
 _override_attrs.update(_llvm_repo_attrs)
 _override_attrs.pop("darwin_runtime_catalog")
 _override_attrs.pop("catalogue_profile")

@@ -28,6 +28,7 @@ load(
     "//toolchain/internal:repo.bzl",
     _common_attrs = "common_attrs",
     _llvm_config_attrs = "llvm_config_attrs",
+    _llvm_metadata_repo_impl = "llvm_metadata_repo_impl",
     _llvm_repo_attrs = "llvm_repo_attrs",
     _llvm_repo_impl = "llvm_repo_impl",
 )
@@ -37,6 +38,12 @@ llvm = repository_rule(
     attrs = _llvm_repo_attrs,
     local = False,
     implementation = _llvm_repo_impl,
+)
+
+llvm_metadata = repository_rule(
+    attrs = _llvm_repo_attrs,
+    local = False,
+    implementation = _llvm_metadata_repo_impl,
 )
 
 toolchain = repository_rule(
@@ -107,6 +114,7 @@ def llvm_toolchain(name, feature_overrides = [], **kwargs):
             # This still permits overrides of every distribution attribute.
             if can_share_llvm_archive(kwargs, override["settings"], override["reset"]):
                 variant["feature_base_llvm"] = "@{}//:BUILD.bazel".format(name + "_llvm")
+                variant["distribution_metadata"] = _distribution_metadata(name)
                 if (variant.get("runtime_catalog") == kwargs.get("runtime_catalog") and
                     variant.get("runtime_variant", "") == kwargs.get("runtime_variant", "") and
                     variant.get("catalogue_profile", "") == kwargs.get("catalogue_profile", "") and
@@ -127,6 +135,9 @@ def _runtime_roots(name):
         "@{}//:BUILD.bazel".format(_runtime_name(name, target)): target
         for target in SUPPORTED_PLATFORM_KEYS
     }
+
+def _distribution_metadata(name):
+    return "@{}//:distribution_metadata.json".format(name + "_llvm_metadata")
 
 def _llvm_toolchain(name, **kwargs):
     if kwargs.get("llvm_version") and kwargs.get("llvm_versions"):
@@ -190,6 +201,8 @@ def _llvm_toolchain(name, **kwargs):
             if (k not in _llvm_config_attrs.keys()) or (k in _common_attrs.keys())
         }
         llvm(name = name + "_llvm", **llvm_args)
+        llvm_metadata(name = name + "_llvm_metadata", **llvm_args)
+        kwargs["distribution_metadata"] = _distribution_metadata(name)
 
     if kwargs.get("toolchain_roots") and kwargs.get("runtime_catalog"):
         fail("runtime_catalog requires a downloaded compiler. Use target_toolchain_roots with a local toolchain root.")

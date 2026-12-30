@@ -278,6 +278,9 @@ def archiver_path(target_os, tools_path_prefix):
         tool = "llvm-libtool-darwin"
     return paths.join(tools_path_prefix, tool)
 
+# The `optional_tools` target of BUILD.llvm_repo.tpl lists the same tools.
+optional_toolchain_tools = ["clang-format", "clang-tidy", "clangd", "llvm-cov", "llvm-dwp", "llvm-profdata"]
+
 def toolchain_tools(os, llvm_bin = None, *, darwin_target = False):
     tools = dict(_toolchain_tools)
     if os == "darwin" or darwin_target:
@@ -285,10 +288,9 @@ def toolchain_tools(os, llvm_bin = None, *, darwin_target = False):
     if llvm_bin != None:
         # Missing auxiliary tools must not prevent ordinary C/C++ builds.
         # Required tools remain declared so incomplete compilers still fail.
-        optional_tools = ["clang-format", "clang-tidy", "clangd", "llvm-cov", "llvm-dwp", "llvm-profdata"]
         tools = {
             tool: wrapper
             for tool, wrapper in tools.items()
-            if tool not in optional_tools or llvm_bin.get_child(tool).exists
+            if tool not in optional_toolchain_tools or llvm_bin.get_child(tool).exists
         }
     return tools

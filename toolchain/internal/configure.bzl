@@ -30,6 +30,7 @@ load(
     _is_absolute_path = "is_absolute_path",
     _is_standalone_arch = "is_standalone_arch",
     _list_to_string = "list_to_string",
+    _optional_toolchain_tools = "optional_toolchain_tools",
     _os = "os",
     _os_arch_pair = "os_arch_pair",
     _os_bzl = "os_bzl",
@@ -195,7 +196,12 @@ def llvm_config_impl(rctx):
     if system_llvm:
         use_absolute_paths_llvm = True
 
-    distribution_metadata = _read_distribution_metadata(rctx, toolchain_root)
+    # Fetching a downloaded LLVM here would download it for every build that
+    # registers this toolchain, including those that never select it.
+    if rctx.attr.distribution_metadata:
+        distribution_metadata = json.decode(rctx.read(rctx.attr.distribution_metadata))
+    else:
+        distribution_metadata = _read_distribution_metadata(rctx, toolchain_root)
     standalone = runtime_entries(rctx)
     runtime_repositories = {target: str(label).rsplit(":", 1)[0] for label, target in rctx.attr.catalogue_runtime_roots.items()}
     target_toolchain_roots = catalogue_target_roots(
@@ -208,6 +214,7 @@ def llvm_config_impl(rctx):
         standalone,
     )
     sysroots = dict(rctx.attr.sysroot)
+    catalogue_runtimes = distribution_metadata.get("target_runtimes", {})
     target_distribution_metadata = {}
     for target, root in target_toolchain_roots.items():
         if target in standalone and root == runtime_repositories.get(target):
@@ -220,6 +227,8 @@ def llvm_config_impl(rctx):
                 native_sysroot = _native_runtime_sysroot(rctx.attr, arch, standalone[target])
                 if native_sysroot:
                     sysroots[target] = native_sysroot
+        elif target in catalogue_runtimes and root == runtime_repositories.get(target):
+            target_distribution_metadata[target] = dict(catalogue_runtimes[target], target = target)
         else:
             metadata = distribution_metadata if root == toolchain_root else _read_distribution_metadata(rctx, root)
 
@@ -307,7 +316,15 @@ def llvm_config_impl(rctx):
         # lookup. The wrapper executes them from the original LLVM installation.
         wrapper_bin_prefix = "bin/"
         tools_path_prefix = "bin/"
-        llvm_bin = rctx.path(Label(toolchain_root + ":BUILD.bazel")).dirname.get_child("bin")
+
+        # A downloaded LLVM reports which optional tools it has in its own
+        # package, so that they need not be looked up, which would download it.
+        if rctx.attr.toolchain_roots:
+            llvm_bin = rctx.path(Label(toolchain_root + ":BUILD.bazel")).dirname.get_child("bin")
+            optional_tools = []
+        else:
+            llvm_bin = None
+            optional_tools = _optional_toolchain_tools
 
         # Do not add Darwin-only inputs to ordinary Linux toolchains just
         # because the archive happens to ship the cross-archiver.
@@ -324,8 +341,10 @@ def llvm_config_impl(rctx):
 
             # Cross-Darwin libtool is declared by Darwin's ar_files below,
             # not by every native Linux action/all_files group.
-            if os == "darwin" or tool_name != "llvm-libtool-darwin":
+            if tool_name not in optional_tools and (os == "darwin" or tool_name != "llvm-libtool-darwin"):
                 tool_inputs.append(llvm_dist_label_prefix + "bin/" + tool_name)
+        if optional_tools:
+            tool_inputs.append(llvm_dist_label_prefix + "optional_tools")
         if not rctx.attr.toolchain_roots:
             tool_libraries.append(llvm_dist_label_prefix + "runtime_shared_libraries")
         symlinked_tools_str = "".join([
@@ -1284,7 +1303,7 @@ def _convenience_targets_str(rctx, use_absolute_paths, llvm_dist_rel_path, llvm_
     target-platform libraries live under the corresponding entry in
     `target_toolchain_roots` and should be referenced from there directly.
     """
-    tools = _aliased_tools + [name for name in _optional_aliased_tools if llvm_bin.get_child(name).exists]
+    tools = _aliased_tools + [name for name in _optional_aliased_tools if llvm_bin == None or llvm_bin.get_child(name).exists]
     if use_absolute_paths:
         llvm_dist_label_prefix = ":"
         for libname in _aliased_libs:
@@ -1309,12 +1328,17 @@ cc_import(
             if name in _optional_aliased_tools:
                 src = "optional-tools/" + name
             rctx.symlink(llvm_bin.get_child(name), src)
+
+        # Without `llvm_bin`, it is unknown whether the LLVM has an optional
+        # tool, so keep wildcard builds from requiring it.
+        tags = ["manual"] if llvm_bin == None and name in _optional_aliased_tools else []
         template = """
 native_binary(
     name = "{name}",
     out = "{name}",
     src = "{{llvm_dist_label_prefix}}{src}",
-)""".format(name = name, src = src)
+    tags = {tags},
+)""".format(name = name, src = src, tags = tags)
         tool_target_strs.append(template)
 
     return "\n".join(lib_target_strs + tool_target_strs).format(
