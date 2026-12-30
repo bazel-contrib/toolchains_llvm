@@ -1,0 +1,31 @@
+name: PR feedback
+
+# Fork PRs have a read-only token. Only the trusted base can post reviews.
+on:
+  pull_request_target:
+    branches: [master]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: commit-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: tests/scripts/verify_commits.py
+          sparse-checkout-cone-mode: false
+      - name: Request signatures or explain how to build optional runtimes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tests/scripts/verify_commits.py --review

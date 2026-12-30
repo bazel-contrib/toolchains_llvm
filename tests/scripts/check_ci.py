@@ -11,12 +11,44 @@ def sanitizer_condition():
     return "contains(fromJSON('{}'), matrix.suite)".format(json.dumps(SANITIZER_GROUPS, separators=(",", ":")))
 
 
+def validate_commit_gate(jobs, final_job):
+    gate = jobs.get("verified_commits", {})
+    if gate.get("uses") != "./.github/workflows/verified-commits.yml" or "if" in gate or "needs" in gate:
+        raise ValueError("Commit verification must run first")
+    for name, job in jobs.items():
+        if name in ("verified_commits", final_job):
+            continue
+        if job.get("needs") != "verified_commits" or any(
+            status in job.get("if", "") for status in ("always()", "failure()", "cancelled()")
+        ):
+            raise ValueError(f"{name} must wait for successful commit verification")
+
+
+def validate_runtime(workflow):
+    jobs = workflow["jobs"]
+    validate_commit_gate(jobs, "publish")
+    if not jobs["verified_commits"].get("with", {}).get("runtime"):
+        raise ValueError("Runtime workflow must check production inputs")
+    for name in ("build", "darwin"):
+        if jobs[name].get("if") != "github.event_name == 'workflow_dispatch' || needs.verified_commits.outputs.build_runtimes == 'true'":
+            raise ValueError(f"{name} must respect the runtime build decision")
+    if jobs["darwin"].get("runs-on") != "macos-26":
+        raise ValueError("Darwin runtime builds must use macos-26")
+    publish = jobs["publish"]
+    if (set(publish["needs"]) != {"build", "darwin"} or publish["if"] !=
+            "github.event_name == 'workflow_dispatch' && vars.PUBLISH_LLVM_RUNTIMES == 'true' && github.ref == 'refs/heads/master'"):
+        raise ValueError("Only a manual dispatch on master may publish tested runtimes")
+
+
 def validate(workflow):
     jobs = workflow["jobs"]
     required = set(jobs) - {"required_checks_done"}
     wired = set(jobs["required_checks_done"]["needs"])
     if required != wired:
         raise ValueError("Required gate mismatch: missing={}, obsolete={}".format(sorted(required - wired), sorted(wired - required)))
+    validate_commit_gate(jobs, "required_checks_done")
+    if jobs["macos"].get("runs-on") != "macos-26":
+        raise ValueError("Native macOS tests must use macos-26")
     for name, expected in (("macos", MACOS_GROUPS), ("linux", LINUX_GROUPS)):
         job = jobs[name]
         suites = job["strategy"]["matrix"]["suite"]
@@ -52,5 +84,9 @@ def validate(workflow):
 
 
 if __name__ == "__main__":
-    total, native = validate(json.load(sys.stdin))
-    print("Workflow: {} jobs; {} native macOS allocations; all groups required.".format(total, native))
+    workflow = json.load(sys.stdin)
+    if sys.argv[1:] == ["--runtime"]:
+        validate_runtime(workflow)
+    else:
+        total, native = validate(workflow)
+        print("Workflow: {} jobs; {} native macOS allocations; all groups required.".format(total, native))

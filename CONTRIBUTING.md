@@ -5,6 +5,31 @@ Bazel and LLVM versions, the relevant `MODULE.bazel` tags and a small failing
 command. A regression test that fails before your change helps reviewers
 verify the fix.
 
+## Sign every commit
+
+CI checks every commit in a pull request before running lint, tests or
+runtime builds. [Set up commit signing](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits)
+and check that GitHub marks each commit as verified. If you have already
+pushed unsigned commits, follow the [retrospective signing guide](https://github.com/NHSDigital/software-engineering-quality-framework/blob/main/practices/guides/retrospective-commit-signing.md).
+Rewriting history changes commit IDs. Coordinate with other contributors
+before updating a shared branch. CI checks the updated commits automatically.
+
+## Request runtime builds
+
+Changes to the runtime producer, its inputs or its verification tests run the
+[LLVM runtimes workflow](.github/workflows/runtime.yml) automatically. For
+other changes, the workflow checks commit signatures and skips the builds.
+CI leaves one review on the PR explaining how to request them.
+
+After runtime commit verification passes, a maintainer with write access can
+post `/build-runtimes` as a new comment in the PR conversation. This reruns
+the LLVM runtimes workflow for the current revision. You can also select
+**Re-run all jobs** on that workflow. Each new push gets a fresh decision.
+
+The full run builds and tests 22 Linux packages and one Darwin package.
+[Download the artifacts](docs/distribution-catalogues.md#verify-and-publish)
+within 14 days. PR runs cannot publish a release.
+
 ## Choose a local check
 
 Run these commands from the repository root. Use Python 3.9 or newer for the

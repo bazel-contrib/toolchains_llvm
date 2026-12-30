@@ -1,0 +1,30 @@
+name: Request PR runtimes
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+jobs:
+  request:
+    if: github.event.issue.pull_request && github.event.comment.body == '/build-runtimes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: request-runtimes-${{ github.event.issue.number }}
+    steps:
+      # Only the default branch handles comments. The original pull_request
+      # workflow checks signatures and runs the PR code with read permissions.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: tests/scripts/request_runtimes.py
+          sparse-checkout-cone-mode: false
+      - name: Re-run the runtime workflow for the current PR revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tests/scripts/request_runtimes.py
