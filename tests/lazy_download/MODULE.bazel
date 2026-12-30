@@ -1,0 +1,43 @@
+# Copyright 2026 The Bazel Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+module(name = "lazy_download_tests")
+
+bazel_dep(name = "toolchains_llvm", version = "0.0.0")
+local_path_override(
+    module_name = "toolchains_llvm",
+    path = "../..",
+)
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+
+# The archives cannot be downloaded, so whatever loads these toolchains fails if
+# it needs the LLVM distribution.
+[
+    llvm.toolchain(
+        name = "llvm_linux_" + exec_arch,
+        exec_arch = exec_arch,
+        exec_os = "linux",
+        llvm_version = "23.1.8",
+        sha256 = {"": "0" * 64},
+        strip_prefix = {"": "llvm"},
+        urls = {"": ["https://llvm.invalid/llvm.tar.xz"]},
+    )
+    for exec_arch in [
+        "aarch64",
+        "x86_64",
+    ]
+]
+
+use_repo(llvm, "llvm_linux_aarch64", "llvm_linux_x86_64")

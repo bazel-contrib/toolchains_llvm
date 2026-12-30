@@ -1203,8 +1203,8 @@ then they can be referenced as:
 
 ### Debugging with LLDB
 
-When the execution distribution includes `bin/lldb`, the configuration
-repository exposes it as `@llvm_toolchain//:lldb`. For a local debug build:
+The configuration repository exposes the execution distribution's `bin/lldb`
+as `@llvm_toolchain//:lldb`. For a local debug build:
 
 ```sh
 bazel run @llvm_toolchain//:lldb -- --version

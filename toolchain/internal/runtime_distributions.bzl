@@ -223,12 +223,18 @@ def _darwin_pin(rctx, catalog, target):
         fail("expected a Darwin AArch64 runtime catalogue")
     return entries[target]
 
-def install_darwin_runtime(rctx, metadata, host):
-    """Install compiler-rt at Clang's resource path and libLTO beside it."""
+def darwin_runtime_metadata(rctx, metadata, host):
+    """Add the Darwin runtime that install_darwin_runtime installs, without downloading it."""
     target = host.os + "-" + host.arch
     pin = _darwin_pin(rctx, rctx.attr.darwin_runtime_catalog, target)
     compiler = ".".join(metadata["package_version"].split(".")[:3])
     policy = runtime_package(pin, target, compiler)
+    return dict(metadata, darwin_runtime = pin, runtime_requirements = policy["runtime_requirements"])
+
+def install_darwin_runtime(rctx, metadata):
+    """Install compiler-rt at Clang's resource path and libLTO beside it."""
+    pin = metadata["darwin_runtime"]
+    compiler = ".".join(metadata["package_version"].split(".")[:3])
     _download(rctx, pin, "darwin-runtime")
     verify_manifest(pin, json.decode(rctx.read("darwin-runtime/runtime.json")))
     directory = "lib/clang/" + compiler.split(".")[0] + "/lib/darwin"
@@ -248,7 +254,6 @@ def install_darwin_runtime(rctx, metadata, host):
         dest = headers + "/" + header.basename
         if header.basename.endswith(".h") and not rctx.path(dest).exists:
             rctx.file(dest, rctx.read(header), executable = False)
-    return dict(metadata, darwin_runtime = pin, runtime_requirements = policy["runtime_requirements"])
 
 def _standalone_runtime(rctx, entry):
     runtime_package(entry, rctx.attr.target)

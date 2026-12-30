@@ -72,6 +72,11 @@ for release artifacts and the [README](README.md) for configuration and requirem
   share checksum-keyed compressed downloads within a group, and remove the
   Wasm test's global repository-cache deletion.
 
+### Build fixes
+
+- Fix a 1.15.0 regression where registering a toolchain downloaded its LLVM
+  distribution even if the build never used that toolchain.
+
 ### Darwin cross-compilation and execution
 
 - Compile Objective-C and Objective-C++ in macOS `objc_library` targets with

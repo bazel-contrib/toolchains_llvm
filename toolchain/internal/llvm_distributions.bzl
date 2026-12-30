@@ -28,7 +28,7 @@ load(
 )
 load("//toolchain/internal:distribution_metadata.bzl", "resolve_distribution_overlays", "resolve_target_runtime_archives")
 load("//toolchain/internal:distributions_repo.bzl", "archive_stem", "archive_version", "archive_versions", "compiler_version", "load_distribution_files", _distribution_basename = "distribution_basename")
-load("//toolchain/internal:runtime_distributions.bzl", "install_darwin_runtime")
+load("//toolchain/internal:runtime_distributions.bzl", "darwin_runtime_metadata", "install_darwin_runtime")
 load("//toolchain/internal:version_selectors.bzl", "version_selectors")
 
 # The merged distribution table is built at module-load time by the
@@ -113,8 +113,8 @@ def _normalize_and_check_sha256(sha256):
             return None, "Attribute sha256 needs exactly 64 hex characters."
     return sha256.lower() if sha256 else sha256, None
 
-def download_llvm(rctx):
-    """Download the LLVM distribution for the given context."""
+def select_llvm(rctx):
+    """Select the LLVM distribution for the given context, without downloading it."""
     urls = []
     sha256 = None
     strip_prefix = None
@@ -148,18 +148,33 @@ def download_llvm(rctx):
     metadata = _target_runtime_metadata(rctx, metadata, metadata.get("distribution", _distribution_basename(urls[0])))
     host = host_info(rctx)
     overlays = resolve_distribution_overlays(metadata, "{}-{}".format(host.os, host.arch), rctx.attr.libcxx_url)
+    if getattr(rctx.attr, "darwin_runtime_catalog", None):
+        metadata = darwin_runtime_metadata(rctx, metadata, host)
+    return struct(
+        urls = urls,
+        sha256 = sha256,
+        strip_prefix = strip_prefix,
+        key = key,
+        update_sha256 = update_sha256,
+        metadata = dict(metadata, archive = _distribution_basename(metadata.get("distribution", urls[0]))),
+        overlays = overlays,
+    )
+
+def download_llvm(rctx):
+    """Download the LLVM distribution for the given context."""
+    selected = select_llvm(rctx)
 
     res = rctx.download_and_extract(
-        [_full_url(url) for url in urls],
-        sha256 = sha256,
-        stripPrefix = strip_prefix,
-        auth = _get_auth(rctx, urls),
+        [_full_url(url) for url in selected.urls],
+        sha256 = selected.sha256,
+        stripPrefix = selected.strip_prefix,
+        auth = _get_auth(rctx, selected.urls),
     )
     if getattr(rctx.attr, "darwin_runtime_catalog", None):
-        metadata = install_darwin_runtime(rctx, metadata, host)
-    rctx.file("distribution_metadata.json", json.encode(dict(metadata, archive = _distribution_basename(metadata.get("distribution", urls[0])))))
+        install_darwin_runtime(rctx, selected.metadata)
+    rctx.file("distribution_metadata.json", json.encode(selected.metadata))
 
-    for output, entry in overlays.items():
+    for output, entry in selected.overlays.items():
         rctx.download_and_extract(
             [_full_url(entry["url"])],
             sha256 = entry["sha256"],
@@ -187,8 +202,8 @@ def download_llvm(rctx):
         )
 
     updated_attrs = attr_dict(rctx.attr)
-    if update_sha256:
-        updated_attrs["sha256"].update([(key, res.sha256)])
+    if selected.update_sha256:
+        updated_attrs["sha256"].update([(selected.key, res.sha256)])
     return updated_attrs
 
 def _key_attrs(rctx):
