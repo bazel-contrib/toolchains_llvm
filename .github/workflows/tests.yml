@@ -4,10 +4,11 @@ on:
   push:
     branches: [master]
   pull_request:
-    branches: [master]
+    branches: [master, RELEASE_*]
 
 concurrency:
-  group: ${{ github.head_ref || github.run_id }}
+  # Keep a backport from cancelling tests for the same head branch against master.
+  group: ${{ github.base_ref || github.ref }}-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
 
 permissions: read-all
@@ -440,9 +441,8 @@ jobs:
           USE_BZLMOD: true
         run: tests/scripts/run_unsupported_msan_test.sh
   # Single aggregating gate for branch protection. It depends on every job that
-  # must pass, so "required_checks_done" is the only status check that needs to
-  # be marked "required" on the master branch -- adding or renaming a job above
-  # no longer means editing branch protection, only this job's `needs` list.
+  # must pass. Both master and release branches require lint and this gate.
+  # When adding or renaming jobs, update the list below.
   # When any dependency fails or is cancelled, this job fails and names the
   # offending jobs in its log and in the run summary.
   required_checks_done:
