@@ -112,8 +112,8 @@ def _normalize_and_check_sha256(sha256):
             return None, "Attribute sha256 needs exactly 64 hex characters."
     return sha256.lower() if sha256 else sha256, None
 
-def download_llvm(rctx):
-    """Download the LLVM distribution for the given context."""
+def select_llvm(rctx):
+    """Select the LLVM distribution for the given context, without downloading it."""
     urls = []
     sha256 = None
     strip_prefix = None
@@ -148,15 +148,29 @@ def download_llvm(rctx):
     host = host_info(rctx)
     overlays = resolve_distribution_overlays(metadata, "{}-{}".format(host.os, host.arch), rctx.attr.libcxx_url)
 
-    res = rctx.download_and_extract(
-        [_full_url(url) for url in urls],
+    return struct(
+        urls = urls,
         sha256 = sha256,
-        stripPrefix = strip_prefix,
-        auth = _get_auth(rctx, urls),
+        strip_prefix = strip_prefix,
+        key = key,
+        update_sha256 = update_sha256,
+        metadata = dict(metadata, archive = _distribution_basename(metadata.get("distribution", urls[0]))),
+        overlays = overlays,
     )
-    rctx.file("distribution_metadata.json", json.encode(dict(metadata, archive = _distribution_basename(metadata.get("distribution", urls[0])))))
 
-    for output, entry in overlays.items():
+def download_llvm(rctx):
+    """Download the LLVM distribution for the given context."""
+    selected = select_llvm(rctx)
+
+    res = rctx.download_and_extract(
+        [_full_url(url) for url in selected.urls],
+        sha256 = selected.sha256,
+        stripPrefix = selected.strip_prefix,
+        auth = _get_auth(rctx, selected.urls),
+    )
+    rctx.file("distribution_metadata.json", json.encode(selected.metadata))
+
+    for output, entry in selected.overlays.items():
         rctx.download_and_extract(
             [_full_url(entry["url"])],
             sha256 = entry["sha256"],
@@ -184,8 +198,8 @@ def download_llvm(rctx):
         )
 
     updated_attrs = attr_dict(rctx.attr)
-    if update_sha256:
-        updated_attrs["sha256"].update([(key, res.sha256)])
+    if selected.update_sha256:
+        updated_attrs["sha256"].update([(selected.key, res.sha256)])
     return updated_attrs
 
 def _key_attrs(rctx):
