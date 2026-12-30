@@ -7,8 +7,10 @@ on:
         type: boolean
         default: false
     outputs:
-      build_runtimes:
-        value: ${{ jobs.verify.outputs.build_runtimes }}
+      build_linux:
+        value: ${{ jobs.verify.outputs.build_linux }}
+      build_darwin:
+        value: ${{ jobs.verify.outputs.build_darwin }}
 
 permissions:
   contents: read
@@ -19,7 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      build_runtimes: ${{ steps.check.outputs.build_runtimes }}
+      build_linux: ${{ steps.check.outputs.build_linux }}
+      build_darwin: ${{ steps.check.outputs.build_darwin }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'

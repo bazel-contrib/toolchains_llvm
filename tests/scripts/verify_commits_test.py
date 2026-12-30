@@ -65,32 +65,35 @@ class VerificationTest(unittest.TestCase):
             return output.read_text() if output.is_file() else ""
 
     def test_automatic_builds_only_for_runtime_inputs_or_tests(self):
-        for name in ("toolchain/glibc_packages.json", "utils/build_runtime.py", "utils/update_distributions.py",
-                     "tests/runtime/musl.MODULE.bazel", "tests/hermetic_llvm/cpp_part.cc",
-                     "tests/darwin_sdk_version_test.sh", ".github/workflows/runtime.yml"):
-            with self.subTest(name=name):
-                self.assertEqual(self.run_event("pull_request", "VALID", "--runtime", files=[{"filename": name}]),
-                                 "build_runtimes=true\n")
-        for name in ("toolchain/internal/configure.bzl", "toolchain/distributions/runtimes/23.1.8.json", "README.md"):
-            with self.subTest(name=name):
-                self.assertEqual(self.run_event("pull_request", "VALID", "--runtime", files=[{"filename": name}]),
-                                 "build_runtimes=false\n")
+        cases = {
+            "build_darwin=true\nbuild_linux=true\n": ("utils/build_runtime.py", "utils/update_distributions.py",
+                                                  ".github/workflows/runtime.yml", "toolchain/distributions/hermetic_llvm.jsonc"),
+            "build_darwin=false\nbuild_linux=true\n": ("toolchain/glibc_packages.json", "tests/runtime/musl.MODULE.bazel"),
+            "build_darwin=true\nbuild_linux=false\n": ("tests/hermetic_llvm/cpp_part.cc", "tests/darwin_sdk_version_test.sh",
+                                                   "tests/scripts/run_darwin_runtime_tests.sh", "toolchain/distributions/github.jsonc"),
+            "build_darwin=false\nbuild_linux=false\n": ("toolchain/internal/configure.bzl", "README.md",
+                                                    "toolchain/distributions/runtimes/23.1.8.json"),
+        }
+        for expected, names in cases.items():
+            for name in names:
+                with self.subTest(name=name):
+                    self.assertEqual(self.run_event("pull_request", "VALID", "--runtime", files=[{"filename": name}]), expected)
 
     def test_renames_pagination_and_truncated_diffs(self):
-        first = [{"filename": "README.md"}]
-        second = [{"filename": "other", "previous_filename": "utils/build_runtime.py"}]
+        first = [{"filename": "tests/runtime/test.cc"}]
+        second = [{"filename": "other", "previous_filename": "tests/hermetic_llvm/test.cc"}]
         with patch.object(verify, "pages", return_value=[first, second]) as files:
-            self.assertTrue(verify.runtime_changes(REPO, dict(PR, changed_files=2)))
+            self.assertEqual(verify.runtime_targets(REPO, dict(PR, changed_files=2)), verify.ALL_TARGETS)
             files.return_value = [first]
-            self.assertTrue(verify.runtime_changes(REPO, dict(PR, changed_files=2)))
-            self.assertFalse(verify.runtime_changes(REPO, PR))
+            self.assertEqual(verify.runtime_targets(REPO, dict(PR, changed_files=2)), verify.ALL_TARGETS)
+            self.assertEqual(verify.runtime_targets(REPO, PR), {"linux"})
         with patch.object(verify, "pages") as files:
-            self.assertTrue(verify.runtime_changes(REPO, dict(PR, changed_files=3001)))
+            self.assertEqual(verify.runtime_targets(REPO, dict(PR, changed_files=3001)), verify.ALL_TARGETS)
             files.assert_not_called()
 
     def test_requested_reruns_still_require_signatures(self):
         self.assertEqual(self.run_event("pull_request", "VALID", "--runtime", files=[{"filename": "README.md"}], attempt=2),
-                         "build_runtimes=true\n")
+                         "build_darwin=true\nbuild_linux=true\n")
         with self.assertRaisesRegex(SystemExit, "Sign"):
             self.run_event("pull_request", None, "--runtime", attempt=2)
 

@@ -16,12 +16,14 @@ before updating a shared branch. CI checks the updated commits automatically.
 
 ## Request runtime builds
 
-Changes to the runtime producer, its inputs or its verification tests run the
-[LLVM runtimes workflow](.github/workflows/runtime.yml) automatically. For
-other changes, the workflow checks commit signatures and skips the builds.
-CI leaves one review on the PR explaining how to request them.
+The [LLVM runtimes workflow](.github/workflows/runtime.yml) checks commit
+signatures on each PR. Changes to the shared producer build both platforms.
+Platform-specific inputs and tests trigger only the affected builds. For
+example, a Darwin test change builds one archive and skips all 22 Linux
+packages. Other changes skip production. If any builds are skipped, CI
+leaves one review on the PR explaining how to request them.
 
-After runtime commit verification passes, a maintainer with write access can
+After the LLVM runtimes workflow succeeds, a maintainer with write access can
 post `/build-runtimes` as a new comment in the PR conversation. This reruns
 the LLVM runtimes workflow for the current revision. You can also select
 **Re-run all jobs** on that workflow. Each new push gets a fresh decision.

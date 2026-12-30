@@ -29,8 +29,8 @@ def validate_runtime(workflow):
     validate_commit_gate(jobs, "publish")
     if not jobs["verified_commits"].get("with", {}).get("runtime"):
         raise ValueError("Runtime workflow must check production inputs")
-    for name in ("build", "darwin"):
-        if jobs[name].get("if") != "github.event_name == 'workflow_dispatch' || needs.verified_commits.outputs.build_runtimes == 'true'":
+    for name, target in (("build", "linux"), ("darwin", "darwin")):
+        if jobs[name].get("if") != f"github.event_name == 'workflow_dispatch' || needs.verified_commits.outputs.build_{target} == 'true'":
             raise ValueError(f"{name} must respect the runtime build decision")
     if jobs["darwin"].get("runs-on") != "macos-26":
         raise ValueError("Darwin runtime builds must use macos-26")

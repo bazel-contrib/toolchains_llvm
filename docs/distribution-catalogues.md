@@ -730,9 +730,9 @@ C++ downcasts. The combined test also checks for a heap buffer overflow.
 The glibc checks inspect the headers and ELF symbol versions and run
 the base executable under the target loader as well as the runner's loader.
 
-PRs that change the producer, its inputs or the runtime tests trigger the
-matrix automatically. For other PRs, maintainers can
-[request a build](../CONTRIBUTING.md#request-runtime-builds) with `/build-runtimes`.
+PRs that change the producer, its inputs or the runtime tests trigger
+builds for the affected platforms. Maintainers can
+[request the full matrix](../CONTRIBUTING.md#request-runtime-builds) with `/build-runtimes`.
 PR runs retain each archive and JSON catalogue as a workflow artifact
 for 14 days under `llvm-runtime-<arch>-<variant>`. For example, to try the
 source build on Linux x86-64, set

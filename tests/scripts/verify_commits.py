@@ -11,18 +11,23 @@ GUIDE = ("https://github.com/NHSDigital/software-engineering-quality-framework/"
          "blob/main/practices/guides/retrospective-commit-signing.md")
 # Inputs to @llvm_toolchain//:export_runtime and the checks run on its output.
 # Changes to consumer selection and the published pins use the regular test suite.
-RUNTIME_INPUTS = {
+ALL_TARGETS = frozenset({"linux", "darwin"})
+SHARED_INPUTS = {
     ".github/workflows/runtime.yml",
     "MODULE.bazel",
     "toolchain/runtime_export.bzl",
-    "toolchain/glibc_packages.json",
-    "toolchain/distributions/github.jsonc",
     "toolchain/distributions/hermetic_llvm.jsonc",
     "utils/BUILD.bazel",
     "utils/build_runtime.py",
     "utils/update_distributions.py",
-    "tests/darwin_sdk_version_test.sh",
+}
+LINUX_INPUTS = {
+    "toolchain/glibc_packages.json",
     "tests/scripts/run_runtime_tests.sh",
+}
+DARWIN_INPUTS = {
+    "toolchain/distributions/github.jsonc",
+    "tests/darwin_sdk_version_test.sh",
     "tests/scripts/run_darwin_runtime_tests.sh",
 }
 QUERY = """
@@ -45,17 +50,24 @@ def pages(endpoint, *args):
     return json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", endpoint, *args]))
 
 
-def runtime_changes(repo, pr):
+def runtime_targets(repo, pr):
     # GitHub limits PR files to 3,000. Never skip a build on a truncated diff.
     count = pr["changed_files"]
     if count > 3000:
-        return True
+        return ALL_TARGETS
     files = pages(f"repos/{repo}/pulls/{pr['number']}/files?per_page=100")
     if sum(map(len, files)) != count:
-        return True
-    return any(path in RUNTIME_INPUTS or path.startswith(("tests/runtime/", "tests/hermetic_llvm/"))
-               for page in files for change in page
-               for path in (change["filename"], change.get("previous_filename", "")))
+        return ALL_TARGETS
+    paths = {path for page in files for change in page
+             for path in (change["filename"], change.get("previous_filename", ""))}
+    if SHARED_INPUTS & paths:
+        return ALL_TARGETS
+    targets = set()
+    if LINUX_INPUTS & paths or any(p.startswith("tests/runtime/") for p in paths):
+        targets.add("linux")
+    if DARWIN_INPUTS & paths or any(p.startswith("tests/hermetic_llvm/") for p in paths):
+        targets.add("darwin")
+    return targets
 
 
 def unverified(repo, pr):
@@ -120,7 +132,7 @@ def review(repo, pr, failures):
     if current["state"] != "open" or current["head"]["sha"] != head:
         return
     body = signing_request(failures) if failures else (
-        "Runtime production is optional for these changes. To build and test the Linux and Darwin "
+        "CI builds only the runtime packages affected by these changes. To build and test all Linux and Darwin "
         "archives, a maintainer with write access can post `/build-runtimes` as a new PR comment "
         "after the LLVM runtimes check finishes. The run uploads artifacts for 14 days without publishing them."
     )
@@ -141,17 +153,18 @@ def main():
     pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
     failures = unverified(repo, pr)
     if args.review:
-        if failures or not runtime_changes(repo, pr):
+        if failures or runtime_targets(repo, pr) != ALL_TARGETS:
             review(repo, pr, failures)
         return
     if not failures:
         print(f"GitHub verified {pr['commits']} of {pr['commits']} PR commits.")
         if args.runtime:
             # A maintainer can explicitly re-run this workflow through the UI or PR command.
-            build = int(os.environ["GITHUB_RUN_ATTEMPT"]) > 1 or runtime_changes(repo, pr)
-            print("Runtime production " + ("requested." if build else "skipped. Maintainers can comment /build-runtimes."))
+            targets = ALL_TARGETS if int(os.environ["GITHUB_RUN_ATTEMPT"]) > 1 else runtime_targets(repo, pr)
+            print("Selected runtime targets:", ", ".join(sorted(targets)) or "none")
             with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-                output.write("build_runtimes=" + str(build).lower() + "\n")
+                for target in sorted(ALL_TARGETS):
+                    output.write(f"build_{target}={str(target in targets).lower()}\n")
         return
     for sha, login, state in failures:
         print(f"::error::GitHub could not verify {sha} by @{login} ({state}).")

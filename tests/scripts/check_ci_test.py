@@ -35,10 +35,12 @@ class WorkflowTest(unittest.TestCase):
             validate(doc)
 
     def test_runtime_builds_are_gated(self):
-        build = {"needs": "verified_commits",
-                 "if": "github.event_name == 'workflow_dispatch' || needs.verified_commits.outputs.build_runtimes == 'true'"}
+        def build(target):
+            return {"needs": "verified_commits",
+                    "if": f"github.event_name == 'workflow_dispatch' || needs.verified_commits.outputs.build_{target} == 'true'"}
+
         jobs = {"verified_commits": {**workflow()["jobs"]["verified_commits"], "with": {"runtime": True}},
-                "build": build, "darwin": {**build, "runs-on": "macos-26"},
+                "build": build("linux"), "darwin": {**build("darwin"), "runs-on": "macos-26"},
                 "publish": {"needs": ["build", "darwin"],
                             "if": "github.event_name == 'workflow_dispatch' && vars.PUBLISH_LLVM_RUNTIMES == 'true' && github.ref == 'refs/heads/master'"}}
         validate_runtime({"jobs": jobs})
