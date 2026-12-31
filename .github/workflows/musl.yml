@@ -1,0 +1,44 @@
+name: musl sysroots
+
+on:
+  workflow_dispatch: {}
+  pull_request:
+    branches: [master]
+    paths:
+      - .github/workflows/musl.yml
+      - toolchain/musl_sources.json
+      - utils/build_musl_sysroot.py
+      - utils/build_musl_sysroot_test.py
+      - tests/scripts/check_musl_sysroot.sh
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the patch manifest and input verification
+        run: python3 utils/build_musl_sysroot_test.py
+      - name: Build patched libc and Linux UAPI headers
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          python3 utils/build_musl_sysroot.py
+      - name: Verify manifest, static and dynamic linking
+        run: bash tests/scripts/check_musl_sysroot.sh dist/musl/*.tar.zst
+      - uses: actions/upload-artifact@v7
+        with:
+          name: musl-sysroot-${{ matrix.arch }}
+          path: dist/musl/*.tar.zst
+          if-no-files-found: error
+          compression-level: 0
