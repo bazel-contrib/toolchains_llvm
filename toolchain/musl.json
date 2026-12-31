@@ -1,0 +1,54 @@
+{
+  "musl_version": "1.2.6",
+  "revision": 1,
+  "musl": {
+    "url": "https://musl.libc.org/releases/musl-1.2.6.tar.gz",
+    "sha256": "d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a"
+  },
+  "linux": {
+    "url": "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.112.tar.xz",
+    "sha256": "164dc9d1f6c93c61a15e1f071c48379b467f2b17c469cce7223471968208ed03"
+  },
+  "patches": [
+    {
+      "advisory": "CVE-2026-40200",
+      "description": "Fix qsort heap indexing and bounds checks",
+      "url": "https://www.openwall.com/lists/musl/2026/04/10/3/1",
+      "sha256": "1ee29f64f9ca8e8ad7c349779d661ff6b52126a27575d3586981357a52c406fb"
+    },
+    {
+      "advisory": "CVE-2026-6042",
+      "description": "Bound work when iconv decodes GB18030",
+      "url": "https://www.openwall.com/lists/musl/2026/04/03/2/1",
+      "sha256": "444fa70e52ca158fb7d4bad560637790bbf8f72e80b82fff840dd66fa83091e3"
+    },
+    {
+      "advisory": "CVE-2026-107891",
+      "description": "Check integer overflow in regcomp",
+      "url": "https://www.openwall.com/lists/musl/2026/10/21/1/1",
+      "sha256": "0cf0090ab433e8f9ed08ae03a0c93aff557c1d3e347260f62a61a10281f5333b"
+    },
+    {
+      "advisory": "CVE-2026-107891",
+      "description": "Complete the regcomp overflow checks",
+      "url": "https://www.openwall.com/lists/musl/2026/12/29/1/1",
+      "sha256": "47eb65ad19fb47991babd185b885ce2c7daabef7ad9d3c7d4789c5de715397fd"
+    },
+    {
+      "advisory": "OVE-20261229-0001",
+      "description": "Validate netlink messages for if_nameindex and getifaddrs",
+      "url": "https://www.openwall.com/lists/musl/2026/12/30/1/1",
+      "sha256": "f44bd3fd9fcd465dd9072b4a662d1901d9a325c02aa81db8d1532d2396c3b204"
+    }
+  ],
+  "archives": {
+    "aarch64": {
+      "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/musl-sysroots-1.2.6-r1/musl-sysroot-1.2.6-aarch64-r1.tar.zst",
+      "sha256": "3fbb002a8396a001148739d31eba97a11acba88c47a54e1f805765800d314478"
+    },
+    "x86_64": {
+      "url": "https://github.com/bazel-contrib/toolchains_llvm/releases/download/musl-sysroots-1.2.6-r1/musl-sysroot-1.2.6-x86_64-r1.tar.zst",
+      "sha256": "59ee814e8aa23d55427ac89df307a2260f4254eebe83bdd10165126f83d064a2"
+    }
+  }
+}

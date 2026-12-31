@@ -15,14 +15,6 @@
 """Pinned prebuilt musl sysroots and LLVM runtimes for integration tests only."""
 
 _PACKAGES = {
-    "musl-1.2.5-r13": {
-        "x86_64": "359890bc7c4dc5fee7a85192de60a471c987e4664767288578beca60a44db2c8",
-        "aarch64": "d616c430bcbe0bf452b7f6ea2669f2cad14e85644a7599f4f495115d021742ef",
-    },
-    "musl-dev-1.2.5-r13": {
-        "x86_64": "2ca496dd68c0b340b50cf9940bc2f3312eac8b56ec2d3284a621be6f0c09ffb1",
-        "aarch64": "9d100736f645f15c01da723c9bafd8a843ae847ef4334aa4c0f53405dcfa4dff",
-    },
     "libc++-dev-20.1.8-r0": {
         "x86_64": "ca3688da24662d4746e7072e9f9aa4a1bc6e842bba9cfcf25408840da3b7e8c9",
         "aarch64": "cc8122215fd85ddc1a700fd0e93359c37763a5375efbe6f5c31b13bddc8602a4",
@@ -50,7 +42,14 @@ def _musl_test_runtime_impl(rctx):
     tar = rctx.which("tar")
     if tar == None:
         fail("The musl integration fixture needs tar to unpack Alpine APK v2 packages")
-    rctx.file("packages/.keep", "")
+    pin = json.decode(rctx.read(rctx.attr._musl))["archives"][arch]
+    rctx.download_and_extract(
+        url = pin["url"],
+        output = "packages",
+        sha256 = pin["sha256"],
+    )
+
+    # Keep the LLVM 20 C++ and compiler-rt fixture paired with its compiler.
     for package, checksums in _PACKAGES.items():
         archive = package + ".apk"
         rctx.download(
@@ -96,14 +95,15 @@ def _musl_test_runtime_impl(rctx):
     rctx.template("BUILD.bazel", rctx.attr._build_template, {"{LLVM_VERSION}": "20"})
     rctx.file("packages/BUILD.bazel", """
 package(default_visibility = ["//visibility:public"])
-filegroup(name = "sysroot", srcs = glob(["usr/**", "lib/**"]))
-exports_files(["lib/ld-musl-{arch}.so.1"])
-""".format(arch = arch))
+filegroup(name = "sysroot", srcs = glob(["usr/**"]))
+exports_files(["usr/lib/libc.so"])
+""")
 
 musl_test_runtime = repository_rule(
     implementation = _musl_test_runtime_impl,
     attrs = {
         "arch": attr.string(mandatory = True, values = ["x86_64", "aarch64"]),
+        "_musl": attr.label(default = Label("@toolchains_llvm//toolchain:musl.json")),
         "_build_template": attr.label(default = Label("@toolchains_llvm//toolchain:BUILD.llvm_repo.tpl")),
     },
 )

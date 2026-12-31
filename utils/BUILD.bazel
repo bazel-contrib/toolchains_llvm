@@ -23,6 +23,7 @@ py_binary(
     ],
     data = [
         "//toolchain:glibc_packages.json",
+        "//toolchain:musl.json",
         "//toolchain/distributions:github.jsonc",
         "//toolchain/distributions:hermetic_llvm.jsonc",
     ],
@@ -38,7 +39,10 @@ py_test(
         "build_runtime_test.py",
         "update_distributions.py",
     ],
-    data = ["//toolchain:glibc_packages.json"],
+    data = [
+        "//toolchain:glibc_packages.json",
+        "//toolchain:musl.json",
+    ],
     imports = ["."],
     main = "build_runtime_test.py",
 )
@@ -57,7 +61,23 @@ py_test(
         "runtime_catalogues_test.py",
         "update_distributions.py",
     ],
-    data = ["runtime_release_notes.txt"],
+    data = [
+        "runtime_release_notes.txt",
+        "//toolchain:musl.json",
+    ],
     imports = ["."],
     main = "runtime_catalogues_test.py",
+)
+
+py_test(
+    name = "build_musl_sysroot_test",
+    srcs = [
+        "build_musl_sysroot.py",
+        "build_musl_sysroot_test.py",
+        "build_runtime.py",
+        "update_distributions.py",
+    ],
+    data = ["//toolchain:musl.json"],
+    imports = ["."],
+    main = "build_musl_sysroot_test.py",
 )

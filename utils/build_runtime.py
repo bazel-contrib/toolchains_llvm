@@ -32,12 +32,7 @@ from update_distributions import LLVM_RELEASES_URL, SHA256_RE, fetch_json, githu
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHES = {"x86_64": ("X64", "amd64"), "aarch64": ("ARM64", "arm64")}
-# musl 1.2.6 and Linux UAPI headers. Exclude the SDK's bundled C++ stack
-# from both the native runtime build and the consumer's sysroot.
-MUSL_SYSROOTS = {
-    "x86_64": "8aa1f94d3aaf71375d3fc3e26e4b63664c298b67fc8eb20a0cdf80b4f0cad679",
-    "aarch64": "74712f97decb10adb6b68da22661fc2fab040d0f2456c92867d9777ba1d35d32",
-}
+MUSL_MANIFEST = ROOT / "toolchain/musl.json"
 CXX = ("libc++.a", "libc++abi.a", "libunwind.a")
 MODULES = "share/libc++/v1"
 CRT = ("clang_rt.crtbegin.o", "clang_rt.crtend.o", "libclang_rt.builtins.a", "libclang_rt.profile.a")
@@ -168,14 +163,18 @@ def glibc_sysroot(arch, version, dest, fetch):
     return dest
 
 
+def musl_manifest():
+    return json.loads(MUSL_MANIFEST.read_bytes())
+
+
 def musl_sysroot(arch, dest, fetch):
-    name = f"musl-sysroot-{arch}-linux-musl"
-    url = f"https://registry.npmjs.org/{name}/-/{name}-0.1.2.tgz"
-    archive = fetch(url, MUSL_SYSROOTS[arch])
+    recipe = musl_manifest()
+    pin = recipe.pop("archives")[arch]
+    archive = fetch(pin["url"], pin["sha256"])
     dest.mkdir()
-    subprocess.run(["tar", "-xf", archive, "-C", dest, "--strip-components=1",
-                    "--exclude=package/usr/include/c++", "--exclude=libc++*",
-                    "--exclude=libunwind*", "package/usr/include", "package/usr/lib"], check=True)
+    subprocess.run(["tar", "--zstd", "-xf", archive, "-C", dest], check=True)
+    if json.loads((dest / "usr/share/musl.json").read_bytes()) != recipe:
+        raise ValueError("musl sysroot does not match its source and patch manifest")
     return dest
 
 
@@ -377,7 +376,8 @@ def produce(args, work):
         target = f"{arch}-linux-glibc-{args.glibc_version}"
         suffix = "-" + profile
     elif triple.endswith("-musl"):
-        target = f"{arch}-linux-musl-1.2.6"
+        musl_version = musl_manifest()["musl_version"]
+        target = f"{arch}-linux-musl-{musl_version}"
         suffix = "-" + profile
     rt = args.compiler_rt_version or version
     if rt != version:
@@ -416,7 +416,7 @@ def produce(args, work):
     if args.glibc_version:
         identity["glibc_version"] = args.glibc_version
     elif triple.endswith("-musl"):
-        identity["musl_version"] = "1.2.6"
+        identity["musl_version"] = musl_version
     if rt != version:
         identity["compiler_rt_version"] = rt
     schema = 2 if "glibc_version" in identity or "musl_version" in identity else 1
