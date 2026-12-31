@@ -1,33 +1,31 @@
 name: PR feedback
 
-# Fork PRs have a read-only token. Only the trusted base can post reviews.
+# Only default-branch code may post reviews. Use the Tests run for PR
+# identity only. Do not check out PR code or download artifacts or caches.
 on:
-  pull_request_target:
-    branches: [master, RELEASE_*]
-    types: [opened, reopened, synchronize]
+  workflow_run:
+    workflows: [Tests]
+    types: [requested]
 
 permissions:
   contents: read
   pull-requests: write
 
-concurrency:
-  group: commit-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   review:
+    if: github.event.workflow_run.event == 'pull_request'
+    # Separate PRs may share a commit. Fork runs can omit the PR number.
+    concurrency: commit-review-${{ github.event.workflow_run.pull_requests[0].number || format('run-{0}', github.event.workflow_run.id) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: tests/scripts/verify_commits.py
           sparse-checkout-cone-mode: false
       - name: Request signatures or explain how to build optional runtimes
-        # Existing release branches may predate the signature gate.
-        if: hashFiles('tests/scripts/verify_commits.py') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I tests/scripts/verify_commits.py --review

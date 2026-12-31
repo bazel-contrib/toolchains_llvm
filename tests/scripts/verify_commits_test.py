@@ -12,8 +12,12 @@ import verify_commits as verify
 
 REPO = "example/tools"
 HEAD = "a" * 40
-PR = {"number": 10, "head": {"sha": HEAD}, "base": {"ref": "master"},
+SOURCE = {"id": 12, "full_name": "example/tools"}
+PR = {"number": 10, "state": "open", "head": {"sha": HEAD, "ref": "dev/change", "repo": SOURCE},
+      "base": {"ref": "master", "sha": "b" * 40},
       "user": {"login": "submitter"}, "commits": 1, "changed_files": 1}
+RUN = {"event": "pull_request", "path": ".github/workflows/tests.yml", "head_repository": SOURCE,
+       "head_branch": PR["head"]["ref"], "head_sha": HEAD, "pull_requests": [PR]}
 
 
 def commit(sha=HEAD, state="VALID", author="contributor"):
@@ -27,6 +31,41 @@ def page(*nodes, head=HEAD, total=1, more=False):
 
 
 class VerificationTest(unittest.TestCase):
+    def test_associated_pr_is_rechecked_against_current_state(self):
+        for current in (dict(PR, state="closed"), dict(PR, base={"ref": "unrelated"}),
+                        dict(PR, head=dict(PR["head"], sha="b" * 40)),
+                        dict(PR, head=dict(PR["head"], ref="other")),
+                        dict(PR, head=dict(PR["head"], repo=None)),
+                        dict(PR, head=dict(PR["head"], repo={"id": 13}))):
+            with self.subTest(current=current), patch.object(verify, "get", return_value=current):
+                self.assertIsNone(verify.feedback_pr(REPO, RUN))
+
+    def test_only_pr_tests_runs_can_trigger_feedback(self):
+        with patch.object(verify, "get") as api, patch.object(verify, "pages") as pages:
+            for run in (dict(RUN, event="push"), dict(RUN, path=".github/workflows/other.yml"),
+                        dict(RUN, head_repository=None), dict(RUN, head_sha="b" * 40)):
+                self.assertIsNone(verify.feedback_pr(REPO, run))
+            api.assert_not_called()
+            pages.assert_not_called()
+
+    def test_fork_lookup_requires_an_unambiguous_match(self):
+        fork = {"id": 13, "full_name": "fork/tools"}
+        run = dict(RUN, head_repository=fork, pull_requests=[])
+        pr = dict(PR, head=dict(PR["head"], repo=fork))
+        with patch.object(verify, "pages", return_value=[[PR], [pr]]) as listings, \
+                patch.object(verify, "get", return_value=pr) as get:
+            self.assertEqual(verify.feedback_pr(REPO, run), pr)
+            self.assertIn("head=fork%3Adev%2Fchange", listings.call_args.args[0])
+            get.assert_called_once_with("repos/example/tools/pulls/10")
+            listings.return_value = [[pr, dict(pr, number=11)]]
+            self.assertIsNone(verify.feedback_pr(REPO, run))
+            get.assert_called_once()
+
+    def test_old_release_branch_without_gate_is_skipped(self):
+        old = dict(PR, base={"ref": "RELEASE_1_15", "sha": "b" * 40})
+        with patch.object(verify, "get", side_effect=[old, [{"name": "tests.yml"}]]):
+            self.assertIsNone(verify.feedback_pr(REPO, RUN))
+
     def test_entire_history_including_unsigned_middle_and_unlinked_author(self):
         pr = dict(PR, commits=4)
         first = page(commit("b" * 40), commit("c" * 40, None), total=4, more=True)
@@ -56,11 +95,13 @@ class VerificationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "event.json"
             output = Path(directory) / "output"
-            path.write_text(json.dumps({"pull_request": PR}))
+            payload = {"workflow_run": RUN, "action": "requested"} if event == "workflow_run" else {"pull_request": PR}
+            path.write_text(json.dumps(payload))
             responses = [[page(commit(state=state))], [files or [{"filename": "utils/build_runtime.py"}]]]
             with patch.dict(os.environ, GITHUB_REPOSITORY=REPO, GITHUB_EVENT_PATH=str(path), GITHUB_EVENT_NAME=event,
                             GITHUB_OUTPUT=str(output), GITHUB_RUN_ATTEMPT=str(attempt)), \
                     patch.object(sys, "argv", ["verify_commits.py", *args]), patch("builtins.print"), \
+                    patch.object(verify, "get", side_effect=[PR, [{"name": "verified-commits.yml"}]]), \
                     patch.object(verify, "pages", side_effect=responses):
                 verify.main()
             return output.read_text() if output.is_file() else ""
@@ -119,14 +160,14 @@ class VerificationTest(unittest.TestCase):
 
     def test_only_trusted_event_posts_for_an_unverified_head(self):
         with patch.object(verify, "review") as post:
-            self.run_event("pull_request_target", "VALID", "--review")
+            self.run_event("workflow_run", "VALID", "--review")
             post.assert_not_called()
-            self.run_event("pull_request_target", None, "--review")
+            self.run_event("workflow_run", None, "--review")
             post.assert_called_once_with(REPO, PR, [(HEAD, "contributor", "UNSIGNED")])
 
     def test_once_per_pr_hint_only_for_skipped_production(self):
         with patch.object(verify, "review") as post:
-            self.run_event("pull_request_target", "VALID", "--review", files=[{"filename": "README.md"}])
+            self.run_event("workflow_run", "VALID", "--review", files=[{"filename": "README.md"}])
             post.assert_called_once_with(REPO, PR, [])
         live = json.dumps(dict(PR, state="open"))
         with patch.object(verify.subprocess, "check_output", return_value=live), \
@@ -139,10 +180,10 @@ class VerificationTest(unittest.TestCase):
             send.assert_called_once()
 
     def test_release_branch_requests_signatures_without_runtime_hint(self):
-        with patch.dict(PR, base={"ref": "RELEASE_2_0"}), patch.object(verify, "review") as post:
-            self.run_event("pull_request_target", "VALID", "--review", files=[{"filename": "README.md"}])
+        with patch.dict(PR, base={"ref": "RELEASE_2_0", "sha": "b" * 40}), patch.object(verify, "review") as post:
+            self.run_event("workflow_run", "VALID", "--review", files=[{"filename": "README.md"}])
             post.assert_not_called()
-            self.run_event("pull_request_target", None, "--review")
+            self.run_event("workflow_run", None, "--review")
             post.assert_called_once_with(REPO, PR, [(HEAD, "contributor", "UNSIGNED")])
 
     def test_single_review_for_all_authors_and_no_duplicate_on_retry(self):
