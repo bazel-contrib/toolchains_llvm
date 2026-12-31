@@ -1,11 +1,19 @@
 # CI scenarios and runner allocation
 
-The Bzlmod-only workflow has 32 allocations, including its required gate:
-three native macOS groups, fourteen Linux x86-64 groups, one native
-Linux ARM64 group, three extra Linux standard-
-library groups, nine Linux distribution/container cases, lint and the gate.
+The Tests workflow has 33 allocations including commit verification and
+the final required check. It runs three native groups on `macos-26`,
+fourteen Linux x86-64 groups, one native Linux ARM64 group, three extra
+Linux standard-library groups, nine Linux distribution/container cases and lint.
 Previously it had 113 allocations, including 38 macOS and 41 WORKSPACE legs.
 These are allocation counts, not measured runner-minute savings.
+
+Lint and all test groups wait for GitHub to verify every PR commit. The
+required check fails if verification fails, even when every test is skipped.
+The separate LLVM runtimes workflow checks the same signatures before
+deciding whether to build its [optional runtime matrix](../CONTRIBUTING.md#request-runtime-builds).
+The musl sysroot workflow also waits for verification. A new musl recipe
+can build its sysroots before publication. Pinning those archives in
+`toolchain/musl.json` also triggers Linux runtime builds.
 
 ## Scenario mapping
 

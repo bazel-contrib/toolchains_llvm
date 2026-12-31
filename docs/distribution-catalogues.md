@@ -301,7 +301,12 @@ scalar or empty key is supplied.
 
 The resolver filters the compiler versions against the requested ABI and
 each runtime's `compatible_compilers` before applying `first` or `latest`.
-For example, if 23.1.8 is the only eligible LLVM 23 compiler, both
+Each entry lists the exact LLVM versions known to work with that runtime.
+For example, the Darwin arm64 runtime in the 23.1.8 catalogue lists
+`["23.1.5", "23.1.8"]`. Bazel skips 23.1.6 and 23.1.7 even though they fall
+between those releases. An omitted version may simply be untested.
+
+If 23.1.8 is the only eligible LLVM 23 compiler, both
 `first:major==23` and `latest:major==23` select 23.1.8 even if an older
 official release exists. A fourth component pins the package revision.
 A failed download or integrity check never triggers a fallback.
@@ -613,8 +618,9 @@ unchanged.
 
 The fourth component of `llvm_version` pins the compiler package revision.
 Runtime revisions are independent. By default the runtime accepts exactly
-its compiler-rt release. Add a tested compiler patch release with
-`--compatible-compiler X.Y.Z` (repeatable). Changing the JSON allowlist alone
+its compiler-rt release. Pass `--compatible-compiler X.Y.Z` once for each
+additional LLVM version you have verified with this runtime. All entries must
+match the compiler-rt major version. Changing the JSON allowlist alone
 will fail the manifest check.
 
 Clang's profiling and sanitizer instrumentation can change between majors.
@@ -725,6 +731,10 @@ The UBSan and combined ASan+UBSan tests check signed overflow and invalid
 C++ downcasts. The combined test also checks for a heap buffer overflow.
 The glibc checks inspect the headers and ELF symbol versions and run
 the base executable under the target loader as well as the runner's loader.
+
+PRs that change the producer, its inputs or the runtime tests trigger
+builds for the affected platforms. Maintainers can
+[request the full matrix](../CONTRIBUTING.md#request-runtime-builds) with `/build-runtimes`.
 PR runs retain each archive and JSON catalogue as a workflow artifact
 for 14 days under `llvm-runtime-<arch>-<variant>`. For example, to try the
 source build on Linux x86-64, set

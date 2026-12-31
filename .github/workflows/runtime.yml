@@ -1,32 +1,17 @@
 name: LLVM runtimes
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('LLVM runtimes for PR #{0}', github.event.pull_request.number) || 'LLVM runtimes' }}
 
 on:
   workflow_dispatch: {}
   pull_request:
     branches: [master]
-    paths:
-      - .github/workflows/runtime.yml
-      - MODULE.bazel
-      - toolchain/export_runtime.py.tpl
-      - toolchain/runtime_export.bzl
-      - toolchain/rules.bzl
-      - toolchain/internal/configure.bzl
-      - utils/BUILD.bazel
-      - tests/runtime/**
-      - tests/scripts/run_runtime_tests.sh
-      - tests/scripts/run_darwin_runtime_tests.sh
-      - tests/hermetic_llvm/**
-      - toolchain/extensions/llvm.bzl
-      - toolchain/internal/runtime_selection.bzl
-      - toolchain/BUILD.runtime.tpl
-      - toolchain/glibc.bzl
-      - toolchain/glibc_packages.json
-      - toolchain/internal/libcxx_modules.bzl
-      - toolchain/internal/runtime_distributions.bzl
-      - utils/build_runtime.py
-      - utils/publish_runtime.sh
-      - utils/runtime_catalogues.py
-      - utils/runtime_release_notes.txt
+
+# New pushes replace superseded PR builds. Isolate retries by run ID so
+# a stale retry cannot displace a newer pending or running PR workflow.
+concurrency:
+  group: llvm-runtimes-${{ github.run_attempt == 1 && github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
 
 permissions:
   contents: read
@@ -40,7 +25,17 @@ env:
   USE_BAZEL_VERSION: 9.4.0
 
 jobs:
+  verified_commits:
+    name: Runtime commit verification
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/verified-commits.yml
+    with:
+      runtime: true
   build:
+    needs: verified_commits
+    if: github.event_name == 'workflow_dispatch' || needs.verified_commits.outputs.build_linux == 'true'
     runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 90
     strategy:
@@ -104,6 +99,8 @@ jobs:
           retention-days: ${{ github.event_name == 'pull_request' && 14 || 0 }}
 
   darwin:
+    needs: verified_commits
+    if: github.event_name == 'workflow_dispatch' || needs.verified_commits.outputs.build_darwin == 'true'
     name: Verify Darwin arm64 compiler-rt and libLTO
     runs-on: macos-26
     timeout-minutes: 35
@@ -126,6 +123,7 @@ jobs:
           path: dist/llvm-runtime/
           if-no-files-found: error
           compression-level: 0
+          retention-days: ${{ github.event_name == 'pull_request' && 14 || 0 }}
 
   publish:
     if: github.event_name == 'workflow_dispatch' && vars.PUBLISH_LLVM_RUNTIMES == 'true' && github.ref == 'refs/heads/master'

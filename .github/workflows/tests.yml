@@ -14,7 +14,10 @@ concurrency:
 permissions: read-all
 
 jobs:
+  verified_commits:
+    uses: ./.github/workflows/verified-commits.yml
   lint:
+    needs: verified_commits
     runs-on: ubuntu-latest
     permissions:
       checks: write
@@ -23,6 +26,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: trunk-io/trunk-action@v2.0.0
   linux:
+    needs: verified_commits
     strategy:
       fail-fast: false
       matrix:
@@ -84,6 +88,7 @@ jobs:
             ci-results/**/*.json
             ci-results/**/*.log
   linux_arm64:
+    needs: verified_commits
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 45
     steps:
@@ -100,13 +105,14 @@ jobs:
             ci-results/**/*.json
             ci-results/**/*.log
   macos:
+    needs: verified_commits
     # Three allocations; all stage-1 native scenarios remain. Linux guest
     # coverage is additive, not a replacement for Xcode/Apple-linker checks.
     strategy:
       fail-fast: false
       matrix:
         suite: [compatibility, apple-tooling, consumers]
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
@@ -121,6 +127,7 @@ jobs:
             ci-results/**/*.json
             ci-results/**/*.log
   external_stdlib:
+    needs: verified_commits
     strategy:
       fail-fast: false
       matrix:
@@ -140,6 +147,7 @@ jobs:
             ci-results/**/*.json
             ci-results/**/*.log
   container:
+    needs: verified_commits
     strategy:
       fail-fast: false
       matrix:
@@ -165,14 +173,30 @@ jobs:
       - run: tests/scripts/${{ matrix.script }}_test.sh
   required_checks_done:
     name: required_checks_done
-    needs: [lint, linux, linux_arm64, macos, external_stdlib, container]
+    needs:
+      [
+        verified_commits,
+        lint,
+        linux,
+        linux_arm64,
+        macos,
+        external_stdlib,
+        container,
+      ]
     if: always()
     runs-on: ubuntu-latest
     steps:
+      - name: Block the required check if commit verification failed
+        if: needs.verified_commits.result != 'success'
+        run: |
+          echo "::error::Commit verification did not pass. See the verified_commits job."
+          exit 1
       - uses: actions/checkout@v7
       - name: Validate workflow wiring and native macOS budget
         run: |
           yq -o=json '.' .github/workflows/tests.yml | python3 tests/scripts/check_ci.py
+          yq -o=json '.' .github/workflows/runtime.yml | python3 tests/scripts/check_ci.py --runtime
+          yq -o=json '.' .github/workflows/musl.yml | python3 tests/scripts/check_ci.py --musl
       - name: Verify required jobs succeeded
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}

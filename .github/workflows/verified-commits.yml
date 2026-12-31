@@ -1,0 +1,38 @@
+name: Verify PR commits
+
+on:
+  workflow_call:
+    inputs:
+      runtime:
+        type: boolean
+        default: false
+    outputs:
+      build_linux:
+        value: ${{ jobs.verify.outputs.build_linux }}
+      build_darwin:
+        value: ${{ jobs.verify.outputs.build_darwin }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build_linux: ${{ steps.check.outputs.build_linux }}
+      build_darwin: ${{ steps.check.outputs.build_darwin }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          sparse-checkout: tests/scripts/verify_commits.py
+          sparse-checkout-cone-mode: false
+      - name: Check every commit in the pull request
+        id: check
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tests/scripts/verify_commits.py ${{ inputs.runtime && '--runtime' || '' }}

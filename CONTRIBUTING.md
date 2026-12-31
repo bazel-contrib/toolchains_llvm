@@ -5,6 +5,36 @@ Bazel and LLVM versions, the relevant `MODULE.bazel` tags and a small failing
 command. A regression test that fails before your change helps reviewers
 verify the fix.
 
+## Sign every commit
+
+CI checks every commit in a pull request before running lint, tests or
+runtime builds. [Set up commit signing](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits)
+and check that GitHub marks each commit as verified. If you have already
+pushed unsigned commits, follow the [retrospective signing guide](https://github.com/NHSDigital/software-engineering-quality-framework/blob/main/practices/guides/retrospective-commit-signing.md).
+Rewriting history changes commit IDs. Coordinate with other contributors
+before updating a shared branch. CI checks the updated commits automatically.
+
+## Request runtime builds
+
+For PRs targeting `master`, the [LLVM runtimes workflow](.github/workflows/runtime.yml)
+checks commit signatures. Changes to the shared producer build both platforms.
+Platform-specific inputs and tests trigger only the affected builds. For
+example, a Darwin test change builds one archive and skips all 22 Linux
+packages. Other changes skip production. If any builds are skipped, CI
+leaves one review on the PR explaining how to request them.
+
+After the LLVM runtimes workflow succeeds, a maintainer with write access can
+post `/build-runtimes` as a new comment in the PR conversation. This reruns
+the LLVM runtimes workflow for the current revision. You can also select
+**Re-run all jobs** on that workflow. Each new push gets a fresh decision.
+Both methods use GitHub's [30-day rerun window](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+from the initial run. If the window has closed, push a new signed commit and
+request the full matrix once the new workflow run succeeds.
+
+The full run builds and tests 22 Linux packages and one Darwin package.
+[Download the artifacts](docs/distribution-catalogues.md#verify-and-publish)
+within 14 days. PR runs cannot publish a release.
+
 ## Choose a local check
 
 Run these commands from the repository root. Use Python 3.9 or newer for the
