@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from urllib.parse import urlencode
 
 
 GUIDE = ("https://github.com/NHSDigital/software-engineering-quality-framework/"
@@ -49,6 +50,44 @@ query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
 
 def pages(endpoint, *args):
     return json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", endpoint, *args]))
+
+
+def get(endpoint):
+    return json.loads(subprocess.check_output(["gh", "api", endpoint]))
+
+
+def feedback_pr(repo, run):
+    """Resolve a Tests run to exactly one open PR at the triggering revision."""
+    if run["event"] != "pull_request" or run["path"] != ".github/workflows/tests.yml" or not run["head_repository"]:
+        return None
+    source = run["head_repository"]
+
+    def matches(pr):
+        head = pr["head"]
+        return (head["sha"] == run["head_sha"] and head["ref"] == run["head_branch"]
+                and (head["repo"] or {}).get("id") == source["id"])
+
+    candidates = run["pull_requests"]
+    if not candidates:
+        # For forks GitHub often omits the PR association from workflow_run.
+        owner = source["full_name"].split("/")[0]
+        query = urlencode({"state": "open", "head": f"{owner}:{run['head_branch']}", "per_page": 100})
+        candidates = [pr for page in pages(f"repos/{repo}/pulls?{query}") for pr in page]
+    numbers = {pr["number"] for pr in candidates if matches(pr)}
+    if len(numbers) != 1:
+        return None
+    pr = get(f"repos/{repo}/pulls/{numbers.pop()}")
+    if pr["state"] != "open" or not matches(pr):
+        return None
+    base = pr["base"]
+    if base["ref"] != "master":
+        if not base["ref"].startswith("RELEASE_"):
+            return None
+        # Earlier release branches may predate the verification workflow.
+        workflows = get(f"repos/{repo}/contents/.github/workflows?ref={base['sha']}")
+        if not any(item["name"] == "verified-commits.yml" for item in workflows):
+            return None
+    return pr
 
 
 def runtime_targets(repo, pr):
@@ -136,8 +175,8 @@ def review(repo, pr, failures):
                 return
 
     # Avoid sending stale feedback after a force-push or a closed PR.
-    current = json.loads(subprocess.check_output(["gh", "api", endpoint]))
-    if current["state"] != "open" or current["head"]["sha"] != head:
+    current = get(endpoint)
+    if current["state"] != "open" or current["head"]["sha"] != head or current["base"]["ref"] != pr["base"]["ref"]:
         return
     body = signing_request(failures) if failures else (
         "CI builds only the runtime packages affected by these changes. To build and test all Linux and Darwin "
@@ -155,10 +194,17 @@ def main():
     modes.add_argument("--review", action="store_true")
     modes.add_argument("--runtime", action="store_true")
     args = parser.parse_args()
-    if args.review and os.environ["GITHUB_EVENT_NAME"] != "pull_request_target":
-        raise ValueError("Reviewing requires the trusted base workflow")
     repo = os.environ["GITHUB_REPOSITORY"]
-    pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    if args.review:
+        if os.environ["GITHUB_EVENT_NAME"] != "workflow_run" or event["action"] != "requested":
+            raise ValueError("Reviewing requires the trusted default-branch workflow")
+        pr = feedback_pr(repo, event["workflow_run"])
+        if not pr:
+            print("No matching open PR at the requested Tests revision.")
+            return
+    else:
+        pr = event["pull_request"]
     failures = unverified(repo, pr)
     if args.review:
         if failures or (pr["base"]["ref"] == "master" and runtime_targets(repo, pr) != ALL_TARGETS):
