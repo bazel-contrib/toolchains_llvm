@@ -13,3 +13,4 @@ MODULE.bazel.lock
 /ci-results/
 
 /dist/llvm-runtime/
+/dist/musl/
