@@ -27,6 +27,9 @@ After the LLVM runtimes workflow succeeds, a maintainer with write access can
 post `/build-runtimes` as a new comment in the PR conversation. This reruns
 the LLVM runtimes workflow for the current revision. You can also select
 **Re-run all jobs** on that workflow. Each new push gets a fresh decision.
+Both methods use GitHub's [30-day rerun window](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+from the initial run. If the window has closed, push a new signed commit and
+request the full matrix once the new workflow run succeeds.
 
 The full run builds and tests 22 Linux packages and one Darwin package.
 [Download the artifacts](docs/distribution-catalogues.md#verify-and-publish)
