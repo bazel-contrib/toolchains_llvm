@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from build_runtime import ARCHES, DARWIN, ROOT, sha256, write_json
+from build_runtime import ARCHES, DARWIN, ROOT, musl_manifest, sha256, write_json
 from update_distributions import fetch_json, format_files, github_token
 
 REPO = "bazel-contrib/toolchains_llvm"
@@ -14,7 +14,7 @@ DOWNLOAD = f"https://github.com/{REPO}/releases/download"
 RELEASE = f"https://api.github.com/repos/{REPO}/releases/tags"
 GLIBC = ("2.28", "2.39")
 SANITIZERS = ("asan", "msan", "tsan", "ubsan")
-MUSL = "musl-1.2.6"
+MUSL = "musl-" + musl_manifest()["musl_version"]
 
 
 def variants():

@@ -553,9 +553,11 @@ upstream binaries cannot change their original deployment baseline.
 
 Use `--from-source --triple x86_64-unknown-linux-musl` or
 `--from-source --triple aarch64-unknown-linux-musl` for a musl base package.
-The producer and native tests use the pinned musl 1.2.6 headers and C
-libraries, excluding the SDK's older C++ stack. The sysroot stays separate
-from the runtime archive. Sanitizer profiles currently require glibc.
+The runtime builder and automatic native selection both read
+[`toolchain/musl.json`](../toolchain/musl.json). Its archive pins and
+[configurable patch list](musl-sysroots.md) identify the C library
+independently of the LLVM revision. The C sysroot stays separate from the
+runtime archive. Sanitizer profiles currently require glibc.
 
 ### Select the runtime
 

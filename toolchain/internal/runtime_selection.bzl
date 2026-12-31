@@ -25,10 +25,7 @@ load(":version_selectors.bzl", "version_selectors")
 _HERMETIC = Label("//toolchain/distributions:hermetic_llvm.jsonc")
 _INDEX = Label("//toolchain/distributions/runtimes:index.json")
 _SOURCES = ["llvm", "prefer-hermetic", "hermetic"]
-_MUSL = {
-    "aarch64": "74712f97decb10adb6b68da22661fc2fab040d0f2456c92867d9777ba1d35d32",
-    "x86_64": "8aa1f94d3aaf71375d3fc3e26e4b63664c298b67fc8eb20a0cdf80b4f0cad679",
-}
+_MUSL = Label("//toolchain:musl.json")
 
 def compatible_runtimes(ctx, catalogs, target, glibc, musl, extra = []):
     """Map each verified compiler version to a catalogue for the selected C ABI."""
@@ -64,16 +61,18 @@ def _compatible_pins(ctx, catalogs, target, glibc, musl):
             result[version] = catalog
     return result
 
-def _musl_sysroot(name, arch):
-    # Use the same SDK pins and C++ exclusions as utils/build_runtime.py.
-    package = "musl-sysroot-" + arch + "-linux-musl"
+def _musl_sysroot(ctx, name, arch, variants):
+    manifest = json.decode(ctx.read(_MUSL))
+    if any([baseline != manifest["musl_version"] for _, _, baseline in variants]):
+        fail("No C sysroot for the requested musl version")
+    pin = manifest["archives"][arch]
+    if not pin["sha256"]:
+        fail("A SHA-256 is required for the musl sysroot")
     repo = name + "_musl_" + arch
     sysroot(
         name = repo,
-        exclude_patterns = ["package/usr/include/c++", "package/usr/lib/libc++*", "package/usr/lib/libunwind*", "package/usr/share/libc++"],
-        sha256 = _MUSL[arch],
-        strip_components = 1,
-        url = "https://registry.npmjs.org/{}/-/{}-0.1.2.tgz".format(package, package),
+        sha256 = pin["sha256"],
+        url = pin["url"],
     )
     return "@" + repo + "//sysroot:sysroot"
 
@@ -162,7 +161,7 @@ def resolve_source(ctx, attrs, overrides):
     if musl:
         variants.append((attrs, compatible, musl))
     if variants:
-        root = _musl_sysroot(attrs["name"], host.arch)
+        root = _musl_sysroot(ctx, attrs["name"], host.arch, variants)
         for settings, pins, baseline in variants:
             settings["runtime_variant"] = "musl-" + baseline
             settings["runtime_catalog"] = pins[version]

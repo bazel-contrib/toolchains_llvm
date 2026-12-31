@@ -45,7 +45,7 @@ if [[ ${profile} != base ]]; then
 fi
 
 if [[ ${triple} == *-musl ]]; then
-  # Use the same verified C sysroot as the producer, without its bundled C++.
+  # Use the same verified C sysroot as the producer.
   PYTHONPATH="${root}/utils" python3 - "${arch}" "${DISTDIR:-${tmp}}" <<'PY'
 from pathlib import Path
 import sys
@@ -55,7 +55,7 @@ musl_sysroot(sys.argv[1], Path("../sysroot"), lambda url, sha: download(url, sha
 PY
   touch ../sysroot/WORKSPACE
   echo 'filegroup(name="sysroot", srcs=["."], visibility=["//visibility:public"])' >../sysroot/BUILD.bazel
-  chmod +x ../sysroot/usr/lib/libc.so
+  test -x ../sysroot/usr/lib/libc.so
   sed "s/@TRIPLE@/${triple}/g; s/@TARGET@/${target}/g" "${root}/tests/runtime/musl.MODULE.bazel" >MODULE.bazel
 fi
 

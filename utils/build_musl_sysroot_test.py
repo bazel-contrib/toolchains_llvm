@@ -12,7 +12,7 @@ import build_musl_sysroot as musl
 
 class MuslTest(unittest.TestCase):
     def setUp(self):
-        self.recipe = json.loads(musl.MANIFEST.read_bytes())
+        self.recipe = json.loads(musl.MUSL_MANIFEST.read_bytes())
 
     def test_manifest(self):
         musl.validate(self.recipe)

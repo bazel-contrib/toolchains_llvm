@@ -100,17 +100,31 @@ class RuntimeTest(unittest.TestCase):
                         self.assertTrue(call.args[0].endswith("_" + runtime.ARCHES[arch][1] + ".deb"))
                         self.assertRegex(call.args[1], r"^[0-9a-f]{64}$")
 
-    def test_musl_sysroot_excludes_bundled_cxx(self):
-        archive = self.root / "sdk.tgz"
-        with tarfile.open(archive, "w:gz") as tar:
-            for name in ("include/stdio.h", "include/c++/v1/stdio.h", "lib/libc.a", "lib/libc++.a",
-                         "lib/libc++abi.a", "lib/libunwind.a", "share/libc++/v1/std.cppm"):
-                tar.addfile(tarfile.TarInfo("package/usr/" + name))
-        fetch = mock.Mock(return_value=archive)
-        sysroot = runtime.musl_sysroot("aarch64", self.root / "sysroot", fetch)
-        self.assertEqual(fetch.call_args.args[1], runtime.MUSL_SYSROOTS["aarch64"])
-        self.assertEqual(sorted(str(p.relative_to(sysroot)) for p in sysroot.rglob("*") if p.is_file()),
-                         ["usr/include/stdio.h", "usr/lib/libc.a"])
+    def test_musl_sysroot_matches_manifest(self):
+        recipe = runtime.musl_manifest()
+        pins = recipe.pop("archives")
+        self.assertEqual(set(pins), set(runtime.ARCHES))
+        for arch, pin in pins.items():
+            basename = f"musl-sysroot-{recipe['musl_version']}-{arch}-r{recipe['revision']}.tar.zst"
+            self.assertTrue(pin["url"].endswith("/" + basename))
+            self.assertRegex(pin["sha256"], r"^[0-9a-f]{64}$")
+            fetch = mock.Mock(return_value=self.root / basename)
+            dest = self.root / arch
+
+            def extract(args, check):
+                self.assertEqual(args, ["tar", "--zstd", "-xf", self.root / basename, "-C", dest])
+                self.assertTrue(check)
+                (dest / "usr/share").mkdir(parents=True)
+                (dest / "usr/share/musl.json").write_text(json.dumps(recipe))
+
+            with mock.patch.object(subprocess, "run", side_effect=extract):
+                self.assertEqual(runtime.musl_sysroot(arch, dest, fetch), dest)
+                fetch.assert_called_once_with(pin["url"], pin["sha256"])
+                dest = self.root / (arch + "-stale")
+                with mock.patch.object(runtime, "musl_manifest", return_value=dict(
+                        recipe, revision=recipe["revision"] + 1, archives=pins)):
+                    with self.assertRaisesRegex(ValueError, "patch manifest"):
+                        runtime.musl_sysroot(arch, dest, fetch)
 
     def test_runtime_is_target_specific(self):
         for profile in runtime.SANITIZERS:

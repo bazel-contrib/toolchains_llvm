@@ -294,7 +294,10 @@ when at least one matches. On Linux, an explicit `glibc_version` or
 `prefer-hermetic` select official LLVM when no pair matches.
 Use `hermetic` to require a pair. Omitting the source keeps the existing
 catalogue behavior. See [automatic runtime selection](docs/distribution-catalogues.md#automatic-runtime-selection)
-for per-platform overrides, musl and Darwin.
+for per-platform overrides, musl and Darwin. For native musl, the
+[sysroot manifest](toolchain/musl.json) lists the selected libc revision,
+security patches and archive hashes. See [building and inspecting musl
+sysroots](docs/musl-sysroots.md) to customize the patch set.
 
 To [save the selected runtime](docs/distribution-catalogues.md#download-a-runtime-for-reuse)
 and its SHA-256 pin for reuse, run

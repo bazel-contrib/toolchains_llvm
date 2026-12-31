@@ -10,10 +10,9 @@ import shutil
 import subprocess
 import tempfile
 
-from build_runtime import ROOT, SHA256_RE, download, sha256
+from build_runtime import MUSL_MANIFEST, SHA256_RE, download, sha256
 
 KERNEL_ARCH = {"aarch64": "arm64", "x86_64": "x86"}
-MANIFEST = ROOT / "toolchain/musl.json"
 
 
 def validate(recipe):
@@ -74,7 +73,7 @@ def build(recipe, arch, jobs, work, cache):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--manifest", type=Path, default=MANIFEST)
+    parser.add_argument("--manifest", type=Path, default=MUSL_MANIFEST)
     parser.add_argument("--output", type=Path, default=Path("dist/musl"))
     parser.add_argument("--distdir", type=Path)
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)

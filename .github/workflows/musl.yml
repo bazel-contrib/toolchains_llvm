@@ -10,6 +10,9 @@ on:
       - utils/build_musl_sysroot.py
       - utils/build_musl_sysroot_test.py
       - tests/scripts/check_musl_sysroot.sh
+      - tests/scripts/check_musl_catalogue.sh
+      - toolchain/internal/runtime_selection.bzl
+      - utils/build_runtime.py
 
 permissions:
   contents: read
@@ -42,3 +45,11 @@ jobs:
           path: dist/musl/*.tar.zst
           if-no-files-found: error
           compression-level: 0
+      - name: Test the pinned sysroot with Bazel and the published LLVM runtime
+        env:
+          USE_BAZEL_VERSION: 9.4.0
+        run: |
+          # A new patch set needs its two tested artifacts before pinning.
+          if jq -e 'has("archives")' toolchain/musl.json >/dev/null; then
+            bash tests/scripts/check_musl_catalogue.sh
+          fi
