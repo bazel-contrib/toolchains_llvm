@@ -7,10 +7,11 @@ on:
   pull_request:
     branches: [master]
 
-# Replace superseded PR builds without interrupting manual release runs.
+# New pushes replace superseded PR builds. Isolate retries by run ID so
+# a stale retry cannot displace a newer pending or running PR workflow.
 concurrency:
-  group: llvm-runtimes-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: llvm-runtimes-${{ github.run_attempt == 1 && github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
 
 permissions:
   contents: read

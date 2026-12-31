@@ -15,6 +15,7 @@ ALL_TARGETS = frozenset({"linux", "darwin"})
 SHARED_INPUTS = {
     ".github/workflows/runtime.yml",
     "MODULE.bazel",
+    "toolchain/export_runtime.py.tpl",
     "toolchain/runtime_export.bzl",
     "toolchain/distributions/hermetic_llvm.jsonc",
     "utils/BUILD.bazel",
@@ -153,7 +154,7 @@ def main():
     pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
     failures = unverified(repo, pr)
     if args.review:
-        if failures or runtime_targets(repo, pr) != ALL_TARGETS:
+        if failures or (pr["base"]["ref"] == "master" and runtime_targets(repo, pr) != ALL_TARGETS):
             review(repo, pr, failures)
         return
     if not failures:

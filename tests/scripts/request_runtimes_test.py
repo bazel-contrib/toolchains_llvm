@@ -12,6 +12,8 @@ PR = {"state": "open", "base": {"ref": "master"}, "head": {"repo": {"id": 15}, "
 RUN = {"id": 21, "display_title": "LLVM runtimes for PR #12", "head_sha": SHA, "head_branch": "feature",
        "head_repository": {"id": 15}, "pull_requests": [], "conclusion": "success", "run_attempt": 1,
        "html_url": "https://github.com/example/tools/actions/runs/21"}
+LINUX = {"name": "Build x86_64 glibc-2.28 base", "conclusion": "success"}
+DARWIN = {"name": "Verify Darwin arm64 compiler-rt and libLTO", "conclusion": "success"}
 
 
 class RequestTest(unittest.TestCase):
@@ -50,13 +52,31 @@ class RequestTest(unittest.TestCase):
                 runtime.request(REPO, EVENT)
         self.send.assert_not_called()
 
-    def test_fork_run_and_duplicate_request(self):
+    def check_run(self, jobs, attempt=1, current=PR):
+        responses = [{"permission": "write"}, PR, {"workflow_runs": [dict(RUN, run_attempt=attempt)]},
+                     {"jobs": jobs}, current]
+        with patch.object(runtime, "get", side_effect=responses) as api:
+            runtime.request(REPO, EVENT)
+            self.assertEqual(api.call_args_list[2].args[0],
+                             f"repos/{REPO}/actions/workflows/runtime.yml/runs?event=pull_request&head_sha={SHA}")
+            self.assertEqual(api.call_args_list[3].args[0],
+                             f"repos/{REPO}/actions/runs/21/jobs?filter=latest&per_page=100")
+
+    def test_fork_and_partial_reruns_still_request_missing_platform(self):
+        for attempt, jobs in ((1, []), (2, [LINUX, dict(DARWIN, conclusion="skipped")]),
+                              (3, [DARWIN, {"name": "build", "conclusion": "skipped"}])):
+            with self.subTest(attempt=attempt):
+                self.send.reset_mock()
+                self.check_run(jobs, attempt)
+                self.send.assert_called_once_with(
+                    ["gh", "api", "--method", "POST", "repos/example/tools/actions/runs/21/rerun"], check=True)
+
+    def test_full_build_is_not_repeated_even_on_first_attempt(self):
         for attempt in (1, 2):
-            with patch.object(runtime, "get", side_effect=[
-                {"permission": "write"}, PR, {"workflow_runs": [dict(RUN, run_attempt=attempt)]}
-            ]) as api:
-                runtime.request(REPO, EVENT)
-                self.assertEqual(api.call_args.args[0],
-                                 f"repos/{REPO}/actions/workflows/runtime.yml/runs?event=pull_request&head_sha={SHA}")
-        self.send.assert_called_once_with(
-            ["gh", "api", "--method", "POST", "repos/example/tools/actions/runs/21/rerun"], check=True)
+            self.check_run([LINUX, DARWIN, {"name": "publish", "conclusion": "skipped"}], attempt)
+        self.send.assert_not_called()
+
+    def test_new_push_close_or_retarget_while_checking_jobs(self):
+        for current in (dict(PR, head={"sha": "b" * 40}), dict(PR, state="closed"), dict(PR, base={"ref": "other"})):
+            self.check_run([LINUX], current=current)
+        self.send.assert_not_called()

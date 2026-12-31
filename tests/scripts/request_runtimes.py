@@ -10,6 +10,15 @@ def get(endpoint):
     return json.loads(subprocess.check_output(["gh", "api", endpoint]))
 
 
+def both_platforms_built(run_url):
+    # A partial retry can succeed with an entire platform still skipped.
+    # The latest jobs include the successful results retained from earlier attempts.
+    jobs = get(f"{run_url}/jobs?filter=latest&per_page=100")["jobs"]
+    linux = [j for j in jobs if j["name"].startswith("Build ")]
+    darwin = [j for j in jobs if j["name"] == "Verify Darwin arm64 compiler-rt and libLTO"]
+    return bool(linux and darwin) and all(j["conclusion"] == "success" for j in linux + darwin)
+
+
 def request(repo, event):
     if not event["issue"].get("pull_request") or event["comment"]["body"] != "/build-runtimes":
         return
@@ -34,10 +43,15 @@ def request(repo, event):
     if not run or run["conclusion"] != "success":
         raise SystemExit("Wait for runtime commit verification to pass on the current PR revision.")
     print(run["html_url"])
-    if run["run_attempt"] > 1:
-        print("This revision has already been re-run.")
+    run_url = f"{root}/actions/runs/{run['id']}"
+    if both_platforms_built(run_url):
+        print("Both runtime platforms have already been built.")
         return
-    subprocess.run(["gh", "api", "--method", "POST", f"{root}/actions/runs/{run['id']}/rerun"], check=True)
+    current = get(f"{root}/pulls/{number}")
+    if current["state"] != "open" or current["base"]["ref"] != "master" or current["head"]["sha"] != head["sha"]:
+        print("PR changed while selecting the runtime run.")
+        return
+    subprocess.run(["gh", "api", "--method", "POST", f"{run_url}/rerun"], check=True)
 
 
 if __name__ == "__main__":

@@ -16,8 +16,8 @@ before updating a shared branch. CI checks the updated commits automatically.
 
 ## Request runtime builds
 
-The [LLVM runtimes workflow](.github/workflows/runtime.yml) checks commit
-signatures on each PR. Changes to the shared producer build both platforms.
+For PRs targeting `master`, the [LLVM runtimes workflow](.github/workflows/runtime.yml)
+checks commit signatures. Changes to the shared producer build both platforms.
 Platform-specific inputs and tests trigger only the affected builds. For
 example, a Darwin test change builds one archive and skips all 22 Linux
 packages. Other changes skip production. If any builds are skipped, CI

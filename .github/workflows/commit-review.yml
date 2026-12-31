@@ -3,7 +3,7 @@ name: PR feedback
 # Fork PRs have a read-only token. Only the trusted base can post reviews.
 on:
   pull_request_target:
-    branches: [master]
+    branches: [master, RELEASE_*]
     types: [opened, reopened, synchronize]
 
 permissions:
@@ -26,6 +26,8 @@ jobs:
           sparse-checkout: tests/scripts/verify_commits.py
           sparse-checkout-cone-mode: false
       - name: Request signatures or explain how to build optional runtimes
+        # Existing release branches may predate the signature gate.
+        if: hashFiles('tests/scripts/verify_commits.py') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I tests/scripts/verify_commits.py --review

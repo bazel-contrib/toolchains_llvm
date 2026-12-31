@@ -12,7 +12,8 @@ import verify_commits as verify
 
 REPO = "example/tools"
 HEAD = "a" * 40
-PR = {"number": 10, "head": {"sha": HEAD}, "user": {"login": "submitter"}, "commits": 1, "changed_files": 1}
+PR = {"number": 10, "head": {"sha": HEAD}, "base": {"ref": "master"},
+      "user": {"login": "submitter"}, "commits": 1, "changed_files": 1}
 
 
 def commit(sha=HEAD, state="VALID", author="contributor"):
@@ -67,6 +68,7 @@ class VerificationTest(unittest.TestCase):
     def test_automatic_builds_only_for_runtime_inputs_or_tests(self):
         cases = {
             "build_darwin=true\nbuild_linux=true\n": ("utils/build_runtime.py", "utils/update_distributions.py",
+                                                  "toolchain/export_runtime.py.tpl",
                                                   ".github/workflows/runtime.yml", "toolchain/distributions/hermetic_llvm.jsonc"),
             "build_darwin=false\nbuild_linux=true\n": ("toolchain/glibc_packages.json", "tests/runtime/musl.MODULE.bazel"),
             "build_darwin=true\nbuild_linux=false\n": ("tests/hermetic_llvm/cpp_part.cc", "tests/darwin_sdk_version_test.sh",
@@ -127,6 +129,13 @@ class VerificationTest(unittest.TestCase):
             reviews.return_value = [[{"user": {"login": "github-actions[bot]"}, "commit_id": "c" * 40, "body": body}]]
             verify.review(REPO, PR, [])
             send.assert_called_once()
+
+    def test_release_branch_requests_signatures_without_runtime_hint(self):
+        with patch.dict(PR, base={"ref": "RELEASE_2_0"}), patch.object(verify, "review") as post:
+            self.run_event("pull_request_target", "VALID", "--review", files=[{"filename": "README.md"}])
+            post.assert_not_called()
+            self.run_event("pull_request_target", None, "--review")
+            post.assert_called_once_with(REPO, PR, [(HEAD, "contributor", "UNSIGNED")])
 
     def test_single_review_for_all_authors_and_no_duplicate_on_retry(self):
         failures = [(HEAD, "one", "UNSIGNED"), ("b" * 40, "two", "BAD_EMAIL"), ("c" * 40, "one", "UNSIGNED")]
