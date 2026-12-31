@@ -4,7 +4,16 @@ set -euo pipefail
 root="$(mktemp -d)"
 trap 'rm -rf "${root}"' EXIT
 tar --zstd -xf "${1:?supply a musl sysroot archive}" -C "${root}"
-cmp "${2:-toolchain/musl_sources.json}" "${root}/usr/share/musl_sources.json"
+python3 - "${2:-toolchain/musl.json}" "${root}/usr/share/musl.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+expected, actual = [json.loads(Path(p).read_bytes()) for p in sys.argv[1:]]
+expected.pop("archives", None)
+if expected != actual:
+    sys.exit("Archive does not match the musl patch manifest")
+PYTHON
 cd "${root}"
 test ! -e usr/include/c++
 test ! -e usr/lib/libc++.a

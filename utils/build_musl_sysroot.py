@@ -13,7 +13,7 @@ import tempfile
 from build_runtime import ROOT, SHA256_RE, download, sha256
 
 KERNEL_ARCH = {"aarch64": "arm64", "x86_64": "x86"}
-MANIFEST = ROOT / "toolchain/musl_sources.json"
+MANIFEST = ROOT / "toolchain/musl.json"
 
 
 def validate(recipe):
@@ -82,8 +82,9 @@ def main():
     arch = platform.machine()
     if platform.system() != "Linux" or arch not in KERNEL_ARCH:
         parser.error("build on native x86_64 or aarch64 Linux")
-    manifest = args.manifest.read_bytes()
-    recipe = json.loads(manifest)
+    recipe = json.loads(args.manifest.read_bytes())
+    # The published archive hashes cannot be part of their own input.
+    recipe.pop("archives", None)
     validate(recipe)
     os.environ["SOURCE_DATE_EPOCH"] = "0"
     os.environ["LC_ALL"] = "C"
@@ -91,7 +92,7 @@ def main():
         work = Path(tmp).resolve()
         cache = args.distdir.resolve() if args.distdir else work / "inputs"
         root = build(recipe, arch, args.jobs, work, cache)
-        (root / "usr/share/musl_sources.json").write_bytes(manifest)
+        (root / "usr/share/musl.json").write_text(json.dumps(recipe, indent=2) + "\n")
         args.output.mkdir(parents=True, exist_ok=True)
         name = f"musl-sysroot-{recipe['musl_version']}-{arch}-r{recipe['revision']}.tar.zst"
         archive = args.output / name

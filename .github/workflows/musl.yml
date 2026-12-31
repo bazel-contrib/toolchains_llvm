@@ -6,7 +6,7 @@ on:
     branches: [master]
     paths:
       - .github/workflows/musl.yml
-      - toolchain/musl_sources.json
+      - toolchain/musl.json
       - utils/build_musl_sysroot.py
       - utils/build_musl_sysroot_test.py
       - tests/scripts/check_musl_sysroot.sh
