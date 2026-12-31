@@ -11,7 +11,7 @@ def sanitizer_condition():
     return "contains(fromJSON('{}'), matrix.suite)".format(json.dumps(SANITIZER_GROUPS, separators=(",", ":")))
 
 
-def validate_commit_gate(jobs, final_job):
+def validate_commit_gate(jobs, final_job=None):
     gate = jobs.get("verified_commits", {})
     if gate.get("uses") != "./.github/workflows/verified-commits.yml" or "if" in gate or "needs" in gate:
         raise ValueError("Commit verification must run first")
@@ -87,6 +87,8 @@ if __name__ == "__main__":
     workflow = json.load(sys.stdin)
     if sys.argv[1:] == ["--runtime"]:
         validate_runtime(workflow)
+    elif sys.argv[1:] == ["--musl"]:
+        validate_commit_gate(workflow["jobs"])
     else:
         total, native = validate(workflow)
         print("Workflow: {} jobs; {} native macOS allocations; all groups required.".format(total, native))

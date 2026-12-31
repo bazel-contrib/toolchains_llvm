@@ -81,6 +81,14 @@ class VerificationTest(unittest.TestCase):
                 with self.subTest(name=name):
                     self.assertEqual(self.run_event("pull_request", "VALID", "--runtime", files=[{"filename": name}]), expected)
 
+    def test_musl_manifest_selects_linux_once_archives_are_pinned(self):
+        with patch.object(verify, "pages", return_value=[[{"filename": "toolchain/musl.json"}]]), \
+                patch.object(verify.subprocess, "check_output", return_value=b'{"musl_version":"1.2.6"}') as api:
+            self.assertEqual(verify.runtime_targets(REPO, PR), set())
+            self.assertIn(f"repos/{REPO}/contents/toolchain/musl.json?ref={HEAD}", api.call_args.args[0])
+            api.return_value = b'{"archives":{"x86_64":{},"aarch64":{}}}'
+            self.assertEqual(verify.runtime_targets(REPO, PR), {"linux"})
+
     def test_renames_pagination_and_truncated_diffs(self):
         first = [{"filename": "tests/runtime/test.cc"}]
         second = [{"filename": "other", "previous_filename": "tests/hermetic_llvm/test.cc"}]

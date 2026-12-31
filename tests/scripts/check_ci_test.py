@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from check_ci import sanitizer_condition, validate, validate_runtime
+from check_ci import sanitizer_condition, validate, validate_commit_gate, validate_runtime
 from ci_suites import LINUX_GROUPS, MACOS_GROUPS
 
 
@@ -33,6 +33,13 @@ class WorkflowTest(unittest.TestCase):
         doc["jobs"]["verified_commits"]["needs"] = "linux"
         with self.assertRaisesRegex(ValueError, "must run first"):
             validate(doc)
+
+    def test_musl_sysroot_builds_are_gated(self):
+        jobs = {"verified_commits": workflow()["jobs"]["verified_commits"], "build": {"needs": "verified_commits"}}
+        validate_commit_gate(jobs)
+        del jobs["build"]["needs"]
+        with self.assertRaisesRegex(ValueError, "build must wait"):
+            validate_commit_gate(jobs)
 
     def test_runtime_builds_are_gated(self):
         def build(target):

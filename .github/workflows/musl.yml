@@ -18,7 +18,14 @@ permissions:
   contents: read
 
 jobs:
+  verified_commits:
+    name: musl commit verification
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/verified-commits.yml
   build:
+    needs: verified_commits
     strategy:
       fail-fast: false
       matrix:

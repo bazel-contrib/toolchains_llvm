@@ -66,6 +66,13 @@ def runtime_targets(repo, pr):
     targets = set()
     if LINUX_INPUTS & paths or any(p.startswith("tests/runtime/") for p in paths):
         targets.add("linux")
+    elif "toolchain/musl.json" in paths:
+        # The sysroot workflow builds an unpinned candidate first. The LLVM
+        # producer can consume it only once the manifest pins its archives.
+        endpoint = f"repos/{repo}/contents/toolchain/musl.json?ref={pr['head']['sha']}"
+        raw = subprocess.check_output(["gh", "api", endpoint, "-H", "Accept: application/vnd.github.raw+json"])
+        if "archives" in json.loads(raw):
+            targets.add("linux")
     if DARWIN_INPUTS & paths or any(p.startswith("tests/hermetic_llvm/") for p in paths):
         targets.add("darwin")
     return targets

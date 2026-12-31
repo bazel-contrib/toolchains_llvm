@@ -196,6 +196,7 @@ jobs:
         run: |
           yq -o=json '.' .github/workflows/tests.yml | python3 tests/scripts/check_ci.py
           yq -o=json '.' .github/workflows/runtime.yml | python3 tests/scripts/check_ci.py --runtime
+          yq -o=json '.' .github/workflows/musl.yml | python3 tests/scripts/check_ci.py --musl
       - name: Verify required jobs succeeded
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}

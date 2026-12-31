@@ -11,6 +11,9 @@ Lint and all test groups wait for GitHub to verify every PR commit. The
 required check fails if verification fails, even when every test is skipped.
 The separate LLVM runtimes workflow checks the same signatures before
 deciding whether to build its [optional runtime matrix](../CONTRIBUTING.md#request-runtime-builds).
+The musl sysroot workflow also waits for verification. A new musl recipe
+can build its sysroots before publication. Pinning those archives in
+`toolchain/musl.json` also triggers Linux runtime builds.
 
 ## Scenario mapping
 
