@@ -25,7 +25,7 @@ behavior of native macOS.
 | Compiler             | hermetic-LLVM package `23.1.6.2`, exact catalog identity and checksum                                                    |
 | SDK                  | apple-sdk-gen `0.0.10`, `MacOSX.sdk.tar.zst`, SHA-256 `3281da9a07dc53fbbdb17f92d3c1bf2f1735a3c1bdbbbbd90880030647afce8d` |
 | Execution rules      | rules_kido `0.1.2`, checksum-pinned archive override with a generic CLI-selection hook                                   |
-| Kido CLI             | Pinned `0.7.0` source and Go `1.26.3`, with host-aligned guest timing and the released runner unchanged                  |
+| Kido CLI             | Pinned `0.8.0` source and Go `1.26.3`, with host-aligned guest timing and the released runner unchanged                  |
 | QEMU rules           | rules_qemu `0.4.0`, checksum-pinned archive override                                                                     |
 | Target               | `arm64-apple-macosx13.0`, macOS 26.5-generated arm64 SDK                                                                 |
 | C++ library / linker | SDK `builtin-libc++` / packaged Mach-O LLD                                                                               |
