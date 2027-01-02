@@ -28,17 +28,27 @@ expected_wrapper="$("${bazel}" --bazelrc=/dev/null cquery "${common_test_args[@]
   --output=files @llvm_darwin//:bin/libtool)"
 python3 "${scripts_dir}/check_darwin_actions.py" "${actions}" --expected-archiver "${expected_wrapper}"
 
+execution_root="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" --lockfile_mode=off execution_root)"
 if [[ ${short_uname} == Linux ]]; then
   "${bazel}" --bazelrc=/dev/null aquery "${common_test_args[@]}" \
     --output=jsonproto 'mnemonic("DarwinGenerate", deps(//:host_consumer_test))' >"${runtime_actions}"
   "${bazel}" --bazelrc=/dev/null cquery "${common_test_args[@]}" \
     --output=files 'filter(".*:linux_(amd64|arm64)_source_cli$", deps(//:host_consumer_test))' >"${runtime_files}"
   python3 "${scripts_dir}/check_darwin_runtime.py" "${runtime_actions}" "${runtime_files}"
+
+  # Exercise the linked CLI used by the generator, including the version patch.
+  version="$(sed -nE 's|.*github\.com/kido-sh/kido v([^[:space:]]+).*|\1|p' go.mod)"
+  while IFS= read -r cli; do
+    actual="$("${execution_root}/${cli}" --version)"
+    if [[ ${actual} != "kido version ${version}" ]]; then
+      echo "Expected Kido ${version} from go.mod, got '${actual}'" >&2
+      exit 1
+    fi
+  done <"${runtime_files}"
 fi
 
 payload="$("${bazel}" --bazelrc=/dev/null cquery "${common_test_args[@]}" \
   --output=files 'labels(binary, //:run_payload)')"
-execution_root="$("${bazel}" --bazelrc=/dev/null info "${common_args[@]}" --lockfile_mode=off execution_root)"
 bash "${scripts_dir}/assert_file_type.sh" "${execution_root}/${payload}" 'Mach-O 64-bit (arm64 executable|executable arm64)'
 
 # Absolute mode creates no libtool wrapper. Compile/link directly for Darwin

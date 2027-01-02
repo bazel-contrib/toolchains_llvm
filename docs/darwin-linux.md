@@ -25,7 +25,7 @@ behavior of native macOS.
 | Compiler             | hermetic-LLVM package `23.1.6.2`, exact catalog identity and checksum                                                    |
 | SDK                  | apple-sdk-gen `0.0.10`, `MacOSX.sdk.tar.zst`, SHA-256 `3281da9a07dc53fbbdb17f92d3c1bf2f1735a3c1bdbbbbd90880030647afce8d` |
 | Execution rules      | rules_kido `0.1.2`, checksum-pinned archive override with a generic CLI-selection hook                                   |
-| Kido CLI             | Pinned `0.8.0` source and Go `1.26.3`, with host-aligned guest timing and the released runner unchanged                  |
+| Kido CLI             | Source pinned in [go.mod](../tests/darwin_linux/go.mod), Go `1.26.3`, host-aligned guest timing and the released runner  |
 | QEMU rules           | rules_qemu `0.4.0`, checksum-pinned archive override                                                                     |
 | Target               | `arm64-apple-macosx13.0`, macOS 26.5-generated arm64 SDK                                                                 |
 | C++ library / linker | SDK `builtin-libc++` / packaged Mach-O LLD                                                                               |
@@ -65,7 +65,10 @@ register_toolchains("@llvm_darwin//:all")
 
 The example's `MODULE.bazel` owns the Go SDK and Gazelle dependency graph.
 Gazelle uses [go.mod](../tests/darwin_linux/go.mod) to select the Kido source
-and [go.sum](../tests/darwin_linux/go.sum) to verify the module.
+and [go.sum](../tests/darwin_linux/go.sum) to verify the module. Declaring the
+CLI as a Go tool lets Renovate run `go mod tidy` to refresh both checksums.
+For a manual update, run `go get -tool github.com/kido-sh/kido/cmd/kido@VERSION`
+and `go mod tidy` in `tests/darwin_linux`.
 [source_tools.bzl](../tests/darwin_linux/source_tools.bzl)
 owns the CLI cross-builds and registers toolchains selecting those binaries;
 Kido's `MODULE.bazel` and its development dependencies remain unchanged. No
@@ -75,14 +78,15 @@ The rules_kido archive override applies only
 [`rules_kido_cli_override.patch`](../tests/darwin_linux/patches/rules_kido_cli_override.patch):
 a generic optional CLI-label override and execution-tool configuration. Default
 registrations retain the released CLI. After the rules_kido patches, the example
-sets the [CLI version](../tests/darwin_linux/patches/kido_source_version.patch)
-to match `go.mod` and adjusts one QEMU argument with the
+[generates a version patch](../tests/darwin_linux/patches/kido_version.bzl)
+from `go.mod` and adjusts one QEMU argument with the
 [clock patch](../tests/darwin_linux/patches/kido_source_clock.patch).
-The fixture verifies payload and generator execution.
+The Linux fixture checks the built CLI's `--version` against `go.mod` and
+verifies payload and generator execution.
 
-When adopting this source-built example, copy its helper and all three patches,
-including [patches/BUILD.bazel](../tests/darwin_linux/patches/BUILD.bazel), into
-your repository. Use `patches = ["//patches:rules_kido_cli_override.patch"]` with
+When adopting this source-built example, copy its helper and the entire
+[patches directory](../tests/darwin_linux/patches) into your repository.
+Use `patches = ["//patches:rules_kido_cli_override.patch"]` with
 `patch_strip = 1` for Kido's archive override. Bazel archive overrides accept
 patch files only from the consumer's main repository, not labels into a dependency.
 Projects already using Gazelle should integrate the source module into their

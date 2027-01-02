@@ -12,6 +12,11 @@
     {
       "matchFiles": ["MODULE.bazel"],
       "enabled": false
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["tests/darwin_linux/go.mod"],
+      "postUpdateOptions": ["gomodTidy"]
     }
   ]
 }

@@ -121,7 +121,7 @@ class DarwinExampleTest(unittest.TestCase):
             "@rules_kido//runner:kido-reported-capacity.patch",
             "@rules_kido//runner:kido-disk-scan.patch",
             "@rules_kido//release:kido-build.patch",
-            "//patches:kido_source_version.patch",
+            "@kido_version//:kido_source_version.patch",
             "//patches:kido_source_clock.patch",
         ])
         patch = (fixture / "patches/kido_source_clock.patch").read_text()
@@ -129,13 +129,15 @@ class DarwinExampleTest(unittest.TestCase):
         additions = [line[1:].strip() for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++")]
         self.assertEqual(additions, ['"-icount", "shift=3,sleep=on,align=on",'])
 
-    def test_kido_cli_matches_the_pinned_go_module(self):
+    def test_kido_tool_has_pinned_sources(self):
         fixture = self.root / "tests/darwin_linux"
         module = "github.com/kido-sh/kido"
-        version = re.search(r"github\.com/kido-sh/kido v(\S+)", (fixture / "go.mod").read_text()).group(1)
-        self.assertIn(f"{module} v{version} h1:", (fixture / "go.sum").read_text())
-        patch = (fixture / "patches/kido_source_version.patch").read_text()
-        self.assertIn(f'+    x_defs = {{"main.version": "{version}"}},', patch.splitlines())
+        go_mod = (fixture / "go.mod").read_text()
+        self.assertIn(f"tool {module}/cmd/kido", go_mod.splitlines())
+        version = re.search(r"github\.com/kido-sh/kido v(\S+)", go_mod).group(1)
+        checksums = (fixture / "go.sum").read_text()
+        self.assertIn(f"{module} v{version} h1:", checksums)
+        self.assertIn(f"{module} v{version}/go.mod h1:", checksums)
 
     def test_guest_regressions_do_not_invoke_upstream_unit_tests(self):
         build = (self.root / "tests/darwin_linux/BUILD.bazel").read_text()
