@@ -5,4 +5,4 @@ diff --git a/cmd/kido/BUILD.bazel b/cmd/kido/BUILD.bazel
 +++ b/cmd/kido/BUILD.bazel
 @@ -88 +88 @@
 -    x_defs = {"main.version": "0.6.0"},
-+    x_defs = {"main.version": "0.8.0"},
++    x_defs = {"main.version": "{KIDO_VERSION}"},

@@ -30,7 +30,10 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 go_sdk.download(version = "1.26.3")
 
-# Let go.mod and go.sum select and verify the source used by the CLI build.
+# Use the same go.mod pin for Gazelle and the CLI's --version output.
+kido_version_patch = use_repo_rule("//patches:kido_version.bzl", "kido_version_patch")
+kido_version_patch(name = "kido_version")
+
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.from_file(go_mod = "//:go.mod")
 go_deps.module_override(
@@ -42,7 +45,7 @@ go_deps.module_override(
         "@rules_kido//runner:kido-reported-capacity.patch",
         "@rules_kido//runner:kido-disk-scan.patch",
         "@rules_kido//release:kido-build.patch",
-        "//patches:kido_source_version.patch",
+        "@kido_version//:kido_source_version.patch",
         "//patches:kido_source_clock.patch",
     ],
 )
